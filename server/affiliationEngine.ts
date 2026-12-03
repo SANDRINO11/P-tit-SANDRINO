@@ -69,50 +69,26 @@ import {
   Service,
   SubscriptionPlan,
 } from '../src/types/sandrino';
+import { resolveDataDirPath, resolveDataFilePath } from './runtimePaths';
 import { addServerMemberNotification } from './docsPaymentsEngine';
 import { addAdminNotification, upsertMemberRegistry } from './docsNotificationsEngine';
 import { recordAdminDocsAction } from './docsActivityEngine';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '..');
-
-const AFFILIATIONS_FILE = path.resolve(ROOT_DIR, '.sandrino-affiliations.json');
-const AFFILIATE_LINKS_FILE = path.resolve(ROOT_DIR, '.sandrino-affiliate-links.json');
-const AFFILIATE_CLICKS_FILE = path.resolve(ROOT_DIR, '.sandrino-affiliate-clicks.json');
-const AFFILIATE_ATTRIBUTIONS_FILE = path.resolve(
-  ROOT_DIR,
-  '.sandrino-affiliate-attributions.json'
-);
-const AFFILIATE_CONFIG_FILE = path.resolve(ROOT_DIR, '.sandrino-affiliate-config.json');
-const AFFILIATE_RULES_FILE = path.resolve(ROOT_DIR, '.sandrino-affiliate-rules.json');
-const AFFILIATE_COMMISSIONS_FILE = path.resolve(ROOT_DIR, '.sandrino-affiliate-commissions.json');
-const AFFILIATE_RULE_HISTORY_FILE = path.resolve(
-  ROOT_DIR,
-  '.sandrino-affiliate-rule-history.json'
-);
-const AFFILIATE_ADJUSTMENTS_FILE = path.resolve(
-  ROOT_DIR,
-  '.sandrino-affiliate-adjustments.json'
-);
-const AFFILIATE_GOALS_FILE = path.resolve(ROOT_DIR, '.sandrino-affiliate-goals.json');
-const AFFILIATE_WITHDRAWALS_FILE = path.resolve(
-  ROOT_DIR,
-  '.sandrino-affiliate-withdrawals.json'
-);
-const WITHDRAWAL_PROOFS_DIR = path.resolve(
-  ROOT_DIR,
-  '.sandrino-private-withdrawal-proofs'
-);
-const AFFILIATE_ANNOUNCEMENTS_FILE = path.resolve(
-  ROOT_DIR,
-  '.sandrino-affiliate-announcements.json'
-);
-const AFFILIATE_ADMIN_AUDIT_FILE = path.resolve(
-  ROOT_DIR,
-  '.sandrino-affiliate-admin-audit.json'
-);
-const PART14_REFERRAL_CODES_FILE = path.resolve(ROOT_DIR, '.sandrino-referral-codes.json');
+const AFFILIATIONS_FILE = resolveDataFilePath('.sandrino-affiliations.json');
+const AFFILIATE_LINKS_FILE = resolveDataFilePath('.sandrino-affiliate-links.json');
+const AFFILIATE_CLICKS_FILE = resolveDataFilePath('.sandrino-affiliate-clicks.json');
+const AFFILIATE_ATTRIBUTIONS_FILE = resolveDataFilePath('.sandrino-affiliate-attributions.json');
+const AFFILIATE_CONFIG_FILE = resolveDataFilePath('.sandrino-affiliate-config.json');
+const AFFILIATE_RULES_FILE = resolveDataFilePath('.sandrino-affiliate-rules.json');
+const AFFILIATE_COMMISSIONS_FILE = resolveDataFilePath('.sandrino-affiliate-commissions.json');
+const AFFILIATE_RULE_HISTORY_FILE = resolveDataFilePath('.sandrino-affiliate-rule-history.json');
+const AFFILIATE_ADJUSTMENTS_FILE = resolveDataFilePath('.sandrino-affiliate-adjustments.json');
+const AFFILIATE_GOALS_FILE = resolveDataFilePath('.sandrino-affiliate-goals.json');
+const AFFILIATE_WITHDRAWALS_FILE = resolveDataFilePath('.sandrino-affiliate-withdrawals.json');
+const WITHDRAWAL_PROOFS_DIR = resolveDataDirPath('.sandrino-private-withdrawal-proofs');
+const AFFILIATE_ANNOUNCEMENTS_FILE = resolveDataFilePath('.sandrino-affiliate-announcements.json');
+const AFFILIATE_ADMIN_AUDIT_FILE = resolveDataFilePath('.sandrino-affiliate-admin-audit.json');
+const PART14_REFERRAL_CODES_FILE = resolveDataFilePath('.sandrino-referral-codes.json');
 
 export const AUTHORIZED_ADMIN_EMAIL = 'petitsandrino1@gmail.com';
 const CLICK_HASH_SECRET =

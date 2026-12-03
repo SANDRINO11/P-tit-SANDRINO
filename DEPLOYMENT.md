@@ -27,14 +27,19 @@ Créez un fichier `.env` (en local ou dans les variables d'environnement de votr
 
 ---
 
-## 1B. Hébergement & Commandes de démarrage (Obligatoire)
+## 1B. Hébergement & Commandes de démarrage (Node.js ou Vercel)
 
 SANDRINO est une application **full-stack Node.js + Vite/React** : toutes les routes `/api/*` (SANDRINO DOCS, santé système, affiliation, notifications, commandes) sont servies par `server.ts`.
 
+### Option A — Hébergeur Node.js persistant (Recommandé : Render Web Service, Railway, Cloud Run, VPS)
 - **Commande de build :** `npm run build`
 - **Commande de démarrage :** `npm start` (exécute `NODE_ENV=production node --import tsx server.ts`)
+- Avantage : les sauvegardes et fichiers locaux `.sandrino-*.json` restent conservés durablement sur le disque entre les redémarrages.
 
-> **Attention :** Ne déployez **jamais** uniquement le dossier statique `dist/` sur un hébergement statique sans serveur Node (par exemple un déploiement statique Vercel/Netlify/GitHub Pages). Sinon, tous les appels `/api/*` renverront `The page could not be found` (erreur HTTP 404). Utilisez un hébergeur Node.js (Cloud Run, Render Web Service, Railway, VPS, etc.).
+### Option B — Vercel (Fonctions Serverless incluses via `api/index.ts` et `vercel.json`)
+- Le dépôt inclut désormais `vercel.json` et `api/index.ts` pour router automatiquement `/api/*` vers le backend Express et les pages React vers `index.html`.
+- Déployez l'ensemble du projet mis à jour sur Vercel avec vos variables d'environnement configurées.
+- **Note importante :** Sur Vercel, le dossier `/tmp/sandrino-data` est utilisé pour les écritures temporaires ; pensez à exporter régulièrement une sauvegarde `.json` depuis **Admin → Contrôle & Sauvegardes** ou utilisez un Web Service Node.js (Render / Railway) pour une persistance disque permanente.
 
 ---
 

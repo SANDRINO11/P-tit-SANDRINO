@@ -1,6 +1,5 @@
 import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolveDataFilePath } from './runtimePaths';
 import {
   AdminDocsActionCategory,
   AdminDocsActionLog,
@@ -9,12 +8,10 @@ import {
   DocActivityEvent,
 } from '../src/types/sandrino';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ACTIVITIES_FILE = path.resolve(__dirname, '..', '.sandrino-doc-activities.json');
-const ADMIN_CONSULT_FILE = path.resolve(__dirname, '..', '.sandrino-docs-admin-consultations.json');
-const LEGACY_ADMIN_CONSULT_FILE = path.resolve(__dirname, '..', '.sandrino-docs-admin-audit.json');
-const ADMIN_ACTIONS_FILE = path.resolve(__dirname, '..', '.sandrino-docs-admin-actions.json');
+const ACTIVITIES_FILE = resolveDataFilePath('.sandrino-doc-activities.json');
+const ADMIN_CONSULT_FILE = resolveDataFilePath('.sandrino-docs-admin-consultations.json');
+const LEGACY_ADMIN_CONSULT_FILE = resolveDataFilePath('.sandrino-docs-admin-audit.json');
+const ADMIN_ACTIONS_FILE = resolveDataFilePath('.sandrino-docs-admin-actions.json');
 
 function readActivitiesStore(): DocActivityEvent[] {
   try {

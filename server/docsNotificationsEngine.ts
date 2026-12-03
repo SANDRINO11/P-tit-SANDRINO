@@ -1,6 +1,5 @@
 import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolveDataFilePath } from './runtimePaths';
 import {
   AdminNotification,
   AdminNotificationType,
@@ -14,13 +13,10 @@ import {
   SupportTicketMirror,
 } from '../src/types/sandrino';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const ADMIN_NOTIFS_FILE = path.resolve(__dirname, '..', '.sandrino-admin-notifications.json');
-const NOTIF_SETTINGS_FILE = path.resolve(__dirname, '..', '.sandrino-notification-settings.json');
-const MEMBERS_REGISTRY_FILE = path.resolve(__dirname, '..', '.sandrino-members-registry.json');
-const SUPPORT_MIRROR_FILE = path.resolve(__dirname, '..', '.sandrino-support-mirror.json');
+const ADMIN_NOTIFS_FILE = resolveDataFilePath('.sandrino-admin-notifications.json');
+const NOTIF_SETTINGS_FILE = resolveDataFilePath('.sandrino-notification-settings.json');
+const MEMBERS_REGISTRY_FILE = resolveDataFilePath('.sandrino-members-registry.json');
+const SUPPORT_MIRROR_FILE = resolveDataFilePath('.sandrino-support-mirror.json');
 
 function readJsonArray<T>(filePath: string): T[] {
   try {

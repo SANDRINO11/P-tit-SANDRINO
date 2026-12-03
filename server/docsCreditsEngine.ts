@@ -1,6 +1,5 @@
 import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolveDataFilePath } from './runtimePaths';
 import {
   AdminDocsSubscriptionsOverview,
   BonusCreditGrant,
@@ -14,10 +13,8 @@ import {
   SubscriptionPlan,
 } from '../src/types/sandrino';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const CREDITS_STORE_FILE = path.resolve(__dirname, '..', '.sandrino-docs-credits.json');
-const SUBSCRIPTION_PLANS_FILE = path.resolve(__dirname, '..', '.sandrino-subscription-plans.json');
+const CREDITS_STORE_FILE = resolveDataFilePath('.sandrino-docs-credits.json');
+const SUBSCRIPTION_PLANS_FILE = resolveDataFilePath('.sandrino-subscription-plans.json');
 
 interface DocsCreditsStore {
   plans: SubscriptionPlan[];

@@ -1,13 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { Resvg } from '@resvg/resvg-js';
 import { DocSectionImage } from '../src/types/sandrino';
+import { resolveDataDirPath, resolveDataFilePath } from './runtimePaths';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const IMAGES_META_FILE = path.resolve(__dirname, '..', '.sandrino-doc-images-meta.json');
-const PRIVATE_IMAGES_DIR = path.resolve(__dirname, '..', '.sandrino-private-doc-images');
+const IMAGES_META_FILE = resolveDataFilePath('.sandrino-doc-images-meta.json');
+const PRIVATE_IMAGES_DIR = resolveDataDirPath('.sandrino-private-doc-images');
 
 interface StoredDocImageRecord {
   id: string;

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolveDataDirPath, resolveDataFilePath } from './runtimePaths';
 import {
   DOCS_SUPPORT_CATEGORIES,
   FAQ_CATEGORIES,
@@ -20,16 +20,12 @@ import {
   getServerPaymentSettings,
 } from './docsPaymentsEngine';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '..');
-
-const SUPPORT_TICKETS_FILE = path.resolve(ROOT_DIR, '.sandrino-support-tickets.json');
-const SUPPORT_MESSAGES_FILE = path.resolve(ROOT_DIR, '.sandrino-support-messages.json');
-const SUPPORT_NOTES_FILE = path.resolve(ROOT_DIR, '.sandrino-support-internal-notes.json');
-const SUPPORT_FAQS_FILE = path.resolve(ROOT_DIR, '.sandrino-support-faqs.json');
-const SUPPORT_COMM_FILE = path.resolve(ROOT_DIR, '.sandrino-comm-settings.json');
-const PRIVATE_SUPPORT_FILES_DIR = path.resolve(ROOT_DIR, '.sandrino-private-support-files');
+const SUPPORT_TICKETS_FILE = resolveDataFilePath('.sandrino-support-tickets.json');
+const SUPPORT_MESSAGES_FILE = resolveDataFilePath('.sandrino-support-messages.json');
+const SUPPORT_NOTES_FILE = resolveDataFilePath('.sandrino-support-internal-notes.json');
+const SUPPORT_FAQS_FILE = resolveDataFilePath('.sandrino-support-faqs.json');
+const SUPPORT_COMM_FILE = resolveDataFilePath('.sandrino-comm-settings.json');
+const PRIVATE_SUPPORT_FILES_DIR = resolveDataDirPath('.sandrino-private-support-files');
 
 const OWNER_ADMIN_EMAIL = 'petitsandrino1@gmail.com';
 const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024; // 8 Mo

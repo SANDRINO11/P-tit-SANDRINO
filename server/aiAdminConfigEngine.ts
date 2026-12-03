@@ -1,6 +1,5 @@
 import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolveDataFilePath } from './runtimePaths';
 import {
   AI_ASSISTANT_ACTIONS,
   AI_AVAILABLE_MODELS,
@@ -14,10 +13,8 @@ import {
   DEFAULT_AI_MODULE_CONFIG,
 } from '../src/types/sandrino';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const AI_CONFIG_FILE = path.resolve(__dirname, '..', '.sandrino-ai-config.json');
-const AI_HISTORY_FILE = path.resolve(__dirname, '..', '.sandrino-ai-history.json');
+const AI_CONFIG_FILE = resolveDataFilePath('.sandrino-ai-config.json');
+const AI_HISTORY_FILE = resolveDataFilePath('.sandrino-ai-history.json');
 
 const VALID_MODELS = new Set<AiModelId>(AI_AVAILABLE_MODELS.map((m) => m.id));
 const VALID_THINKING = new Set<AiThinkingChoice>(['LOW', 'MEDIUM', 'HIGH']);

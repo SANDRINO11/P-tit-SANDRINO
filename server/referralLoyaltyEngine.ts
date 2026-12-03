@@ -1,6 +1,5 @@
 import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolveDataFilePath } from './runtimePaths';
 import {
   AdminReferralLoyaltyOverview,
   LeaderboardSponsorEntry,
@@ -36,15 +35,12 @@ import {
   upsertMemberRegistry,
 } from './docsNotificationsEngine';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const REFERRAL_CONFIG_FILE = path.resolve(__dirname, '..', '.sandrino-referral-config.json');
-const LOYALTY_CONFIG_FILE = path.resolve(__dirname, '..', '.sandrino-loyalty-config.json');
-const REFERRAL_CODES_FILE = path.resolve(__dirname, '..', '.sandrino-referral-codes.json');
-const REFERRALS_FILE = path.resolve(__dirname, '..', '.sandrino-referrals.json');
-const REWARDS_HISTORY_FILE = path.resolve(__dirname, '..', '.sandrino-rewards-history.json');
-const LOYALTY_STATE_FILE = path.resolve(__dirname, '..', '.sandrino-loyalty-state.json');
+const REFERRAL_CONFIG_FILE = resolveDataFilePath('.sandrino-referral-config.json');
+const LOYALTY_CONFIG_FILE = resolveDataFilePath('.sandrino-loyalty-config.json');
+const REFERRAL_CODES_FILE = resolveDataFilePath('.sandrino-referral-codes.json');
+const REFERRALS_FILE = resolveDataFilePath('.sandrino-referrals.json');
+const REWARDS_HISTORY_FILE = resolveDataFilePath('.sandrino-rewards-history.json');
+const LOYALTY_STATE_FILE = resolveDataFilePath('.sandrino-loyalty-state.json');
 
 export interface LoyaltyDataProviders {
   getDocCount?: (userId: string) => number;

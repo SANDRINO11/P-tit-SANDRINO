@@ -1,23 +1,23 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
 import { Document as DocxDocument, Packer, Paragraph, TextRun } from 'docx';
 import type { AiModuleConfig, DocGenerationLog } from '../src/types/sandrino';
 import { getServerPaymentSettings, listAllDocsPaymentsAdmin } from './docsPaymentsEngine';
+import {
+  DATA_ROOT_DIR as ROOT_DIR,
+  resolveDataDirPath,
+  resolveDataFilePath,
+} from './runtimePaths';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '..');
-
-const SYSTEM_ERRORS_FILE = path.resolve(ROOT_DIR, '.sandrino-system-errors.json');
-const SYSTEM_META_FILE = path.resolve(ROOT_DIR, '.sandrino-system-meta.json');
-const BACKUPS_DIR = path.resolve(ROOT_DIR, '.sandrino-backups');
-const PRIVATE_PDF_DIR = path.resolve(ROOT_DIR, '.sandrino-private-pdfs');
-const PRIVATE_EXTRA_EXPORTS_DIR = path.resolve(ROOT_DIR, '.sandrino-private-doc-exports');
-const PRIVATE_IMAGES_DIR = path.resolve(ROOT_DIR, '.sandrino-private-doc-images');
-const PRIVATE_RECEIPTS_DIR = path.resolve(ROOT_DIR, '.sandrino-private-receipts');
+const SYSTEM_ERRORS_FILE = resolveDataFilePath('.sandrino-system-errors.json');
+const SYSTEM_META_FILE = resolveDataFilePath('.sandrino-system-meta.json');
+const BACKUPS_DIR = resolveDataDirPath('.sandrino-backups');
+const PRIVATE_PDF_DIR = resolveDataDirPath('.sandrino-private-pdfs');
+const PRIVATE_EXTRA_EXPORTS_DIR = resolveDataDirPath('.sandrino-private-doc-exports');
+const PRIVATE_IMAGES_DIR = resolveDataDirPath('.sandrino-private-doc-images');
+const PRIVATE_RECEIPTS_DIR = resolveDataDirPath('.sandrino-private-receipts');
 
 export const ALLOWED_BACKUP_STORE_FILES = [
   '.sandrino-catalog.json',

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolveDataDirPath, resolveDataFilePath } from './runtimePaths';
 import {
   AlignmentType,
   BorderStyle,
@@ -38,10 +38,8 @@ import {
   getSectionImageBuffer,
 } from './docImagesEngine';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const EXTRA_EXPORTS_META_FILE = path.resolve(__dirname, '..', '.sandrino-doc-exports-extra.json');
-const PRIVATE_EXTRA_EXPORTS_DIR = path.resolve(__dirname, '..', '.sandrino-private-doc-exports');
+const EXTRA_EXPORTS_META_FILE = resolveDataFilePath('.sandrino-doc-exports-extra.json');
+const PRIVATE_EXTRA_EXPORTS_DIR = resolveDataDirPath('.sandrino-private-doc-exports');
 
 function ensurePrivateDir(): void {
   if (!fs.existsSync(PRIVATE_EXTRA_EXPORTS_DIR)) {

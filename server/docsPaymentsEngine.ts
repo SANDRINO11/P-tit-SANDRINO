@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolveDataDirPath, resolveDataFilePath } from './runtimePaths';
 import {
   AdminDocsPaymentsOverview,
   DEFAULT_PAYMENT_SETTINGS,
@@ -24,13 +24,10 @@ import {
   upsertMemberRegistry,
 } from './docsNotificationsEngine';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const PAYMENTS_STORE_FILE = path.resolve(__dirname, '..', '.sandrino-docs-payments.json');
-const PAYMENT_SETTINGS_FILE = path.resolve(__dirname, '..', '.sandrino-payment-settings.json');
-const MEMBER_NOTIFS_FILE = path.resolve(__dirname, '..', '.sandrino-member-notifications.json');
-const RECEIPTS_DIR = path.resolve(__dirname, '..', '.sandrino-private-receipts');
+const PAYMENTS_STORE_FILE = resolveDataFilePath('.sandrino-docs-payments.json');
+const PAYMENT_SETTINGS_FILE = resolveDataFilePath('.sandrino-payment-settings.json');
+const MEMBER_NOTIFS_FILE = resolveDataFilePath('.sandrino-member-notifications.json');
+const RECEIPTS_DIR = resolveDataDirPath('.sandrino-private-receipts');
 
 interface StoredPaymentEntry extends DocsPaymentRequest {
   receiptStoredName?: string;
