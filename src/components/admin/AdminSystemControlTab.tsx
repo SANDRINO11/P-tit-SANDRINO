@@ -120,6 +120,30 @@ function renderProbeBadge(status: ServiceProbeStatus['status']): React.ReactNode
   }
 }
 
+async function parseJsonResponseSafely<T>(res: Response, fallbackError: string): Promise<T> {
+  const rawText = await res.text();
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    throw new Error(`${fallbackError} (Réponse vide du serveur — HTTP ${res.status}).`);
+  }
+  try {
+    return JSON.parse(trimmed) as T;
+  } catch {
+    if (
+      res.status === 404 ||
+      res.status >= 502 ||
+      trimmed.startsWith('The page') ||
+      trimmed.startsWith('<!DOCTYPE') ||
+      trimmed.startsWith('<html')
+    ) {
+      throw new Error(
+        `Le serveur backend (/api) n'a pas répondu correctement (HTTP ${res.status} : « ${trimmed.slice(0, 48)} »). Assurez-vous que l'application tourne bien sur son serveur Node.js (npm start / server.ts) et non sur un hébergement statique seul, ou actualisez si le serveur redémarre.`
+      );
+    }
+    throw new Error(`${fallbackError} (Réponse non JSON — HTTP ${res.status}).`);
+  }
+}
+
 export const AdminSystemControlTab: React.FC<AdminSystemControlTabProps> = ({ adminEmail }) => {
   const [audit, setAudit] = useState<SystemHealthAuditPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -138,8 +162,12 @@ export const AdminSystemControlTab: React.FC<AdminSystemControlTabProps> = ({ ad
         `/api/admin/system/health-audit?adminEmail=${encodeURIComponent(adminEmail)}`,
         { cache: 'no-store' }
       );
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
+      const data = await parseJsonResponseSafely<{
+        ok?: boolean;
+        error?: string;
+        audit?: SystemHealthAuditPayload;
+      }>(res, 'Impossible de charger le contrôle système.');
+      if (!res.ok || !data.ok || !data.audit) {
         throw new Error(data.error || 'Impossible de charger le contrôle système.');
       }
       setAudit(data.audit);
@@ -164,7 +192,10 @@ export const AdminSystemControlTab: React.FC<AdminSystemControlTabProps> = ({ ad
         { cache: 'no-store' }
       );
       if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
+        const errData = await parseJsonResponseSafely<{ error?: string }>(
+          res,
+          'Échec du téléchargement de la sauvegarde.'
+        );
         throw new Error(errData.error || 'Échec du téléchargement de la sauvegarde.');
       }
       const blob = await res.blob();
@@ -202,12 +233,16 @@ export const AdminSystemControlTab: React.FC<AdminSystemControlTabProps> = ({ ad
           snapshot: parsed,
         }),
       });
-      const data = await res.json();
+      const data = await parseJsonResponseSafely<{
+        ok?: boolean;
+        error?: string;
+        restoredCount?: number;
+      }>(res, 'Restauration refusée : fichier invalide.');
       if (!res.ok || !data.ok) {
         throw new Error(data.error || 'Restauration refusée : fichier invalide.');
       }
       setSuccessMsg(
-        `Restauration réussie sur disque (${data.restoredCount} fichier(s) restaurés). Une sauvegarde de sécurité préalable a été conservée. Redémarrez le serveur Node pour recharger l’ensemble des modules en mémoire.`
+        `Restauration réussie sur disque (${data.restoredCount ?? 0} fichier(s) restaurés). Une sauvegarde de sécurité préalable a été conservée. Redémarrez le serveur Node pour recharger l’ensemble des modules en mémoire.`
       );
       await loadAudit();
     } catch (err: any) {
@@ -231,7 +266,13 @@ export const AdminSystemControlTab: React.FC<AdminSystemControlTabProps> = ({ ad
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ adminEmail }),
       });
-      if (!res.ok) throw new Error('Suppression impossible.');
+      const data = await parseJsonResponseSafely<{ ok?: boolean; error?: string }>(
+        res,
+        'Suppression impossible.'
+      );
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Suppression impossible.');
+      }
       setSuccessMsg('Journal des erreurs techniques récentes effacé.');
       await loadAudit();
     } catch (err: any) {

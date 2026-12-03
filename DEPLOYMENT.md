@@ -13,16 +13,28 @@ Créez un fichier `.env` (en local ou dans les variables d'environnement de votr
 - `VITE_SUPABASE_ANON_KEY` : Clé publique `anon` de votre projet Supabase
 
 ### Backend (Serveur Express — ne jamais préfixer par `VITE_`)
-- `GEMINI_API_KEY` : Clé API serveur Google Gemini utilisée par SANDRINO DOCS (génération, assistant, correction)
+- `GEMINI_API_KEY` : Clé API serveur Google Gemini utilisée par SANDRINO DOCS (génération, assistant, correction, images)
+- `GROQ_API_KEY` : Clé API serveur Groq utilisée en relais/accélération texte pour SANDRINO DOCS
 - `PORT` : Port du serveur Node/Express (`3000` par défaut)
 - `APP_URL` : URL publique du site en production (utilisée dans les liens des e-mails de confirmation)
-- `ADMIN_CONTACT_EMAIL` : Adresse e-mail officielle de support et de réponse (`petitsandrino1@gmail.com`)
+- `ADMIN_CONTACT_EMAIL` : Adresse e-mail officielle de support et de réponse (`contact@sandrino.tg`)
 - `EMAIL_PROVIDER` : Fournisseur d'e-mails transactionnels (`resend` ou `sendgrid`)
 - `RESEND_API_KEY` : Clé API privée Resend (si `EMAIL_PROVIDER=resend`)
 - `SENDGRID_API_KEY` : Clé API privée SendGrid (si `EMAIL_PROVIDER=sendgrid`)
 - `EMAIL_FROM` : Adresse expéditrice vérifiée auprès de Resend ou SendGrid (ex. `SANDRINO <no-reply@votredomaine.com>`)
 
-> **Important sécurité :** Ne placez jamais `GEMINI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY` ou `SENDGRID_API_KEY` dans le code frontend ni dans des variables `VITE_*`.
+> **Important sécurité :** Ne placez jamais `GEMINI_API_KEY`, `GROQ_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY` ou `SENDGRID_API_KEY` dans le code frontend ni dans des variables `VITE_*`.
+
+---
+
+## 1B. Hébergement & Commandes de démarrage (Obligatoire)
+
+SANDRINO est une application **full-stack Node.js + Vite/React** : toutes les routes `/api/*` (SANDRINO DOCS, santé système, affiliation, notifications, commandes) sont servies par `server.ts`.
+
+- **Commande de build :** `npm run build`
+- **Commande de démarrage :** `npm start` (exécute `NODE_ENV=production node --import tsx server.ts`)
+
+> **Attention :** Ne déployez **jamais** uniquement le dossier statique `dist/` sur un hébergement statique sans serveur Node (par exemple un déploiement statique Vercel/Netlify/GitHub Pages). Sinon, tous les appels `/api/*` renverront `The page could not be found` (erreur HTTP 404). Utilisez un hébergeur Node.js (Cloud Run, Render Web Service, Railway, VPS, etc.).
 
 ---
 
@@ -65,7 +77,7 @@ Créez un fichier `.env` (en local ou dans les variables d'environnement de votr
    - Le nom exact du bénéficiaire affiché lors du transfert ;
    - Les instructions USSD ou remarques destinées au client ;
    - Activez ou désactivez chaque moyen de paiement selon votre disponibilité.
-4. Dans la section **Paramètres de communication** du même onglet, vérifiez le numéro WhatsApp officiel (`+22892395727`), l'e-mail d'assistance (`petitsandrino1@gmail.com`) et les catégories de demandes.
+4. Dans la section **Paramètres de communication** du même onglet, vérifiez le numéro WhatsApp officiel (`+22892395727`), l'e-mail d'assistance (`contact@sandrino.tg`) et les catégories de demandes.
 5. Enregistrez les paramètres.
 
 ---
@@ -98,7 +110,7 @@ Créez un fichier `.env` (en local ou dans les variables d'environnement de votr
    - La commande et la déclaration passent à `paid_validated` ;
    - Le produit numérique est débloqué dans **Mes produits numériques** ou l'abonnement est activé avec sa date d'expiration ;
    - Une notification interne est créée pour le membre ;
-   - Un e-mail officiel de confirmation est envoyé automatiquement au client via **Resend** ou **SendGrid** (si `RESEND_API_KEY` ou `SENDGRID_API_KEY` est configurée sur le serveur), avec `petitsandrino1@gmail.com` en adresse de réponse.
+   - Un e-mail officiel de confirmation est envoyé automatiquement au client via **Resend** ou **SendGrid** (si `RESEND_API_KEY` ou `SENDGRID_API_KEY` est configurée sur le serveur), avec `contact@sandrino.tg` en adresse de réponse.
 
 ---
 
