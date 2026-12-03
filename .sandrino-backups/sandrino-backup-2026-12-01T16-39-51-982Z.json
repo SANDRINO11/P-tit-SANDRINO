@@ -1,0 +1,3230 @@
+{
+  "schemaVersion": "sandrino-backup-v1",
+  "createdAt": "2026-12-01T16:39:51.982Z",
+  "createdBy": "petitsandrino1@gmail.com",
+  "checksumSha256": "ec58a5d30bb5426fe5a98e002a859c5c2b21d1514d382fe24a79f03c16ea6bda",
+  "files": {
+    ".sandrino-catalog.json": {
+      "products": [],
+      "services": [],
+      "docsCatalog": {
+        "categories": [
+          {
+            "id": "emploi-carriere",
+            "code": "A",
+            "name": "Emploi et carrière",
+            "description": "Documents essentiels pour candidater, évoluer ou gérer votre parcours professionnel.",
+            "sortOrder": 1
+          },
+          {
+            "id": "entrepreneuriat-business",
+            "code": "B",
+            "name": "Entrepreneuriat et business",
+            "description": "Outils de structuration, gestion commerciale et présentation pour porteurs de projets et entreprises.",
+            "sortOrder": 2
+          },
+          {
+            "id": "documents-administratifs",
+            "code": "C",
+            "name": "Documents administratifs",
+            "description": "Courriers officiels et demandes formelles pour vos démarches administratives ou partenariales.",
+            "sortOrder": 3
+          },
+          {
+            "id": "etudes-formation",
+            "code": "D",
+            "name": "Études et formation",
+            "description": "Rapports, exposés et dossiers académiques structurés pour étudiants et apprenants.",
+            "sortOrder": 4
+          },
+          {
+            "id": "documents-personnels",
+            "code": "E",
+            "name": "Documents personnels",
+            "description": "Textes sur mesure pour vos prises de parole, présentations individuelles et correspondances privées.",
+            "sortOrder": 5
+          },
+          {
+            "id": "ebook-formations",
+            "code": "F",
+            "name": "E-book et formations",
+            "description": "Livres numériques, programmes pédagogiques, supports de cours et guides pratiques prêts à structurer.",
+            "sortOrder": 6
+          }
+        ],
+        "templates": [
+          {
+            "id": "cv-professionnel",
+            "categoryId": "emploi-carriere",
+            "name": "CV professionnel",
+            "description": "Présente ton parcours, tes compétences et tes expériences de manière claire et structurée.",
+            "iconKey": "user-check",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 1
+          },
+          {
+            "id": "lettre-motivation",
+            "categoryId": "emploi-carriere",
+            "name": "Lettre de motivation",
+            "description": "Explique ton intérêt pour un poste ou une formation et valorise tes atouts.",
+            "iconKey": "sparkles",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 2
+          },
+          {
+            "id": "lettre-demande-emploi",
+            "categoryId": "emploi-carriere",
+            "name": "Lettre de demande d'emploi",
+            "description": "Rédige une candidature formelle et professionnelle auprès d’un recruteur ou d’une entreprise.",
+            "iconKey": "briefcase",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 3
+          },
+          {
+            "id": "lettre-demission",
+            "categoryId": "emploi-carriere",
+            "name": "Lettre de démission",
+            "description": "Annonce ton départ d’un poste dans les règles avec un ton respectueux et précis.",
+            "iconKey": "mail",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 4
+          },
+          {
+            "id": "lettre-recommandation",
+            "categoryId": "emploi-carriere",
+            "name": "Lettre de recommandation",
+            "description": "Appuie le profil d’un collaborateur, étudiant ou partenaire avec des faits concrets.",
+            "iconKey": "award",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 5
+          },
+          {
+            "id": "lettre-demande-stage",
+            "categoryId": "emploi-carriere",
+            "name": "Lettre de demande de stage",
+            "description": "Formule une demande de stage académique ou professionnel convaincante.",
+            "iconKey": "graduation-cap",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 6
+          },
+          {
+            "id": "business-plan",
+            "categoryId": "entrepreneuriat-business",
+            "name": "Business plan",
+            "description": "Structure ton modèle économique, ton marché, ta stratégie et tes prévisions de projet.",
+            "iconKey": "trending-up",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 1
+          },
+          {
+            "id": "plan-marketing",
+            "categoryId": "entrepreneuriat-business",
+            "name": "Plan marketing",
+            "description": "Définis tes objectifs commerciaux, ta cible, ton positionnement et tes canaux d’action.",
+            "iconKey": "megaphone",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 2
+          },
+          {
+            "id": "facture",
+            "categoryId": "entrepreneuriat-business",
+            "name": "Facture",
+            "description": "Prépare une facture claire avec mentions légales, prestations et montants détaillés.",
+            "iconKey": "receipt",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 3
+          },
+          {
+            "id": "devis",
+            "categoryId": "entrepreneuriat-business",
+            "name": "Devis",
+            "description": "Présente une estimation chiffrée et professionnelle à ton client avant prestation.",
+            "iconKey": "calculator",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 4
+          },
+          {
+            "id": "recu-paiement",
+            "categoryId": "entrepreneuriat-business",
+            "name": "Reçu de paiement",
+            "description": "Atteste officiellement la réception d’un règlement avec date, référence et montant.",
+            "iconKey": "file-check",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 5
+          },
+          {
+            "id": "presentation-projet",
+            "categoryId": "entrepreneuriat-business",
+            "name": "Présentation de projet",
+            "description": "Expose l’objectif, la valeur ajoutée et la feuille de route de ton initiative.",
+            "iconKey": "presentation",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 6
+          },
+          {
+            "id": "plan-affaires-simplifie",
+            "categoryId": "entrepreneuriat-business",
+            "name": "Plan d'affaires simplifié",
+            "description": "Synthétise l’essentiel de ton activité naissante sur un format direct et exploitable.",
+            "iconKey": "layers",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 7
+          },
+          {
+            "id": "lettre-demande",
+            "categoryId": "documents-administratifs",
+            "name": "Lettre de demande",
+            "description": "Adresse une requête officielle ou administrative formulée avec clarté et courtoisie.",
+            "iconKey": "clipboard",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 1
+          },
+          {
+            "id": "lettre-reclamation",
+            "categoryId": "documents-administratifs",
+            "name": "Lettre de réclamation",
+            "description": "Signale un litige, un retard ou une anomalie en exposant les faits et la solution attendue.",
+            "iconKey": "alert-circle",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 2
+          },
+          {
+            "id": "lettre-autorisation",
+            "categoryId": "documents-administratifs",
+            "name": "Lettre d'autorisation",
+            "description": "Accorde formellement un accord ou une délégation à une tierce personne ou organisation.",
+            "iconKey": "shield-check",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 3
+          },
+          {
+            "id": "lettre-invitation",
+            "categoryId": "documents-administratifs",
+            "name": "Lettre d'invitation",
+            "description": "Invite officiellement un intervenant, un partenaire ou un participant à un événement.",
+            "iconKey": "calendar",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 4
+          },
+          {
+            "id": "lettre-demande-partenariat",
+            "categoryId": "documents-administratifs",
+            "name": "Lettre de demande de partenariat",
+            "description": "Propose une collaboration gagnant-gagnant à une entreprise, association ou institution.",
+            "iconKey": "handshake",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 5
+          },
+          {
+            "id": "lettre-remerciement",
+            "categoryId": "documents-administratifs",
+            "name": "Lettre de remerciement",
+            "description": "Exprime ta gratitude de manière professionnelle après un entretien, soutien ou projet.",
+            "iconKey": "heart",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 6
+          },
+          {
+            "id": "rapport-stage",
+            "categoryId": "etudes-formation",
+            "name": "Rapport de stage",
+            "description": "Organise la présentation de l’organisme d’accueil, tes missions réalisées et ton bilan.",
+            "iconKey": "book-open",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 1
+          },
+          {
+            "id": "rapport-activite",
+            "categoryId": "etudes-formation",
+            "name": "Rapport d'activité",
+            "description": "Rends compte des actions menées, des résultats obtenus et des perspectives sur une période.",
+            "iconKey": "file-text",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 2
+          },
+          {
+            "id": "expose",
+            "categoryId": "etudes-formation",
+            "name": "Exposé",
+            "description": "Prépare un développement structuré avec introduction, axes d’analyse et conclusion.",
+            "iconKey": "presentation",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 3
+          },
+          {
+            "id": "resume-document",
+            "categoryId": "etudes-formation",
+            "name": "Résumé de document",
+            "description": "Condense les idées clés d’un texte, cours ou ouvrage en points clairs et fidèles.",
+            "iconKey": "layers",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 4
+          },
+          {
+            "id": "lettre-demande-bourse",
+            "categoryId": "etudes-formation",
+            "name": "Lettre de demande de bourse",
+            "description": "Défends ton projet d’études et ta motivation auprès d’un comité d’attribution.",
+            "iconKey": "graduation-cap",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 5
+          },
+          {
+            "id": "projet-academique",
+            "categoryId": "etudes-formation",
+            "name": "Projet académique",
+            "description": "Formalise ta problématique, tes objectifs et la méthodologie d’un travail universitaire.",
+            "iconKey": "clipboard",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 6
+          },
+          {
+            "id": "lettre-personnelle",
+            "categoryId": "documents-personnels",
+            "name": "Lettre personnelle",
+            "description": "Rédige un courrier soigné et sincère adapté à une situation privée ou familiale.",
+            "iconKey": "mail",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 1
+          },
+          {
+            "id": "discours",
+            "categoryId": "documents-personnels",
+            "name": "Discours",
+            "description": "Prépare une prise de parole fluide et marquante pour une cérémonie ou un événement.",
+            "iconKey": "mic",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 2
+          },
+          {
+            "id": "biographie",
+            "categoryId": "documents-personnels",
+            "name": "Biographie",
+            "description": "Raconte ton parcours ou celui d’une personnalité avec cohérence et mise en valeur.",
+            "iconKey": "book-open",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 3
+          },
+          {
+            "id": "presentation-personnelle",
+            "categoryId": "documents-personnels",
+            "name": "Présentation personnelle",
+            "description": "Présente ton profil, tes valeurs et tes ambitions en quelques paragraphes efficaces.",
+            "iconKey": "user",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 4
+          },
+          {
+            "id": "lettre-felicitations",
+            "categoryId": "documents-personnels",
+            "name": "Lettre de félicitations",
+            "description": "Adresse des vœux chaleureux pour une réussite, promotion, diplôme ou événement heureux.",
+            "iconKey": "award",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 5
+          },
+          {
+            "id": "lettre-condoleances",
+            "categoryId": "documents-personnels",
+            "name": "Lettre de condoléances",
+            "description": "Exprime ton soutien et ta sympathie avec tact et respect dans un moment difficile.",
+            "iconKey": "heart",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 6
+          },
+          {
+            "id": "e-book-complet",
+            "categoryId": "ebook-formations",
+            "name": "E-book",
+            "description": "Structure un livre numérique complet avec promesse, public cible et plan détaillé par chapitres.",
+            "iconKey": "book-open",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 1
+          },
+          {
+            "id": "programme-formation",
+            "categoryId": "ebook-formations",
+            "name": "Programme de formation",
+            "description": "Définis les objectifs pédagogiques, prérequis, modules et modalités de ta formation.",
+            "iconKey": "graduation-cap",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 2
+          },
+          {
+            "id": "support-cours",
+            "categoryId": "ebook-formations",
+            "name": "Support de formation / Cours",
+            "description": "Organise les leçons, notions clés et exercices pratiques pour accompagner tes apprenants.",
+            "iconKey": "layers",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 3
+          },
+          {
+            "id": "guide-pratique-pdf",
+            "categoryId": "ebook-formations",
+            "name": "Guide pratique numérique",
+            "description": "Prépare un guide étape par étape centré sur des solutions concrètes et applicables.",
+            "iconKey": "file-text",
+            "isActive": true,
+            "accessLevel": "all",
+            "sortOrder": 4
+          }
+        ]
+      }
+    },
+    ".sandrino-doc-drafts.json": [
+      {
+        "id": "draft-e-book-complet-1795794161436",
+        "userId": "owner-admin-id",
+        "userEmail": "petitsandrino1@gmail.com",
+        "templateId": "e-book-complet",
+        "templateName": "E-book",
+        "categoryId": "ebook-formations",
+        "categoryName": "F. E-book et formations",
+        "status": "pret_pour_generation",
+        "createdAt": "2026-11-27T15:42:41.437Z",
+        "updatedAt": "2026-11-28T08:36:03.573Z",
+        "data": {
+          "titreEbook": "Takeapp de A à Z",
+          "auteur": "Pétit SANDRINO",
+          "sousTitrePromesse": "Guide pratique pour vendre et créer une boutique en ligne",
+          "publicCible": "Tous ceux qui souhaite se lancer en ligne",
+          "tonRedactionnel": "Pédagogique et pratique",
+          "problemeBenefices": "Cet guide vous apprend à éviter vos erreur en étant débutant ",
+          "chapitres": [
+            {
+              "titreChapitre": "INTRODUCTION",
+              "ideesCles": "Aujourd’hui, Internet offre de nombreuses possibilités à celles et ceux qui souhaitent développer une activité et vendre leurs produits ou services en ligne. Pourtant, beaucoup de personnes ont une idée, une compétence ou un produit qu’elles aimeraient commercialiser, mais ne savent pas par où commencer. Entre la création d’une boutique, la présentation des produits, les moyens de paiement, la communication et la recherche de clients, le monde de la vente en ligne peut sembler compliqué lorsqu’on débute. \nC’est justement pour répondre à cette difficulté que j’ai créé « TAKEAPP DE A À Z : Le guide pratique pour créer sa boutique, vendre en ligne et gagner de l’argent ». Ce guide a pour objectif de t’accompagner progressivement dans la découverte et l’utilisation de TakeApp. Tu vas apprendre à comprendre le fonctionnement d’une boutique en ligne, à créer et personnaliser ton magasin, à ajouter tes premiers produits, à rédiger des descriptions attractives, à réfléchir à tes prix et à organiser tes moyens de paiement. \nMais ce guide ne s’arrête pas à la création de ta boutique. Une fois ton magasin créé, le véritable travail commence : il faut savoir comment attirer des visiteurs, présenter correctement tes offres, utiliser les réseaux sociaux et transformer progressivement les visiteurs intéressés en clients. Tu découvriras également comment utiliser TakeApp pour vendre différents types d’offres, notamment des produits physiques, des produits numériques et certains services. Si tu possèdes une connaissance, une compétence ou une expérience utile, tu apprendras également comment réfléchir à sa transformation en produit numérique que tu peux proposer à ton audience. \nCependant, il est important de comprendre une chose : TakeApp n’est pas une solution magique qui garantit automatiquement des revenus. Une boutique peut être bien construite et pourtant ne recevoir aucune commande si personne ne la connaît. Les résultats dépendent notamment de la qualité de ton offre, de ta capacité à répondre aux besoins de tes clients, de ta communication, de ta régularité et des efforts que tu consacres au développement de ton activité. Ce livre a donc été conçu comme un guide pratique, et non comme une promesse de richesse rapide.\n Mon objectif est de te donner des connaissances simples et des méthodes concrètes pour que tu puisses commencer, tester, apprendre et améliorer progressivement ton activité. Que tu sois étudiant, salarié, commerçant, créateur de contenu, entrepreneur ou simplement une personne qui souhaite découvrir la vente en ligne, tu peux utiliser ce guide comme point de départ. Tu n’as pas besoin de tout maîtriser dès le premier jour. Commence simplement par apprendre, applique ce que tu découvres et avance étape par étape.\nTa boutique peut commencer par un seul produit. Ton activité peut commencer par une seule commande. Mais tout commence par une décision : celle de passer à l’action.\nBienvenue dans TAKEAPP DE A À Z.\n"
+            },
+            {
+              "titreChapitre": "     1 - QU’EST - CE QUE TAKEAPP ?",
+              "ideesCles": "TakeApp est une plateforme qui permet de créer facilement une présence commerciale en ligne. Elle est particulièrement intéressante pour les personnes qui souhaitent commencer à vendre sur Internet. Grâce à TakeApp, il est possible de présenter ses produits ou services dans un espace de vente accessible en ligne. L’un de ses avantages est de permettre aux débutants de se lancer sans avoir besoin de maîtriser la programmation. Tu peux créer ton magasin, lui donner un nom et présenter clairement ton activité. Tu peux également ajouter des produits avec leurs photos, leurs prix et leurs descriptions. La plateforme peut ainsi servir à vendre différents types de produits selon ton activité.\n Tu peux notamment proposer des produits physiques, des produits numériques ou certains services. Pour un créateur de contenu, cela peut être une solution pour commercialiser ses e-books et ses guides. Un entrepreneur peut également utiliser sa boutique pour présenter ses offres à ses clients. TakeApp permet donc de regrouper plusieurs produits au même endroit. Cela facilite la présentation de ton activité auprès des personnes intéressées. Une fois ta boutique configurée, tu peux partager son accès avec tes prospects et tes clients.\nTu peux notamment utiliser les réseaux sociaux pour attirer des visiteurs vers ta boutique. Facebook, Instagram, TikTok, WhatsApp ou LinkedIn peuvent servir à promouvoir tes produits.\n\nL’objectif est de transformer les visiteurs intéressés en clients. Pour réussir, il ne suffit cependant pas de créer une boutique et d’attendre les commandes. Il faut également choisir des produits utiles et savoir les présenter de manière professionnelle.\nUne bonne photo, un titre clair et une description convaincante peuvent améliorer la présentation d’une offre.\nIl est aussi important de proposer un prix cohérent avec la valeur du produit ou du service. La promotion régulière de ta boutique peut ensuite t'aider à augmenter sa visibilité. \nTakeApp peut donc devenir un outil intéressant pour développer progressivement une activité commerciale en ligne. Il peut particulièrement convenir aux personnes qui souhaitent commencer avec peu de moyens techniques. Avec une bonne stratégie, tu peux utiliser ta boutique comme un véritable point de vente numérique. L’essentiel est d’apprendre à utiliser correctement ses fonctionnalités et de passer régulièrement à l’action.\n\n"
+            }
+          ],
+          "appelAction": "Tu arrives maintenant à la fin de « TAKEAPP DE A À Z : Le guide pratique pour créer sa boutique, vendre en ligne et gagner de l’argent », mais ce n’est pas la fin de ton parcours. C’est au contraire le début de ton passage à l’action. À travers ce guide, tu as découvert les principales étapes pour comprendre TakeApp, créer et personnaliser une boutique, ajouter tes produits, rédiger des descriptions claires, réfléchir à tes prix, organiser les paiements et promouvoir ton activité. Tu as également compris qu’avoir une boutique en ligne ne suffit pas pour obtenir des ventes. \nPour développer une activité, tu dois proposer une offre utile, comprendre les besoins de tes clients, communiquer régulièrement et créer une relation de confiance avec ton audience. Tu peux commencer petit. Tu n’as pas besoin d’avoir des dizaines de produits pour lancer ton activité. Un seul produit bien préparé, correctement présenté et destiné à un public précis peut déjà constituer un excellent point de départ. Si tu souhaites vendre des produits numériques, commence par identifier une compétence, une connaissance ou un problème que tu peux aider à résoudre. Transforme ensuite cette valeur en e-book, guide, formation, modèle ou autre ressource utile.\nN’oublie pas non plus que les premières semaines peuvent demander plusieurs essais. Une publication peut ne pas fonctionner, un produit peut recevoir beaucoup de visites sans commandes, ou une offre peut nécessiter des améliorations. Cela ne signifie pas forcément que ton projet est mauvais. Utilise plutôt ces expériences pour apprendre et ajuster ta stratégie. Évite les promesses de richesse rapide et les méthodes qui cherchent à tromper les clients. Une activité durable se construit grâce à la confiance, à la qualité, à la régularité et au respect des personnes auxquelles tu proposes tes produits. Maintenant que tu connais les bases, le plus important est de mettre ces connaissances en pratique.\n Crée ta boutique, ajoute ton premier produit, prépare ta communication et présente ton offre à ton audience. Ne cherche pas à attendre le moment parfait. Commence avec ce que tu as, améliore ce que tu peux et apprends au fur et à mesure. Ton premier objectif n’est pas forcément de réaliser immédiatement de grandes ventes. Ton premier objectif peut simplement être de terminer ta boutique, publier ton premier produit, obtenir ton premier visiteur, répondre à ton premier prospect et finalement réaliser ta première commande. Chaque étape te permettra de progresser. Alors, ferme ce guide avec une décision simple : passer à l’action. Ta boutique peut commencer aujourd’hui.\nMerci d’avoir parcouru TAKEAPP DE A À Z.\nÀ toi maintenant de construire la suite de ton histoire.\n\n                                Pétit SANDRINO\n"
+        }
+      }
+    ],
+    ".sandrino-generated-docs.json": [],
+    ".sandrino-doc-gen-logs.json": [
+      {
+        "id": "genlog-1796142722613-rszv4",
+        "userId": "p10-doc-user-1796142714157",
+        "userEmail": "p10-doc-user-1796142714157@test.local",
+        "userName": "P10 Doc Tester",
+        "templateId": "business-plan",
+        "templateName": "Plan d’Affaires Professionnel",
+        "categoryName": "Entrepreneuriat & Business",
+        "status": "error",
+        "errorCode": "AI_HIGH_DEMAND",
+        "errorMessage": "Le service d'intelligence artificielle connaît actuellement une forte demande. Merci de patienter quelques secondes puis de réessayer. Aucun crédit n'a été déduit.",
+        "createdAt": "2026-12-01T16:31:54.343Z"
+      }
+    ],
+    ".sandrino-pdf-exports.json": [],
+    ".sandrino-doc-exports-extra.json": [],
+    ".sandrino-doc-images-meta.json": [],
+    ".sandrino-doc-activities.json": [],
+    ".sandrino-ai-history.json": [],
+    ".sandrino-docs-credits.json": {
+      "plans": [
+        {
+          "id": "free",
+          "name": "Offre gratuite",
+          "price": 0,
+          "credits": 1,
+          "validityDays": null,
+          "isSingleUse": true,
+          "isActive": true,
+          "billingCycle": "Une seule utilisation",
+          "description": "Accès découverte pour tester la création d’un document SANDRINO DOCS assistée par IA.",
+          "features": [
+            "1 création de document incluse",
+            "Accès découverte au catalogue complet",
+            "Édition, personnalisation et export PDF inclus",
+            "Valable une seule fois par compte membre"
+          ],
+          "isHighlighted": false,
+          "sortOrder": 1
+        },
+        {
+          "id": "docs-decouverte",
+          "name": "Offre Starter",
+          "price": 500,
+          "credits": 5,
+          "validityDays": 30,
+          "isSingleUse": false,
+          "isActive": true,
+          "billingCycle": "30 jours",
+          "description": "Idéale pour préparer tes candidatures, lettres officielles et factures ponctuelles.",
+          "features": [
+            "5 créations de documents par IA",
+            "Valable 30 jours après activation",
+            "Édition illimitée & export PDF sans crédit supplémentaire",
+            "Conservation permanente dans votre Espace Membre"
+          ],
+          "isHighlighted": false,
+          "sortOrder": 2
+        },
+        {
+          "id": "docs-standard",
+          "name": "Offre Standard",
+          "price": 2000,
+          "credits": 20,
+          "validityDays": 30,
+          "isSingleUse": false,
+          "isActive": true,
+          "billingCycle": "30 jours",
+          "description": "La formule la plus équilibrée pour entrepreneurs, étudiants et professionnels actifs.",
+          "features": [
+            "20 créations de documents par IA",
+            "Valable 30 jours après activation",
+            "Tous les modèles : CV, Business Plan, Factures, E-books",
+            "Édition, prévisualisation A4 & exports PDF illimités"
+          ],
+          "isHighlighted": true,
+          "sortOrder": 3
+        },
+        {
+          "id": "docs-premium",
+          "name": "Offre Premium",
+          "price": 5000,
+          "credits": 50,
+          "validityDays": 30,
+          "isSingleUse": false,
+          "isActive": true,
+          "billingCycle": "30 jours",
+          "description": "Volume maximal pour formateurs, cabinets, créateurs d’e-books et structures.",
+          "features": [
+            "50 créations de documents par IA",
+            "Valable 30 jours après activation",
+            "Accès prioritaire à tous les formats & présentations",
+            "Exports PDF multi-formats (A4, A5, Letter) illimités"
+          ],
+          "isHighlighted": false,
+          "sortOrder": 4
+        }
+      ],
+      "pendingOrders": [],
+      "activatedOrderIds": [],
+      "consumedIdempotencyKeys": [
+        "__test_e2e_user_1795854482918:prompt:rapport_projet:1795854533106"
+      ]
+    },
+    ".sandrino-docs-payments.json": [
+      {
+        "id": "PAY-DOCS-1795942563935-NYA4",
+        "orderNumber": "DOCS-P4-1795942563933",
+        "userId": "docs-buyer-1795942563933",
+        "userEmail": "client.docs@example.com",
+        "userName": "Client Docs",
+        "payerName": "Client Docs",
+        "senderPhone": "+22890998877",
+        "planId": "docs-decouverte",
+        "planName": "Offre Starter",
+        "creditsToGrant": 5,
+        "validityDays": 30,
+        "amountExpected": 500,
+        "amountPaid": 500,
+        "paymentMethod": "Mixx by Yas Togo",
+        "transactionRef": "TX-998877",
+        "normalizedRef": "TX-998877",
+        "paymentDate": "2026-11-29",
+        "hasReceipt": false,
+        "status": "validated",
+        "submittedAt": "2026-11-29T08:56:03.935Z",
+        "receiptNumber": "REC-DOCS-2026-1002-STRP",
+        "validatedAt": "2026-11-29T08:56:03.948Z",
+        "validatedBy": "petitsandrino1@gmail.com"
+      }
+    ],
+    ".sandrino-payment-settings.json": {
+      "tmoneyEnabled": true,
+      "tmoneyNumber": "+22892395727",
+      "tmoneyName": "Pétit SANDRINO",
+      "tmoneyInstructions": "Composez *145*1*montant*92395727# sur votre téléphone Togocom, validez avec votre code secret puis indiquez la référence reçue par SMS.",
+      "moovEnabled": false,
+      "moovNumber": "",
+      "moovName": "Pétit SANDRINO",
+      "moovInstructions": "Composez *155*1*1*92395727*montant# sur votre ligne Moov Africa, confirmez l'envoi puis notez la référence de transaction.",
+      "whatsappNumber": "+22892395727",
+      "smsAlertNumber": "",
+      "supportEmail": "petitsandrino1@gmail.com"
+    },
+    ".sandrino-member-notifications.json": [],
+    ".sandrino-admin-notifications.json": [
+      {
+        "id": "anotif-1795939965108-wjxom",
+        "type": "affiliate_application",
+        "title": "Nouvelle demande SANDRINO AFFILIATION (Ama Pending)",
+        "message": "Ama Pending (ama@example.com) · Sokode, Togo · Retrait prévu via T-Money (+22890333333).",
+        "targetUserId": "test-aff-u3",
+        "targetUserName": "Ama Pending",
+        "targetUserEmail": "ama@example.com",
+        "referenceId": "aff-1795939965108-jg2sk",
+        "isRead": false,
+        "dedupeKey": "admin:affiliate-apply:aff-1795939965108-jg2sk:2026-11-29T08:12:45.108Z",
+        "createdAt": "2026-11-29T08:12:45.108Z"
+      },
+      {
+        "id": "anotif-1795939965100-41rw9",
+        "type": "affiliate_application",
+        "title": "Nouvelle demande SANDRINO AFFILIATION (Koffi Mensah)",
+        "message": "Koffi Mensah (koffi2@example.com) · Kara, Togo · Retrait prévu via Moov Money (+22890222222).",
+        "targetUserId": "test-aff-u2",
+        "targetUserName": "Koffi Mensah",
+        "targetUserEmail": "koffi2@example.com",
+        "referenceId": "aff-1795939965099-yjinw",
+        "isRead": false,
+        "dedupeKey": "admin:affiliate-apply:aff-1795939965099-yjinw:2026-11-29T08:12:45.099Z",
+        "createdAt": "2026-11-29T08:12:45.100Z"
+      },
+      {
+        "id": "anotif-1795939965093-0xqlc",
+        "type": "affiliate_application",
+        "title": "Nouvelle demande SANDRINO AFFILIATION (Koffi Mensah)",
+        "message": "Koffi Mensah (koffi1@example.com) · Lome, Togo · Retrait prévu via T-Money (+22890111111).",
+        "targetUserId": "test-aff-u1",
+        "targetUserName": "Koffi Mensah",
+        "targetUserEmail": "koffi1@example.com",
+        "referenceId": "aff-1795939965092-ha7ze",
+        "isRead": false,
+        "dedupeKey": "admin:affiliate-apply:aff-1795939965092-ha7ze:2026-11-29T08:12:45.092Z",
+        "createdAt": "2026-11-29T08:12:45.093Z"
+      }
+    ],
+    ".sandrino-members-registry.json": [
+      {
+        "userId": "e2e-p13-export-1795785715712",
+        "fullName": "Membre SANDRINO",
+        "email": "",
+        "role": "member",
+        "status": "active",
+        "registeredAt": "2026-11-27T13:22:16.924Z",
+        "lastAccessAt": "2026-11-27T13:22:16.935Z"
+      },
+      {
+        "userId": "e2e-part13-user-1795785677780",
+        "fullName": "Membre SANDRINO",
+        "email": "",
+        "role": "member",
+        "status": "active",
+        "registeredAt": "2026-11-27T13:21:17.938Z",
+        "lastAccessAt": "2026-11-27T13:21:23.357Z"
+      },
+      {
+        "userId": "e2e-part13-user-1795785618512",
+        "fullName": "Membre SANDRINO",
+        "email": "",
+        "role": "member",
+        "status": "active",
+        "registeredAt": "2026-11-27T13:20:18.626Z",
+        "lastAccessAt": "2026-11-27T13:20:18.635Z"
+      },
+      {
+        "userId": "e2e-part13-user-1795785586042",
+        "fullName": "Membre SANDRINO",
+        "email": "",
+        "role": "member",
+        "status": "active",
+        "registeredAt": "2026-11-27T13:19:46.254Z",
+        "lastAccessAt": "2026-11-27T13:19:46.351Z"
+      },
+      {
+        "userId": "e2e-part13-user-1795785374938",
+        "fullName": "Membre SANDRINO",
+        "email": "",
+        "role": "member",
+        "status": "active",
+        "registeredAt": "2026-11-27T13:16:15.081Z",
+        "lastAccessAt": "2026-11-27T13:16:15.081Z"
+      }
+    ],
+    ".sandrino-support-mirror.json": [
+      {
+        "id": "tkt-e2e-1",
+        "ticketNumber": "TKT-E2E-1",
+        "userId": "member-notif-e2e-1",
+        "senderName": "Test Notif",
+        "senderEmail": "notif1@example.com",
+        "category": "support",
+        "subject": "Sujet E2E Admin Notif",
+        "status": "new",
+        "createdAt": "2026-11-30T15:40:58.558Z",
+        "updatedAt": "2026-11-30T15:40:58.558Z"
+      }
+    ],
+    ".sandrino-docs-admin-actions.json": [
+      {
+        "id": "admact-1796143098211-ahjsj",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "37 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-12-01T16:38:18.204Z",
+        "createdAt": "2026-12-01T16:38:18.211Z"
+      },
+      {
+        "id": "admact-1796143097869-1d7e5",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Compte affilié suspendu (Koffi Mensah Test)",
+        "targetId": "aff-1796143097451-4rp6f",
+        "targetLabel": "Koffi Mensah Test · p10-aff-user-1796143071165@test.local",
+        "reason": "Test suspension P10",
+        "details": "Statut: active -> suspended · Code: KOFFI102 · Retrait: T-Money",
+        "createdAt": "2026-12-01T16:38:17.869Z"
+      },
+      {
+        "id": "admact-1796143097862-spta4",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (refunded)",
+        "targetId": "affattr-1796143097853-n9qxi",
+        "targetLabel": "CMD-P10-REF-1796143097847 · KOFFI102",
+        "reason": "Remboursement E2E",
+        "createdAt": "2026-12-01T16:38:17.862Z"
+      },
+      {
+        "id": "admact-1796143097858-664au",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796143097853-n9qxi",
+        "targetLabel": "CMD-P10-REF-1796143097847 · KOFFI102",
+        "createdAt": "2026-12-01T16:38:17.858Z"
+      },
+      {
+        "id": "admact-1796143097562-w92q5",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Paiement manuel de retrait affilié confirmé (RET-20261201-36B44 → REC-RET-20261201-36B44)",
+        "targetId": "affwd-1796143097544-f19a06",
+        "targetLabel": "Koffi Mensah Test · 6 000 FCFA (T-Money)",
+        "details": "Réf transaction : MM-MANUEL-P10-001",
+        "createdAt": "2026-12-01T16:38:17.562Z"
+      },
+      {
+        "id": "admact-1796143097551-plmsl",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Demande de retrait approuvée (RET-20261201-36B44 — paiement manuel restant à confirmer)",
+        "targetId": "affwd-1796143097544-f19a06",
+        "targetLabel": "Koffi Mensah Test · 6 000 FCFA",
+        "createdAt": "2026-12-01T16:38:17.551Z"
+      },
+      {
+        "id": "admact-1796143097529-nf88v",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (6 000 FCFA → available)",
+        "targetId": "affcomm-1796143097520-dgsmx",
+        "targetLabel": "KOFFI102 · Guide Pratique Entrepreneuriat P10 (CMD-P10-1796143097511)",
+        "createdAt": "2026-12-01T16:38:17.529Z"
+      },
+      {
+        "id": "admact-1796143097521-dt17m",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796143097513-59vm9",
+        "targetLabel": "CMD-P10-1796143097511 · KOFFI102",
+        "reason": "Paiement vérifié P10",
+        "createdAt": "2026-12-01T16:38:17.521Z"
+      },
+      {
+        "id": "admact-1796143097496-gw3h3",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Offre activée pour l’affiliation (product:p10-test-prod-1)",
+        "targetId": "p10-test-prod-1",
+        "targetLabel": "Guide Pratique Entrepreneuriat P10",
+        "details": "Éligible · 6000 (FCFA fixe) · Cond: Vente confirmée",
+        "createdAt": "2026-12-01T16:38:17.496Z"
+      },
+      {
+        "id": "admact-1796143097457-8l9jc",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Mensah Test)",
+        "targetId": "aff-1796143097451-4rp6f",
+        "targetLabel": "Koffi Mensah Test · p10-aff-user-1796143071165@test.local",
+        "details": "Statut: pending -> active · Code: KOFFI102 · Retrait: T-Money",
+        "createdAt": "2026-12-01T16:38:17.457Z"
+      },
+      {
+        "id": "admact-1796143071368-gao34",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "credits",
+        "action": "Ajustement manuel des crédits (+25)",
+        "targetId": "p10-doc-user-1796143071165",
+        "targetLabel": "P10 Doc Tester",
+        "reason": "Test E2E verification PARTIE 10",
+        "details": "Nouveau solde : 26 crédit(s)",
+        "createdAt": "2026-12-01T16:37:51.368Z"
+      },
+      {
+        "id": "admact-1796143071279-5xnsg",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "37 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 0f2db7bd70e86a8f...",
+        "createdAt": "2026-12-01T16:37:51.279Z"
+      },
+      {
+        "id": "admact-1796142944174-pdfm8",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "37 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-12-01T16:35:44.168Z",
+        "createdAt": "2026-12-01T16:35:44.174Z"
+      },
+      {
+        "id": "admact-1796142944132-aqr20",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (1 500 FCFA → available)",
+        "targetId": "affcomm-1796142944123-i5sgl",
+        "targetLabel": "KOFFI102 · undefined (CMD-P10-1796142944114)",
+        "createdAt": "2026-12-01T16:35:44.132Z"
+      },
+      {
+        "id": "admact-1796142944123-qhhn9",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796142944116-btdxh",
+        "targetLabel": "CMD-P10-1796142944114 · KOFFI102",
+        "reason": "Paiement vérifié P10",
+        "createdAt": "2026-12-01T16:35:44.123Z"
+      },
+      {
+        "id": "admact-1796142944062-l2ac8",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Mensah Test)",
+        "targetId": "aff-1796142944055-7pveg",
+        "targetLabel": "Koffi Mensah Test · p10-aff-user-1796142836961@test.local",
+        "details": "Statut: pending -> active · Code: KOFFI102 · Retrait: T-Money",
+        "createdAt": "2026-12-01T16:35:44.062Z"
+      },
+      {
+        "id": "admact-1796142837179-g8l7m",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "credits",
+        "action": "Ajustement manuel des crédits (+25)",
+        "targetId": "p10-doc-user-1796142836961",
+        "targetLabel": "P10 Doc Tester",
+        "reason": "Test E2E verification PARTIE 10",
+        "details": "Nouveau solde : 26 crédit(s)",
+        "createdAt": "2026-12-01T16:33:57.179Z"
+      },
+      {
+        "id": "admact-1796142837104-xjvkt",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "37 fichier(s) de données",
+        "details": "Empreinte SHA-256 : e348afe1e0182bf9...",
+        "createdAt": "2026-12-01T16:33:57.104Z"
+      },
+      {
+        "id": "admact-1796142722785-nbijw",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "36 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-12-01T16:32:02.779Z",
+        "createdAt": "2026-12-01T16:32:02.785Z"
+      },
+      {
+        "id": "admact-1796142722725-e3n78",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Mensah Test)",
+        "targetId": "aff-1796142722719-3gp8g",
+        "targetLabel": "Koffi Mensah Test · p10-aff-user-1796142714157@test.local",
+        "details": "Statut: pending -> active · Code: KOFFI102 · Retrait: T-Money",
+        "createdAt": "2026-12-01T16:32:02.725Z"
+      },
+      {
+        "id": "admact-1796142714332-48moe",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "credits",
+        "action": "Ajustement manuel des crédits (+25)",
+        "targetId": "p10-doc-user-1796142714157",
+        "targetLabel": "P10 Doc Tester",
+        "reason": "Test E2E verification PARTIE 10",
+        "details": "Nouveau solde : 26 crédit(s)",
+        "createdAt": "2026-12-01T16:31:54.332Z"
+      },
+      {
+        "id": "admact-1796142714268-dh964",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "36 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 109e54e61e79a2f2...",
+        "createdAt": "2026-12-01T16:31:54.268Z"
+      },
+      {
+        "id": "admact-1796140388970-s1twr",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "36 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-12-01T15:53:08.962Z",
+        "createdAt": "2026-12-01T15:53:08.970Z"
+      },
+      {
+        "id": "admact-1796140388483-wgku2",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Annonce SANDRINO AFFILIATION publiée (1 affilié(s) actif(s))",
+        "targetId": "affann-1796140388483-9e835e",
+        "targetLabel": "Annonce E2E Partie 9",
+        "createdAt": "2026-12-01T15:53:08.483Z"
+      },
+      {
+        "id": "admact-1796140388478-02n00",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Configuration du programme SANDRINO AFFILIATION mise à jour",
+        "targetId": "affiliate_program_config",
+        "targetLabel": "Programme PAUSE · Seuil 5000 FCFA",
+        "details": "Programme EN PAUSE · Inscriptions FERMÉES · Mode percentage · Prod 15% / 1000 FCFA · Serv 10% / 2500 FCFA · Abon 15% / 1000 FCFA · Délai 0j · Fenêtre 30j · Seuil retrait 5000 FCFA · Retraits ON (T-Money, Moov Money) · Objectifs ON · Classement ON",
+        "createdAt": "2026-12-01T15:53:08.478Z"
+      },
+      {
+        "id": "admact-1796140388468-lp377",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Offre activée pour l’affiliation (subscription:docs-decouverte)",
+        "targetId": "docs-decouverte",
+        "targetLabel": "Offre Starter",
+        "details": "Éligible · 22 (%) · Cond: Partage sans promesse mensongère.",
+        "createdAt": "2026-12-01T15:53:08.468Z"
+      },
+      {
+        "id": "admact-1796140388416-igojo",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Part Neuf)",
+        "targetId": "aff-1796140388400-4sbow",
+        "targetLabel": "Koffi Part Neuf · e2e.aff9.1796140388394@example.com",
+        "details": "Statut: pending -> active · Code: KOFFI102 · Retrait: T-Money",
+        "createdAt": "2026-12-01T15:53:08.416Z"
+      },
+      {
+        "id": "admact-1796140388376-jvhf4",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Suppression du compte membre : Membre Test Suppression",
+        "targetId": "e2e-mem-1796140388266",
+        "targetLabel": "Membre Test Suppression",
+        "details": "Email : e2e.member.1796140388266@example.com",
+        "createdAt": "2026-12-01T15:53:08.376Z"
+      },
+      {
+        "id": "admact-1796140386584-6jyl3",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "36 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 4a44377d141fe78d...",
+        "createdAt": "2026-12-01T15:53:06.584Z"
+      },
+      {
+        "id": "admact-1796140386492-7u5oo",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "36 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 054dcbfd0f01af93...",
+        "createdAt": "2026-12-01T15:53:06.492Z"
+      },
+      {
+        "id": "admact-1796140315865-vmze0",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "36 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-12-01T15:51:55.857Z",
+        "createdAt": "2026-12-01T15:51:55.865Z"
+      },
+      {
+        "id": "admact-1796140314829-xcwgp",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "36 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 152944f5be82679d...",
+        "createdAt": "2026-12-01T15:51:54.829Z"
+      },
+      {
+        "id": "admact-1796140314798-kto14",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "36 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 6fffad29f2fe44ff...",
+        "createdAt": "2026-12-01T15:51:54.798Z"
+      },
+      {
+        "id": "admact-1796140260664-yo4zm",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "36 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-12-01T15:51:00.654Z",
+        "createdAt": "2026-12-01T15:51:00.664Z"
+      },
+      {
+        "id": "admact-1796140259258-w3pgc",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "36 fichier(s) de données",
+        "details": "Empreinte SHA-256 : e4ef73fae5a0af59...",
+        "createdAt": "2026-12-01T15:50:59.259Z"
+      },
+      {
+        "id": "admact-1796140259227-t0c8i",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "36 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 081a1554d52a48ee...",
+        "createdAt": "2026-12-01T15:50:59.227Z"
+      },
+      {
+        "id": "admact-1796058040910-vsl5n",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "34 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-30T17:00:40.903Z",
+        "createdAt": "2026-11-30T17:00:40.910Z"
+      },
+      {
+        "id": "admact-1796058040845-0bt7l",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Demande de retrait annulée (RET-20261130-6A72F)",
+        "targetId": "affwd-1796058040840-9690fe",
+        "targetLabel": "Koffi Mensah · 2 000 FCFA",
+        "reason": "Annulation demandée par le membre.",
+        "createdAt": "2026-11-30T17:00:40.845Z"
+      },
+      {
+        "id": "admact-1796058040833-kdl8b",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Demande de retrait refusée (RET-20261130-5D801)",
+        "targetId": "affwd-1796058040822-1d0188",
+        "targetLabel": "Koffi Mensah · 2 000 FCFA",
+        "reason": "Numéro bénéficiaire non concordant avec le titulaire.",
+        "createdAt": "2026-11-30T17:00:40.833Z"
+      },
+      {
+        "id": "admact-1796058040525-jov5i",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Paiement manuel de retrait affilié confirmé (RET-20261130-D9519 → REC-RET-20261130-D9519)",
+        "targetId": "affwd-1796058040498-df72ac",
+        "targetLabel": "Koffi Mensah · 2 000 FCFA (Moov Money)",
+        "details": "Réf transaction : FLOOZ-2026-998811",
+        "createdAt": "2026-11-30T17:00:40.525Z"
+      },
+      {
+        "id": "admact-1796058040508-e7n4t",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Demande de retrait approuvée (RET-20261130-D9519 — paiement manuel restant à confirmer)",
+        "targetId": "affwd-1796058040498-df72ac",
+        "targetLabel": "Koffi Mensah · 2 000 FCFA",
+        "createdAt": "2026-11-30T17:00:40.508Z"
+      },
+      {
+        "id": "admact-1796058040490-c7i8i",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (1 500 FCFA → available)",
+        "targetId": "affcomm-1796058040480-0d255",
+        "targetLabel": "KOFFI104 · Abonnement Offre Premium (ORD-P8-3-1796058040474)",
+        "createdAt": "2026-11-30T17:00:40.490Z"
+      },
+      {
+        "id": "admact-1796058040481-bo7ny",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796058040476-yqbb3",
+        "targetLabel": "ORD-P8-3-1796058040474 · KOFFI104",
+        "createdAt": "2026-11-30T17:00:40.481Z"
+      },
+      {
+        "id": "admact-1796058040472-je7hb",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (1 500 FCFA → available)",
+        "targetId": "affcomm-1796058040461-68gl9",
+        "targetLabel": "KOFFI104 · Abonnement Offre Premium (ORD-P8-2-1796058040455)",
+        "createdAt": "2026-11-30T17:00:40.472Z"
+      },
+      {
+        "id": "admact-1796058040462-0ky3x",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796058040457-1j0ke",
+        "targetLabel": "ORD-P8-2-1796058040455 · KOFFI104",
+        "createdAt": "2026-11-30T17:00:40.462Z"
+      },
+      {
+        "id": "admact-1796058040447-k308h",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (1 500 FCFA → available)",
+        "targetId": "affcomm-1796058040421-xwh6h",
+        "targetLabel": "KOFFI104 · Abonnement Offre Premium (ORD-P8-1-1796058040412)",
+        "createdAt": "2026-11-30T17:00:40.447Z"
+      },
+      {
+        "id": "admact-1796058040425-bzvtj",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796058040415-je51i",
+        "targetLabel": "ORD-P8-1-1796058040412 · KOFFI104",
+        "createdAt": "2026-11-30T17:00:40.425Z"
+      },
+      {
+        "id": "admact-1796058040384-s2tz3",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Yaw Other)",
+        "targetId": "aff-1796058040368-p7hwy",
+        "targetLabel": "Yaw Other · u-p8-other-1796058040274@example.com",
+        "details": "Statut: pending -> active · Code: YAW105 · Retrait: T-Money",
+        "createdAt": "2026-11-30T17:00:40.384Z"
+      },
+      {
+        "id": "admact-1796058040377-3g8v8",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Mensah)",
+        "targetId": "aff-1796058040353-vbn32",
+        "targetLabel": "Koffi Mensah · u-p8-active-1796058040274@example.com",
+        "details": "Statut: pending -> active · Code: KOFFI104 · Retrait: T-Money",
+        "createdAt": "2026-11-30T17:00:40.377Z"
+      },
+      {
+        "id": "admact-1796058040347-mglve",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Configuration des commissions & retraits SANDRINO AFFILIATION mise à jour",
+        "targetId": "affiliate_program_config",
+        "targetLabel": "Mode fixed · Seuil 2000 FCFA",
+        "details": "Mode fixed · Prod 15% / 1500 FCFA · Serv 10% / 1500 FCFA · Abon 15% / 1500 FCFA · Délai 0j · Fenêtre 30j · Seuil retrait 2000 FCFA · Retraits ON (T-Money, Moov Money) · Objectifs ON · Classement ON",
+        "createdAt": "2026-11-30T17:00:40.347Z"
+      },
+      {
+        "id": "admact-1796058040340-0ah4k",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Offre activée pour l’affiliation (subscription:docs-premium)",
+        "targetId": "docs-premium",
+        "targetLabel": "Offre Premium",
+        "details": "Éligible · 1500 (FCFA fixe)",
+        "createdAt": "2026-11-30T17:00:40.340Z"
+      },
+      {
+        "id": "admact-1796058040255-wmhb7",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "34 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 2946e812bbbeb04a...",
+        "createdAt": "2026-11-30T17:00:40.255Z"
+      },
+      {
+        "id": "admact-1796058011326-c3smg",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "34 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-30T17:00:11.317Z",
+        "createdAt": "2026-11-30T17:00:11.326Z"
+      },
+      {
+        "id": "admact-1796058011288-qhd8s",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Demande de retrait annulée (RET-20261130-42D4A)",
+        "targetId": "affwd-1796058011284-14b1b5",
+        "targetLabel": "Koffi Mensah · 2 000 FCFA",
+        "reason": "Annulation demandée par le membre.",
+        "createdAt": "2026-11-30T17:00:11.288Z"
+      },
+      {
+        "id": "admact-1796058011279-kfn4b",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Demande de retrait refusée (RET-20261130-A2DCE)",
+        "targetId": "affwd-1796058011270-0c2aed",
+        "targetLabel": "Koffi Mensah · 2 000 FCFA",
+        "reason": "Numéro bénéficiaire non concordant avec le titulaire.",
+        "createdAt": "2026-11-30T17:00:11.279Z"
+      },
+      {
+        "id": "admact-1796058010897-8xmja",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Paiement manuel de retrait affilié confirmé (RET-20261130-981CD → REC-RET-20261130-981CD)",
+        "targetId": "affwd-1796058010862-91b2d1",
+        "targetLabel": "Koffi Mensah · 2 000 FCFA (Moov Money)",
+        "details": "Réf transaction : FLOOZ-2026-998811",
+        "createdAt": "2026-11-30T17:00:10.897Z"
+      },
+      {
+        "id": "admact-1796058010876-mp3an",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Demande de retrait approuvée (RET-20261130-981CD — paiement manuel restant à confirmer)",
+        "targetId": "affwd-1796058010862-91b2d1",
+        "targetLabel": "Koffi Mensah · 2 000 FCFA",
+        "createdAt": "2026-11-30T17:00:10.876Z"
+      },
+      {
+        "id": "admact-1796058010852-z74a1",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (1 500 FCFA → available)",
+        "targetId": "affcomm-1796058010844-zjbru",
+        "targetLabel": "KOFFI104 · Abonnement Offre Premium (ORD-P8-3-1796058010838)",
+        "createdAt": "2026-11-30T17:00:10.852Z"
+      },
+      {
+        "id": "admact-1796058010845-uw7nl",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796058010840-le650",
+        "targetLabel": "ORD-P8-3-1796058010838 · KOFFI104",
+        "createdAt": "2026-11-30T17:00:10.845Z"
+      },
+      {
+        "id": "admact-1796058010835-nv8mk",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (1 500 FCFA → available)",
+        "targetId": "affcomm-1796058010822-hfcmn",
+        "targetLabel": "KOFFI104 · Abonnement Offre Premium (ORD-P8-2-1796058010814)",
+        "createdAt": "2026-11-30T17:00:10.835Z"
+      },
+      {
+        "id": "admact-1796058010823-h5vjz",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796058010816-amrlj",
+        "targetLabel": "ORD-P8-2-1796058010814 · KOFFI104",
+        "createdAt": "2026-11-30T17:00:10.823Z"
+      },
+      {
+        "id": "admact-1796058010807-pdrf8",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (1 500 FCFA → available)",
+        "targetId": "affcomm-1796058010789-ctgbs",
+        "targetLabel": "KOFFI104 · Abonnement Offre Premium (ORD-P8-1-1796058010776)",
+        "createdAt": "2026-11-30T17:00:10.807Z"
+      },
+      {
+        "id": "admact-1796058010790-aimmd",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796058010779-ocm35",
+        "targetLabel": "ORD-P8-1-1796058010776 · KOFFI104",
+        "createdAt": "2026-11-30T17:00:10.790Z"
+      },
+      {
+        "id": "admact-1796058010750-v7az6",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Yaw Other)",
+        "targetId": "aff-1796058010733-lq6q2",
+        "targetLabel": "Yaw Other · u-p8-other-1796058010637@example.com",
+        "details": "Statut: pending -> active · Code: YAW105 · Retrait: T-Money",
+        "createdAt": "2026-11-30T17:00:10.750Z"
+      },
+      {
+        "id": "admact-1796058010742-h1cwb",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Mensah)",
+        "targetId": "aff-1796058010718-acjc8",
+        "targetLabel": "Koffi Mensah · u-p8-active-1796058010637@example.com",
+        "details": "Statut: pending -> active · Code: KOFFI104 · Retrait: T-Money",
+        "createdAt": "2026-11-30T17:00:10.742Z"
+      },
+      {
+        "id": "admact-1796058010711-vd9q1",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Configuration des commissions & retraits SANDRINO AFFILIATION mise à jour",
+        "targetId": "affiliate_program_config",
+        "targetLabel": "Mode fixed · Seuil 2000 FCFA",
+        "details": "Mode fixed · Prod 15% / 1500 FCFA · Serv 10% / 1500 FCFA · Abon 15% / 1500 FCFA · Délai 0j · Fenêtre 30j · Seuil retrait 2000 FCFA · Retraits ON (T-Money, Moov Money) · Objectifs ON · Classement ON",
+        "createdAt": "2026-11-30T17:00:10.711Z"
+      },
+      {
+        "id": "admact-1796058010703-w8n4r",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Offre activée pour l’affiliation (subscription:docs-premium)",
+        "targetId": "docs-premium",
+        "targetLabel": "Offre Premium",
+        "details": "Éligible · 1500 (FCFA fixe)",
+        "createdAt": "2026-11-30T17:00:10.703Z"
+      },
+      {
+        "id": "admact-1796058010616-en6lw",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "34 fichier(s) de données",
+        "details": "Empreinte SHA-256 : d5c985bec2d248e6...",
+        "createdAt": "2026-11-30T17:00:10.616Z"
+      },
+      {
+        "id": "admact-1796057971485-5r5h0",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "34 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-30T16:59:31.479Z",
+        "createdAt": "2026-11-30T16:59:31.485Z"
+      },
+      {
+        "id": "admact-1796057971463-0bn7t",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (500 FCFA → available)",
+        "targetId": "affcomm-1796057971456-0somy",
+        "targetLabel": "KOFFI104 · Abonnement Offre Starter (ORD-P8-3-1796057971450)",
+        "createdAt": "2026-11-30T16:59:31.463Z"
+      },
+      {
+        "id": "admact-1796057971457-5e6qs",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796057971452-2d5a6",
+        "targetLabel": "ORD-P8-3-1796057971450 · KOFFI104",
+        "createdAt": "2026-11-30T16:59:31.457Z"
+      },
+      {
+        "id": "admact-1796057971449-7hhne",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (500 FCFA → available)",
+        "targetId": "affcomm-1796057971440-hreut",
+        "targetLabel": "KOFFI104 · Abonnement Offre Starter (ORD-P8-2-1796057971435)",
+        "createdAt": "2026-11-30T16:59:31.449Z"
+      },
+      {
+        "id": "admact-1796057971441-dny89",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796057971437-xcyg8",
+        "targetLabel": "ORD-P8-2-1796057971435 · KOFFI104",
+        "createdAt": "2026-11-30T16:59:31.441Z"
+      },
+      {
+        "id": "admact-1796057971425-02wer",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (500 FCFA → available)",
+        "targetId": "affcomm-1796057971408-74u78",
+        "targetLabel": "KOFFI104 · Abonnement Offre Starter (ORD-P8-1-1796057971400)",
+        "createdAt": "2026-11-30T16:59:31.425Z"
+      },
+      {
+        "id": "admact-1796057971409-2wo8w",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796057971403-oq6py",
+        "targetLabel": "ORD-P8-1-1796057971400 · KOFFI104",
+        "createdAt": "2026-11-30T16:59:31.409Z"
+      },
+      {
+        "id": "admact-1796057971378-t5o0z",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Yaw Other)",
+        "targetId": "aff-1796057971359-9j6nj",
+        "targetLabel": "Yaw Other · u-p8-other-1796057971256@example.com",
+        "details": "Statut: pending -> active · Code: YAW105 · Retrait: T-Money",
+        "createdAt": "2026-11-30T16:59:31.378Z"
+      },
+      {
+        "id": "admact-1796057971370-dasna",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Mensah)",
+        "targetId": "aff-1796057971336-hbao5",
+        "targetLabel": "Koffi Mensah · u-p8-active-1796057971256@example.com",
+        "details": "Statut: pending -> active · Code: KOFFI104 · Retrait: T-Money",
+        "createdAt": "2026-11-30T16:59:31.370Z"
+      },
+      {
+        "id": "admact-1796057971329-oiclf",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Configuration des commissions & retraits SANDRINO AFFILIATION mise à jour",
+        "targetId": "affiliate_program_config",
+        "targetLabel": "Mode fixed · Seuil 2000 FCFA",
+        "details": "Mode fixed · Prod 15% / 1500 FCFA · Serv 10% / 1500 FCFA · Abon 15% / 1500 FCFA · Délai 0j · Fenêtre 30j · Seuil retrait 2000 FCFA · Retraits ON (T-Money, Moov Money) · Objectifs ON · Classement ON",
+        "createdAt": "2026-11-30T16:59:31.329Z"
+      },
+      {
+        "id": "admact-1796057971319-dvh1f",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Offre activée pour l’affiliation (subscription:docs-decouverte)",
+        "targetId": "docs-decouverte",
+        "targetLabel": "Offre Starter",
+        "details": "Éligible · 1500 (FCFA fixe)",
+        "createdAt": "2026-11-30T16:59:31.319Z"
+      },
+      {
+        "id": "admact-1796057971228-uaqcq",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "34 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 09a2e1ee5a708af9...",
+        "createdAt": "2026-11-30T16:59:31.228Z"
+      },
+      {
+        "id": "admact-1796057922989-v9dsg",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "34 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-30T16:58:42.981Z",
+        "createdAt": "2026-11-30T16:58:42.989Z"
+      },
+      {
+        "id": "admact-1796057922966-36ilg",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (500 FCFA → available)",
+        "targetId": "affcomm-1796057922958-16dvd",
+        "targetLabel": "KOFFI104 · Abonnement Offre Starter (ORD-P8-3-1796057922949)",
+        "createdAt": "2026-11-30T16:58:42.966Z"
+      },
+      {
+        "id": "admact-1796057922960-d1is6",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796057922952-tu3k4",
+        "targetLabel": "ORD-P8-3-1796057922949 · KOFFI104",
+        "createdAt": "2026-11-30T16:58:42.960Z"
+      },
+      {
+        "id": "admact-1796057922947-n64t8",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (500 FCFA → available)",
+        "targetId": "affcomm-1796057922935-1qrjg",
+        "targetLabel": "KOFFI104 · Abonnement Offre Starter (ORD-P8-2-1796057922927)",
+        "createdAt": "2026-11-30T16:58:42.947Z"
+      },
+      {
+        "id": "admact-1796057922936-i1ljn",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796057922929-ukeze",
+        "targetLabel": "ORD-P8-2-1796057922927 · KOFFI104",
+        "createdAt": "2026-11-30T16:58:42.936Z"
+      },
+      {
+        "id": "admact-1796057922919-a057r",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (500 FCFA → available)",
+        "targetId": "affcomm-1796057922904-i7nde",
+        "targetLabel": "KOFFI104 · Abonnement Offre Starter (ORD-P8-1-1796057922896)",
+        "createdAt": "2026-11-30T16:58:42.919Z"
+      },
+      {
+        "id": "admact-1796057922905-hquwo",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796057922898-7c2h5",
+        "targetLabel": "ORD-P8-1-1796057922896 · KOFFI104",
+        "createdAt": "2026-11-30T16:58:42.905Z"
+      },
+      {
+        "id": "admact-1796057922875-zqj12",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Yaw Other)",
+        "targetId": "aff-1796057922858-sx250",
+        "targetLabel": "Yaw Other · u-p8-other-1796057922818@example.com",
+        "details": "Statut: pending -> active · Code: YAW105 · Retrait: T-Money",
+        "createdAt": "2026-11-30T16:58:42.875Z"
+      },
+      {
+        "id": "admact-1796057922865-yqqe7",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Mensah)",
+        "targetId": "aff-1796057922847-8zqib",
+        "targetLabel": "Koffi Mensah · u-p8-active-1796057922817@example.com",
+        "details": "Statut: pending -> active · Code: KOFFI104 · Retrait: T-Money",
+        "createdAt": "2026-11-30T16:58:42.865Z"
+      },
+      {
+        "id": "admact-1796057922839-7x1y5",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Configuration des commissions & retraits SANDRINO AFFILIATION mise à jour",
+        "targetId": "affiliate_program_config",
+        "targetLabel": "Mode fixed · Seuil 2000 FCFA",
+        "details": "Mode fixed · Prod 15% / 1500 FCFA · Serv 10% / 1500 FCFA · Abon 15% / 1500 FCFA · Délai 0j · Fenêtre 30j · Seuil retrait 2000 FCFA · Retraits ON (T-Money, Moov Money) · Objectifs ON · Classement ON",
+        "createdAt": "2026-11-30T16:58:42.839Z"
+      },
+      {
+        "id": "admact-1796057922834-uo76y",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Offre activée pour l’affiliation (subscription:docs-decouverte)",
+        "targetId": "docs-decouverte",
+        "targetLabel": "Offre Starter",
+        "details": "Éligible · 1500 (FCFA fixe)",
+        "createdAt": "2026-11-30T16:58:42.834Z"
+      },
+      {
+        "id": "admact-1796057922799-whiz9",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "34 fichier(s) de données",
+        "details": "Empreinte SHA-256 : e7267fb49dc7949d...",
+        "createdAt": "2026-11-30T16:58:42.799Z"
+      },
+      {
+        "id": "admact-1796057895965-0t3ur",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "34 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-30T16:58:15.959Z",
+        "createdAt": "2026-11-30T16:58:15.965Z"
+      },
+      {
+        "id": "admact-1796057895942-h47xk",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (500 FCFA → available)",
+        "targetId": "affcomm-1796057895934-w965s",
+        "targetLabel": "KOFFI104 · Abonnement Offre Starter (ORD-P8-3-1796057895928)",
+        "createdAt": "2026-11-30T16:58:15.942Z"
+      },
+      {
+        "id": "admact-1796057895935-ogncm",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796057895930-4i0kf",
+        "targetLabel": "ORD-P8-3-1796057895928 · KOFFI104",
+        "createdAt": "2026-11-30T16:58:15.935Z"
+      },
+      {
+        "id": "admact-1796057895926-kt4ou",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (500 FCFA → available)",
+        "targetId": "affcomm-1796057895909-iswau",
+        "targetLabel": "KOFFI104 · Abonnement Offre Starter (ORD-P8-2-1796057895904)",
+        "createdAt": "2026-11-30T16:58:15.926Z"
+      },
+      {
+        "id": "admact-1796057895911-n80ak",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796057895906-3t68w",
+        "targetLabel": "ORD-P8-2-1796057895904 · KOFFI104",
+        "createdAt": "2026-11-30T16:58:15.911Z"
+      },
+      {
+        "id": "admact-1796057895897-plwwv",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (500 FCFA → available)",
+        "targetId": "affcomm-1796057895879-44avo",
+        "targetLabel": "KOFFI104 · Abonnement Offre Starter (ORD-P8-1-1796057895870)",
+        "createdAt": "2026-11-30T16:58:15.897Z"
+      },
+      {
+        "id": "admact-1796057895880-qo4or",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796057895874-53v3t",
+        "targetLabel": "ORD-P8-1-1796057895870 · KOFFI104",
+        "createdAt": "2026-11-30T16:58:15.880Z"
+      },
+      {
+        "id": "admact-1796057895850-omou8",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Yaw Other)",
+        "targetId": "aff-1796057895837-lsfyz",
+        "targetLabel": "Yaw Other · u-p8-other-1796057895766@example.com",
+        "details": "Statut: pending -> active · Code: YAW105 · Retrait: T-Money",
+        "createdAt": "2026-11-30T16:58:15.850Z"
+      },
+      {
+        "id": "admact-1796057895845-g76gf",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Mensah)",
+        "targetId": "aff-1796057895824-kq3p8",
+        "targetLabel": "Koffi Mensah · u-p8-active-1796057895766@example.com",
+        "details": "Statut: pending -> active · Code: KOFFI104 · Retrait: T-Money",
+        "createdAt": "2026-11-30T16:58:15.845Z"
+      },
+      {
+        "id": "admact-1796057895818-2db93",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Configuration des commissions & retraits SANDRINO AFFILIATION mise à jour",
+        "targetId": "affiliate_program_config",
+        "targetLabel": "Mode fixed · Seuil 2000 FCFA",
+        "details": "Mode fixed · Prod 15% / 1500 FCFA · Serv 10% / 1500 FCFA · Abon 15% / 1500 FCFA · Délai 0j · Fenêtre 30j · Seuil retrait 2000 FCFA · Retraits ON (T-Money, Moov Money) · Objectifs ON · Classement ON",
+        "createdAt": "2026-11-30T16:58:15.818Z"
+      },
+      {
+        "id": "admact-1796057895746-grqh1",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "34 fichier(s) de données",
+        "details": "Empreinte SHA-256 : acffdcf7e4cd297f...",
+        "createdAt": "2026-11-30T16:58:15.746Z"
+      },
+      {
+        "id": "admact-1796057867633-2axad",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "34 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-30T16:57:47.626Z",
+        "createdAt": "2026-11-30T16:57:47.633Z"
+      },
+      {
+        "id": "admact-1796057867603-90v9n",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Configuration des commissions & retraits SANDRINO AFFILIATION mise à jour",
+        "targetId": "affiliate_program_config",
+        "targetLabel": "Mode fixed · Seuil 2000 FCFA",
+        "details": "Mode fixed · Prod 15% / 1500 FCFA · Serv 10% / 1500 FCFA · Abon 15% / 1500 FCFA · Délai 0j · Fenêtre 30j · Seuil retrait 2000 FCFA · Retraits ON (T-Money, Moov Money) · Objectifs ON · Classement ON",
+        "createdAt": "2026-11-30T16:57:47.603Z"
+      },
+      {
+        "id": "admact-1796057867569-4t3mi",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "34 fichier(s) de données",
+        "details": "Empreinte SHA-256 : a5e27433290b62ff...",
+        "createdAt": "2026-11-30T16:57:47.569Z"
+      },
+      {
+        "id": "admact-1796057837290-86w07",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "34 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-30T16:57:17.285Z",
+        "createdAt": "2026-11-30T16:57:17.290Z"
+      },
+      {
+        "id": "admact-1796057837263-gjrzu",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796057837255-oel6w",
+        "targetLabel": "ORD-P8-1-1796057837252 · KOFFI104",
+        "createdAt": "2026-11-30T16:57:17.263Z"
+      },
+      {
+        "id": "admact-1796057837231-gxe7b",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Yaw Other)",
+        "targetId": "aff-1796057837219-s7a55",
+        "targetLabel": "Yaw Other · u-p8-other-1796057837182@example.com",
+        "details": "Statut: pending -> active · Code: YAW105 · Retrait: T-Money",
+        "createdAt": "2026-11-30T16:57:17.231Z"
+      },
+      {
+        "id": "admact-1796057837225-1p8lu",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Mensah)",
+        "targetId": "aff-1796057837204-cdfi7",
+        "targetLabel": "Koffi Mensah · u-p8-active-1796057837182@example.com",
+        "details": "Statut: pending -> active · Code: KOFFI104 · Retrait: T-Money",
+        "createdAt": "2026-11-30T16:57:17.225Z"
+      },
+      {
+        "id": "admact-1796057837198-rep5b",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Configuration des commissions & retraits SANDRINO AFFILIATION mise à jour",
+        "targetId": "affiliate_program_config",
+        "targetLabel": "Mode fixed · Seuil 2000 FCFA",
+        "details": "Mode fixed · Prod 15% / 1500 FCFA · Serv 10% / 1500 FCFA · Abon 15% / 1500 FCFA · Délai 0j · Fenêtre 30j · Seuil retrait 2000 FCFA · Retraits ON (T-Money, Moov Money) · Objectifs ON · Classement ON",
+        "createdAt": "2026-11-30T16:57:17.198Z"
+      },
+      {
+        "id": "admact-1796057837163-0ok7t",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "34 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 4e54417d4ef8d109...",
+        "createdAt": "2026-11-30T16:57:17.163Z"
+      },
+      {
+        "id": "admact-1796057799371-7gelr",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "34 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-30T16:56:39.361Z",
+        "createdAt": "2026-11-30T16:56:39.371Z"
+      },
+      {
+        "id": "admact-1796057799340-kbhxb",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796057799324-m7nnu",
+        "targetLabel": "ORD-P8-1-1796057799318 · KOFFI104",
+        "createdAt": "2026-11-30T16:56:39.340Z"
+      },
+      {
+        "id": "admact-1796057799297-h7vfh",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Yaw Other)",
+        "targetId": "aff-1796057799273-pppxs",
+        "targetLabel": "Yaw Other · u-p8-other-1796057799229@example.com",
+        "details": "Statut: pending -> active · Code: YAW105 · Retrait: T-Money",
+        "createdAt": "2026-11-30T16:56:39.297Z"
+      },
+      {
+        "id": "admact-1796057799285-hea5x",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Mensah)",
+        "targetId": "aff-1796057799255-kh566",
+        "targetLabel": "Koffi Mensah · u-p8-active-1796057799229@example.com",
+        "details": "Statut: pending -> active · Code: KOFFI104 · Retrait: T-Money",
+        "createdAt": "2026-11-30T16:56:39.285Z"
+      },
+      {
+        "id": "admact-1796057799248-8krhn",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Configuration des commissions & retraits SANDRINO AFFILIATION mise à jour",
+        "targetId": "affiliate_program_config",
+        "targetLabel": "Mode fixed · Seuil 2000 FCFA",
+        "details": "Mode fixed · Prod 15% / 1500 FCFA · Serv 10% / 1500 FCFA · Abon 15% / 1500 FCFA · Délai 0j · Fenêtre 30j · Seuil retrait 2000 FCFA · Retraits ON (T-Money, Moov Money) · Objectifs ON · Classement ON",
+        "createdAt": "2026-11-30T16:56:39.248Z"
+      },
+      {
+        "id": "admact-1796057799209-eck34",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "34 fichier(s) de données",
+        "details": "Empreinte SHA-256 : f2f35db55184e9a1...",
+        "createdAt": "2026-11-30T16:56:39.209Z"
+      },
+      {
+        "id": "admact-1796057773745-mi4ql",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "34 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-30T16:56:13.741Z",
+        "createdAt": "2026-11-30T16:56:13.745Z"
+      },
+      {
+        "id": "admact-1796057773704-nhif9",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Configuration des commissions & retraits SANDRINO AFFILIATION mise à jour",
+        "targetId": "affiliate_program_config",
+        "targetLabel": "Mode fixed · Seuil 2000 FCFA",
+        "details": "Mode fixed · Prod 15% / 1500 FCFA · Serv 10% / 1500 FCFA · Abon 15% / 1500 FCFA · Délai 0j · Fenêtre 30j · Seuil retrait 2000 FCFA · Retraits ON (T-Money, Moov Money) · Objectifs ON · Classement ON",
+        "createdAt": "2026-11-30T16:56:13.704Z"
+      },
+      {
+        "id": "admact-1796057773670-ccj2e",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "34 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 8ba4b40ce330b65d...",
+        "createdAt": "2026-11-30T16:56:13.670Z"
+      },
+      {
+        "id": "admact-1796057745955-ufx5w",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "34 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-30T16:55:45.950Z",
+        "createdAt": "2026-11-30T16:55:45.955Z"
+      },
+      {
+        "id": "admact-1796057745925-n9hi3",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Configuration des commissions & retraits SANDRINO AFFILIATION mise à jour",
+        "targetId": "affiliate_program_config",
+        "targetLabel": "Mode fixed · Seuil 2000 FCFA",
+        "details": "Mode fixed · Prod 15% / 1500 FCFA · Serv 10% / 1500 FCFA · Abon 15% / 1500 FCFA · Délai 0j · Fenêtre 30j · Seuil retrait 2000 FCFA · Retraits ON (T-Money, Moov Money) · Objectifs ON · Classement ON",
+        "createdAt": "2026-11-30T16:55:45.925Z"
+      },
+      {
+        "id": "admact-1796057745829-jgi8q",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "34 fichier(s) de données",
+        "details": "Empreinte SHA-256 : e8b5d33a494f7ce7...",
+        "createdAt": "2026-11-30T16:55:45.829Z"
+      },
+      {
+        "id": "admact-1796054294578-rxwm3",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "33 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-30T15:58:14.573Z",
+        "createdAt": "2026-11-30T15:58:14.578Z"
+      },
+      {
+        "id": "admact-1796054294558-lfva5",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Configuration des commissions SANDRINO AFFILIATION mise à jour",
+        "targetId": "affiliate_program_config",
+        "targetLabel": "Mode percentage · Délai 0j",
+        "details": "Mode percentage · Prod 15% / 1000 FCFA · Serv 10% / 2500 FCFA · Abon 15% / 1000 FCFA · Délai 0j · Fenêtre 30j · Objectifs OFF · Classement OFF",
+        "createdAt": "2026-11-30T15:58:14.558Z"
+      },
+      {
+        "id": "admact-1796054294520-0jnut",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Remboursement partiel appliqué sur commande affiliée (CMD-P7-PAID-mx3gcqyv)",
+        "targetId": "affattr-1796054294487-63vfm",
+        "targetLabel": "CMD-P7-PAID-mx3gcqyv · -250 FCFA",
+        "reason": "Remboursement partiel Test 6",
+        "createdAt": "2026-11-30T15:58:14.520Z"
+      },
+      {
+        "id": "admact-1796054294516-kuz5p",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (refunded)",
+        "targetId": "affattr-1796054294491-7lab7",
+        "targetLabel": "CMD-P7-REFUND-mx3gcqyv · KOFFI103",
+        "reason": "Remboursement client Test 6",
+        "createdAt": "2026-11-30T15:58:14.516Z"
+      },
+      {
+        "id": "admact-1796054294508-izp4s",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (75 FCFA → available)",
+        "targetId": "affcomm-1796054294495-toxml",
+        "targetLabel": "KOFFI103 · Abonnement Offre Starter (CMD-P7-PAID-mx3gcqyv)",
+        "createdAt": "2026-11-30T15:58:14.508Z"
+      },
+      {
+        "id": "admact-1796054294500-y21k2",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796054294491-7lab7",
+        "targetLabel": "CMD-P7-REFUND-mx3gcqyv · KOFFI103",
+        "createdAt": "2026-11-30T15:58:14.500Z"
+      },
+      {
+        "id": "admact-1796054294496-2aoel",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796054294487-63vfm",
+        "targetLabel": "CMD-P7-PAID-mx3gcqyv · KOFFI103",
+        "createdAt": "2026-11-30T15:58:14.496Z"
+      },
+      {
+        "id": "admact-1796054294443-d81g0",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Mensah)",
+        "targetId": "aff-1796054294429-bsnei",
+        "targetLabel": "Koffi Mensah · koffi.mx3gcqyv@sandrino-test.tg",
+        "details": "Statut: pending -> active · Code: KOFFI103 · Retrait: T-Money",
+        "createdAt": "2026-11-30T15:58:14.443Z"
+      },
+      {
+        "id": "admact-1796054294392-b2mmk",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "33 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 710da747e0794564...",
+        "createdAt": "2026-11-30T15:58:14.392Z"
+      },
+      {
+        "id": "admact-1796053258604-z7ou3",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "31 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-30T15:40:58.593Z",
+        "createdAt": "2026-11-30T15:40:58.604Z"
+      },
+      {
+        "id": "admact-1796053258499-rgdkf",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Annonce nouveauté SANDRINO DOCS diffusée (6 membre(s))",
+        "targetId": "broadcast_feature",
+        "targetLabel": "Annonce E2E 2",
+        "details": "Msg 2",
+        "createdAt": "2026-11-30T15:40:58.499Z"
+      },
+      {
+        "id": "admact-1796053258488-sau5p",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Annonce nouveauté SANDRINO DOCS diffusée (6 membre(s))",
+        "targetId": "broadcast_feature",
+        "targetLabel": "Annonce E2E 1",
+        "details": "Msg 1",
+        "createdAt": "2026-11-30T15:40:58.488Z"
+      },
+      {
+        "id": "admact-1796053258371-3r1v3",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "31 fichier(s) de données",
+        "details": "Empreinte SHA-256 : b6f7647acb41e679...",
+        "createdAt": "2026-11-30T15:40:58.371Z"
+      },
+      {
+        "id": "admact-1796053232088-y3eeo",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "31 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 0a3ad5244e8c7561...",
+        "createdAt": "2026-11-30T15:40:32.088Z"
+      },
+      {
+        "id": "admact-1796052888664-zlu6j",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "31 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-30T15:34:48.660Z",
+        "createdAt": "2026-11-30T15:34:48.664Z"
+      },
+      {
+        "id": "admact-1796052888620-dqjx1",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "31 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-30T15:34:48.615Z",
+        "createdAt": "2026-11-30T15:34:48.620Z"
+      },
+      {
+        "id": "admact-1796052888591-6amp7",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "31 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 403b7eabaf3733b8...",
+        "createdAt": "2026-11-30T15:34:48.591Z"
+      },
+      {
+        "id": "admact-1796052888582-w6b05",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission corrigée (1 250 → 1 400 FCFA)",
+        "targetId": "affcomm-1796052888480-2kq5q",
+        "targetLabel": "AFFILI103 · CMD-P6-FIXED",
+        "reason": "Ajustement commercial test",
+        "createdAt": "2026-11-30T15:34:48.582Z"
+      },
+      {
+        "id": "admact-1796052888569-4xegv",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (1 250 FCFA → validated)",
+        "targetId": "affcomm-1796052888480-2kq5q",
+        "targetLabel": "AFFILI103 · Abonnement Offre Premium (CMD-P6-FIXED)",
+        "createdAt": "2026-11-30T15:34:48.569Z"
+      },
+      {
+        "id": "admact-1796052888566-rpwfp",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (1 500 FCFA → validated)",
+        "targetId": "affcomm-1796052888468-vlbow",
+        "targetLabel": "AFFILI103 · Abonnement Offre Standard (CMD-P6-001)",
+        "createdAt": "2026-11-30T15:34:48.566Z"
+      },
+      {
+        "id": "admact-1796052888561-56jch",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Configuration des commissions SANDRINO AFFILIATION mise à jour",
+        "targetId": "affiliate_program_config",
+        "targetLabel": "Mode percentage · Délai 7j",
+        "details": "Mode percentage · Prod 15% / 1000 FCFA · Serv 20% / 2500 FCFA · Abon 25% / 1000 FCFA · Délai 7j · Fenêtre 30j",
+        "createdAt": "2026-11-30T15:34:48.561Z"
+      },
+      {
+        "id": "admact-1796052888542-70ndp",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Remboursement partiel appliqué sur commande affiliée (CMD-P6-FIXED)",
+        "targetId": "affattr-1796052888477-b6kmt",
+        "targetLabel": "CMD-P6-FIXED · -5 000 FCFA",
+        "reason": "Remboursement partiel 50%",
+        "createdAt": "2026-11-30T15:34:48.542Z"
+      },
+      {
+        "id": "admact-1796052888535-xfcof",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (refunded)",
+        "targetId": "affattr-1796052888505-ft9mu",
+        "targetLabel": "CMD-P6-SNAP1 · AFFILI103",
+        "reason": "Remboursement total",
+        "createdAt": "2026-11-30T15:34:48.535Z"
+      },
+      {
+        "id": "admact-1796052888527-565nq",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (cancelled)",
+        "targetId": "affattr-1796052888515-7kkgy",
+        "targetLabel": "CMD-P6-SNAP2 · AFFILI103",
+        "reason": "Commande annulee client",
+        "createdAt": "2026-11-30T15:34:48.527Z"
+      },
+      {
+        "id": "admact-1796052888520-3sqsw",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796052888515-7kkgy",
+        "targetLabel": "CMD-P6-SNAP2 · AFFILI103",
+        "createdAt": "2026-11-30T15:34:48.520Z"
+      },
+      {
+        "id": "admact-1796052888513-1ao84",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796052888505-ft9mu",
+        "targetLabel": "CMD-P6-SNAP1 · AFFILI103",
+        "createdAt": "2026-11-30T15:34:48.513Z"
+      },
+      {
+        "id": "admact-1796052888509-dmsll",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Configuration des commissions SANDRINO AFFILIATION mise à jour",
+        "targetId": "affiliate_program_config",
+        "targetLabel": "Mode percentage · Délai 0j",
+        "details": "Mode percentage · Prod 15% / 1000 FCFA · Serv 20% / 2500 FCFA · Abon 25% / 1000 FCFA · Délai 0j · Fenêtre 30j",
+        "createdAt": "2026-11-30T15:34:48.509Z"
+      },
+      {
+        "id": "admact-1796052888481-pznb6",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796052888477-b6kmt",
+        "targetLabel": "CMD-P6-FIXED · AFFILI103",
+        "createdAt": "2026-11-30T15:34:48.481Z"
+      },
+      {
+        "id": "admact-1796052888474-m5874",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Offre activée pour l’affiliation (subscription:docs-premium)",
+        "targetId": "docs-premium",
+        "targetLabel": "Offre Premium",
+        "details": "Éligible · 1250 (FCFA fixe)",
+        "createdAt": "2026-11-30T15:34:48.474Z"
+      },
+      {
+        "id": "admact-1796052888469-4c55s",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1796052888453-qyxag",
+        "targetLabel": "CMD-P6-001 · AFFILI103",
+        "createdAt": "2026-11-30T15:34:48.469Z"
+      },
+      {
+        "id": "admact-1796052888431-va7gr",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Offre activée pour l’affiliation (subscription:docs-standard)",
+        "targetId": "docs-standard",
+        "targetLabel": "Offre Standard",
+        "details": "Éligible · Barème global",
+        "createdAt": "2026-11-30T15:34:48.432Z"
+      },
+      {
+        "id": "admact-1796052888427-ueuia",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Configuration des commissions SANDRINO AFFILIATION mise à jour",
+        "targetId": "affiliate_program_config",
+        "targetLabel": "Mode percentage · Délai 0j",
+        "details": "Mode percentage · Prod 15% / 1000 FCFA · Serv 20% / 2500 FCFA · Abon 15% / 1000 FCFA · Délai 0j · Fenêtre 30j",
+        "createdAt": "2026-11-30T15:34:48.427Z"
+      },
+      {
+        "id": "admact-1796052888421-egswi",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Affilie Beta)",
+        "targetId": "aff-1796052888408-4qdx8",
+        "targetLabel": "Affilie Beta · beta@test.tg",
+        "details": "Statut: pending -> active · Code: AFFILI104 · Retrait: Moov Money",
+        "createdAt": "2026-11-30T15:34:48.421Z"
+      },
+      {
+        "id": "admact-1796052888416-baco8",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Affilie Alpha)",
+        "targetId": "aff-1796052888397-53xye",
+        "targetLabel": "Affilie Alpha · alpha@test.tg",
+        "details": "Statut: pending -> active · Code: AFFILI103 · Retrait: T-Money",
+        "createdAt": "2026-11-30T15:34:48.416Z"
+      },
+      {
+        "id": "admact-1796052888364-hsop3",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "31 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 67378f672b1d2365...",
+        "createdAt": "2026-11-30T15:34:48.364Z"
+      },
+      {
+        "id": "admact-1796052831405-zh3qz",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "31 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-30T15:33:51.400Z",
+        "createdAt": "2026-11-30T15:33:51.405Z"
+      },
+      {
+        "id": "admact-1796052831337-08fho",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Configuration des commissions SANDRINO AFFILIATION mise à jour",
+        "targetId": "affiliate_program_config",
+        "targetLabel": "Mode percentage · Délai 0j",
+        "details": "Mode percentage · Prod 15% / 1000 FCFA · Serv 20% / 2500 FCFA · Abon 15% / 1000 FCFA · Délai 0j · Fenêtre 30j",
+        "createdAt": "2026-11-30T15:33:51.337Z"
+      },
+      {
+        "id": "admact-1796052831330-zbau4",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Affilie Beta)",
+        "targetId": "aff-1796052831312-9guio",
+        "targetLabel": "Affilie Beta · beta@test.tg",
+        "details": "Statut: pending -> active · Code: AFFILI104 · Retrait: Moov Money",
+        "createdAt": "2026-11-30T15:33:51.330Z"
+      },
+      {
+        "id": "admact-1796052831323-cma58",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Affilie Alpha)",
+        "targetId": "aff-1796052831298-z8zk4",
+        "targetLabel": "Affilie Alpha · alpha@test.tg",
+        "details": "Statut: pending -> active · Code: AFFILI103 · Retrait: T-Money",
+        "createdAt": "2026-11-30T15:33:51.323Z"
+      },
+      {
+        "id": "admact-1796052831230-t3slu",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "31 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 29dedc0e983b63c7...",
+        "createdAt": "2026-11-30T15:33:51.230Z"
+      },
+      {
+        "id": "admact-1795946914611-eguyv",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "31 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-29T10:08:34.607Z",
+        "createdAt": "2026-11-29T10:08:34.611Z"
+      },
+      {
+        "id": "admact-1795946914564-jds94",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Configuration des commissions SANDRINO AFFILIATION mise à jour",
+        "targetId": "affiliate_program_config",
+        "targetLabel": "Mode percentage · Délai 0j",
+        "details": "Mode percentage · Prod 15% / 1000 FCFA · Serv 20% / 2500 FCFA · Abon 15% / 1000 FCFA · Délai 0j · Fenêtre 30j",
+        "createdAt": "2026-11-29T10:08:34.564Z"
+      },
+      {
+        "id": "admact-1795946914554-pe8k4",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Affilie Beta)",
+        "targetId": "aff-1795946914540-mrpay",
+        "targetLabel": "Affilie Beta · beta@test.tg",
+        "details": "Statut: pending -> active · Code: AFFILI104 · Retrait: Moov Money",
+        "createdAt": "2026-11-29T10:08:34.554Z"
+      },
+      {
+        "id": "admact-1795946914548-t7lnb",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Affilie Alpha)",
+        "targetId": "aff-1795946914533-o66er",
+        "targetLabel": "Affilie Alpha · alpha@test.tg",
+        "details": "Statut: pending -> active · Code: AFFILI103 · Retrait: T-Money",
+        "createdAt": "2026-11-29T10:08:34.548Z"
+      },
+      {
+        "id": "admact-1795946914507-ty9zr",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "31 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 0b636477c6393e4a...",
+        "createdAt": "2026-11-29T10:08:34.507Z"
+      },
+      {
+        "id": "admact-1795946877927-h3e8k",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "31 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-29T10:07:57.920Z",
+        "createdAt": "2026-11-29T10:07:57.927Z"
+      },
+      {
+        "id": "admact-1795946877842-n53ko",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "31 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 9c17066d810faabf...",
+        "createdAt": "2026-11-29T10:07:57.842Z"
+      },
+      {
+        "id": "admact-1795944304040-2ci8a",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "29 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-29T09:25:04.034Z",
+        "createdAt": "2026-11-29T09:25:04.040Z"
+      },
+      {
+        "id": "admact-1795944303921-d8ts6",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (refunded)",
+        "targetId": "affattr-1795944303820-54qds",
+        "targetLabel": "SND-P5-002 · KOFFI103",
+        "reason": "Remboursement client effectué",
+        "createdAt": "2026-11-29T09:25:03.921Z"
+      },
+      {
+        "id": "admact-1795944303918-4mb14",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (cancelled)",
+        "targetId": "affattr-1795944303888-asb30",
+        "targetLabel": "SND-P5-004 · KOFFI103",
+        "reason": "Annulée avant paiement",
+        "createdAt": "2026-11-29T09:25:03.918Z"
+      },
+      {
+        "id": "admact-1795944303913-rt19d",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (paid)",
+        "targetId": "affattr-1795944303820-54qds",
+        "targetLabel": "SND-P5-002 · KOFFI103",
+        "reason": "Transfert confirmé",
+        "createdAt": "2026-11-29T09:25:03.913Z"
+      },
+      {
+        "id": "admact-1795944303908-to4up",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Statut vente affiliée mis à jour (payment_verifying)",
+        "targetId": "affattr-1795944303820-54qds",
+        "targetLabel": "SND-P5-002 · KOFFI103",
+        "reason": "Vérification SMS T-Money en cours",
+        "createdAt": "2026-11-29T09:25:03.908Z"
+      },
+      {
+        "id": "admact-1795944303885-4zfjn",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Configuration des commissions SANDRINO AFFILIATION mise à jour",
+        "targetId": "affiliate_program_config",
+        "targetLabel": "Mode percentage · Seuil 5000 FCFA",
+        "details": "Produits: 15% / 1000 FCFA · Services: 10% / 2500 FCFA · Abonnements: 15% / 1000 FCFA",
+        "createdAt": "2026-11-29T09:25:03.885Z"
+      },
+      {
+        "id": "admact-1795944303785-sp425",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Afi Dosseh)",
+        "targetId": "aff-1795944303765-red4i",
+        "targetLabel": "Afi Dosseh · afi.p5b@test.tg",
+        "details": "Statut: pending -> active · Code: AFI104 · Retrait: Moov Money",
+        "createdAt": "2026-11-29T09:25:03.785Z"
+      },
+      {
+        "id": "admact-1795944303777-szspk",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Mensah)",
+        "targetId": "aff-1795944303754-ucgvj",
+        "targetLabel": "Koffi Mensah · koffi.p5a@test.tg",
+        "details": "Statut: pending -> active · Code: KOFFI103 · Retrait: T-Money",
+        "createdAt": "2026-11-29T09:25:03.777Z"
+      },
+      {
+        "id": "admact-1795944303721-ob6ll",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "29 fichier(s) de données",
+        "details": "Empreinte SHA-256 : dd5ab91050ed308d...",
+        "createdAt": "2026-11-29T09:25:03.721Z"
+      },
+      {
+        "id": "admact-1795944267400-82imp",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "29 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-29T09:24:27.395Z",
+        "createdAt": "2026-11-29T09:24:27.400Z"
+      },
+      {
+        "id": "admact-1795944267349-6z973",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Afi Dosseh)",
+        "targetId": "aff-1795944267335-rq6ku",
+        "targetLabel": "Afi Dosseh · afi.p5b@test.tg",
+        "details": "Statut: pending -> active · Code: AFI104 · Retrait: Moov Money",
+        "createdAt": "2026-11-29T09:24:27.349Z"
+      },
+      {
+        "id": "admact-1795944267342-a4af9",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Mensah)",
+        "targetId": "aff-1795944267329-un269",
+        "targetLabel": "Koffi Mensah · koffi.p5a@test.tg",
+        "details": "Statut: pending -> active · Code: KOFFI103 · Retrait: T-Money",
+        "createdAt": "2026-11-29T09:24:27.342Z"
+      },
+      {
+        "id": "admact-1795944267285-fs0rl",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "29 fichier(s) de données",
+        "details": "Empreinte SHA-256 : dcc740fda79faaca...",
+        "createdAt": "2026-11-29T09:24:27.285Z"
+      },
+      {
+        "id": "admact-1795942563995-zwkec",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "28 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-29T08:56:03.991Z",
+        "createdAt": "2026-11-29T08:56:03.995Z"
+      },
+      {
+        "id": "admact-1795942563958-a162h",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Paiement DOCS validé (PAY-DOCS-1795942563935-NYA4) · Offre Starter",
+        "targetId": "docs-buyer-1795942563933",
+        "targetLabel": "Client Docs",
+        "details": "Mixx by Yas Togo · Réf TX-998877 · +5 crédits · 500 FCFA",
+        "createdAt": "2026-11-29T08:56:03.958Z"
+      },
+      {
+        "id": "admact-1795942563927-7xhbp",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (100 FCFA)",
+        "targetId": "affcomm-1795942563908-pr4oa",
+        "targetLabel": "KOFFI102 · Abonnement Offre Starter (CMD-P4-1795942563906)",
+        "createdAt": "2026-11-29T08:56:03.928Z"
+      },
+      {
+        "id": "admact-1795942563896-gi2jl",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Offre activée pour l’affiliation (subscription:docs-decouverte)",
+        "targetId": "docs-decouverte",
+        "targetLabel": "subscription:docs-decouverte",
+        "details": "Règle personnalisée : 20 (percentage)",
+        "createdAt": "2026-11-29T08:56:03.896Z"
+      },
+      {
+        "id": "admact-1795942563890-x7env",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Offre exclue de l’affiliation (subscription:docs-standard)",
+        "targetId": "docs-standard",
+        "targetLabel": "subscription:docs-standard",
+        "details": "Barème global du programme",
+        "createdAt": "2026-11-29T08:56:03.891Z"
+      },
+      {
+        "id": "admact-1795942563882-qyoaj",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Testeur)",
+        "targetId": "aff-1795942563875-h170d",
+        "targetLabel": "Koffi Testeur · koffi.test@example.com",
+        "details": "Statut: pending -> active · Code: KOFFI102 · Retrait: T-Money",
+        "createdAt": "2026-11-29T08:56:03.882Z"
+      },
+      {
+        "id": "admact-1795942563814-qpq27",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "28 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 6664f4fb6a1c5e73...",
+        "createdAt": "2026-11-29T08:56:03.814Z"
+      },
+      {
+        "id": "admact-1795942534695-jxwwp",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "28 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-29T08:55:34.690Z",
+        "createdAt": "2026-11-29T08:55:34.695Z"
+      },
+      {
+        "id": "admact-1795942534659-2yn6u",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Commission affilié validée (100 FCFA)",
+        "targetId": "affcomm-1795942534637-bt6aa",
+        "targetLabel": "KOFFI102 · Abonnement Offre Starter (CMD-P4-1795942534635)",
+        "createdAt": "2026-11-29T08:55:34.659Z"
+      },
+      {
+        "id": "admact-1795942534625-j6g5m",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Offre activée pour l’affiliation (subscription:docs-decouverte)",
+        "targetId": "docs-decouverte",
+        "targetLabel": "subscription:docs-decouverte",
+        "details": "Règle personnalisée : 20 (percentage)",
+        "createdAt": "2026-11-29T08:55:34.625Z"
+      },
+      {
+        "id": "admact-1795942534619-nksdn",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Offre exclue de l’affiliation (subscription:docs-standard)",
+        "targetId": "docs-standard",
+        "targetLabel": "subscription:docs-standard",
+        "details": "Barème global du programme",
+        "createdAt": "2026-11-29T08:55:34.620Z"
+      },
+      {
+        "id": "admact-1795942534612-rzsl2",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Testeur)",
+        "targetId": "aff-1795942534606-5jrjt",
+        "targetLabel": "Koffi Testeur · koffi.test@example.com",
+        "details": "Statut: pending -> active · Code: KOFFI102 · Retrait: T-Money",
+        "createdAt": "2026-11-29T08:55:34.612Z"
+      },
+      {
+        "id": "admact-1795942534563-g7ftj",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "28 fichier(s) de données",
+        "details": "Empreinte SHA-256 : f3f4380bfd939012...",
+        "createdAt": "2026-11-29T08:55:34.563Z"
+      },
+      {
+        "id": "admact-1795942507657-97l0x",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "28 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-29T08:55:07.650Z",
+        "createdAt": "2026-11-29T08:55:07.657Z"
+      },
+      {
+        "id": "admact-1795942507610-xj6tc",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Offre activée pour l’affiliation (subscription:docs-decouverte)",
+        "targetId": "docs-decouverte",
+        "targetLabel": "subscription:docs-decouverte",
+        "details": "Règle personnalisée : 20 (percentage)",
+        "createdAt": "2026-11-29T08:55:07.610Z"
+      },
+      {
+        "id": "admact-1795942507599-udcdm",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Offre exclue de l’affiliation (subscription:docs-standard)",
+        "targetId": "docs-standard",
+        "targetLabel": "subscription:docs-standard",
+        "details": "Barème global du programme",
+        "createdAt": "2026-11-29T08:55:07.599Z"
+      },
+      {
+        "id": "admact-1795942507551-z8gzz",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Testeur)",
+        "targetId": "aff-1795942507541-pobhl",
+        "targetLabel": "Koffi Testeur · koffi.test@example.com",
+        "details": "Statut: pending -> active · Code: KOFFI102 · Retrait: T-Money",
+        "createdAt": "2026-11-29T08:55:07.551Z"
+      },
+      {
+        "id": "admact-1795942507422-qvp7w",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "28 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 47e4ea9ae1b90e79...",
+        "createdAt": "2026-11-29T08:55:07.423Z"
+      },
+      {
+        "id": "admact-1795942449611-iv04f",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "26 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-29T08:54:09.608Z",
+        "createdAt": "2026-11-29T08:54:09.611Z"
+      },
+      {
+        "id": "admact-1795942449583-1fohi",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Offre activée pour l’affiliation (subscription:docs-decouverte)",
+        "targetId": "docs-decouverte",
+        "targetLabel": "subscription:docs-decouverte",
+        "details": "Règle personnalisée : 20 (percentage)",
+        "createdAt": "2026-11-29T08:54:09.583Z"
+      },
+      {
+        "id": "admact-1795942449579-1uiuu",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Offre exclue de l’affiliation (subscription:docs-standard)",
+        "targetId": "docs-standard",
+        "targetLabel": "subscription:docs-standard",
+        "details": "Barème global du programme",
+        "createdAt": "2026-11-29T08:54:09.579Z"
+      },
+      {
+        "id": "admact-1795942449572-x987m",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Testeur)",
+        "targetId": "aff-1795942449565-kltkn",
+        "targetLabel": "Koffi Testeur · koffi.test@example.com",
+        "details": "Statut: pending -> active · Code: KOFFI102 · Retrait: T-Money",
+        "createdAt": "2026-11-29T08:54:09.572Z"
+      },
+      {
+        "id": "admact-1795942449492-h8jxb",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "26 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 6719fc3526d18f45...",
+        "createdAt": "2026-11-29T08:54:09.492Z"
+      },
+      {
+        "id": "admact-1795942422485-kxc28",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "25 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-29T08:53:42.480Z",
+        "createdAt": "2026-11-29T08:53:42.485Z"
+      },
+      {
+        "id": "admact-1795942422465-0d8tl",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Offre activée pour l’affiliation (subscription:docs-decouverte)",
+        "targetId": "docs-decouverte",
+        "targetLabel": "subscription:docs-decouverte",
+        "details": "Règle personnalisée : 20 (percentage)",
+        "createdAt": "2026-11-29T08:53:42.465Z"
+      },
+      {
+        "id": "admact-1795942422460-3bwa3",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Offre exclue de l’affiliation (subscription:docs-standard)",
+        "targetId": "docs-standard",
+        "targetLabel": "subscription:docs-standard",
+        "details": "Barème global du programme",
+        "createdAt": "2026-11-29T08:53:42.460Z"
+      },
+      {
+        "id": "admact-1795942422451-7jc2v",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Testeur)",
+        "targetId": "aff-1795942422436-jmvjg",
+        "targetLabel": "Koffi Testeur · koffi.test@example.com",
+        "details": "Statut: pending -> active · Code: KOFFI102 · Retrait: T-Money",
+        "createdAt": "2026-11-29T08:53:42.451Z"
+      },
+      {
+        "id": "admact-1795942422397-d4of5",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "25 fichier(s) de données",
+        "details": "Empreinte SHA-256 : b1432432c02a9d8f...",
+        "createdAt": "2026-11-29T08:53:42.397Z"
+      },
+      {
+        "id": "admact-1795942397149-8dywe",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "25 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-29T08:53:17.142Z",
+        "createdAt": "2026-11-29T08:53:17.149Z"
+      },
+      {
+        "id": "admact-1795942397129-9jx9u",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Testeur)",
+        "targetId": "aff-1795942397120-hv8fb",
+        "targetLabel": "Koffi Testeur · koffi.test@example.com",
+        "details": "Statut: pending -> active · Code: KOFFI102 · Retrait: T-Money",
+        "createdAt": "2026-11-29T08:53:17.129Z"
+      },
+      {
+        "id": "admact-1795942397046-2otnx",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "25 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 85ba8e8f9391d219...",
+        "createdAt": "2026-11-29T08:53:17.046Z"
+      },
+      {
+        "id": "admact-1795942351570-46q6s",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "25 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-29T08:52:31.567Z",
+        "createdAt": "2026-11-29T08:52:31.570Z"
+      },
+      {
+        "id": "admact-1795942351489-xz5a1",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "25 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 6b3e45cbc39eb791...",
+        "createdAt": "2026-11-29T08:52:31.489Z"
+      },
+      {
+        "id": "admact-1795942327128-dyddi",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "25 fichier(s) de données",
+        "details": "Empreinte SHA-256 : bc104255614704f8...",
+        "createdAt": "2026-11-29T08:52:07.128Z"
+      },
+      {
+        "id": "admact-1795939966409-5qxk3",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "20 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-29T08:12:46.406Z",
+        "createdAt": "2026-11-29T08:12:46.410Z"
+      },
+      {
+        "id": "admact-1795939966388-lt0cz",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Lien d’affiliation désactivé (KOFFI104)",
+        "targetId": "afflink-1795939965147-lknf9",
+        "targetLabel": "Guide Complet Freelance Test · KOFFI104",
+        "reason": "Test off",
+        "createdAt": "2026-11-29T08:12:46.388Z"
+      },
+      {
+        "id": "admact-1795939966347-4le7b",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Compte affilié suspendu (Koffi Mensah)",
+        "targetId": "aff-1795939965099-yjinw",
+        "targetLabel": "Koffi Mensah · koffi2@example.com",
+        "reason": "Test suspension",
+        "details": "Statut: active -> suspended · Code: KOFFI105 · Retrait: Moov Money",
+        "createdAt": "2026-11-29T08:12:46.347Z"
+      },
+      {
+        "id": "admact-1795939965135-9390j",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Mensah)",
+        "targetId": "aff-1795939965099-yjinw",
+        "targetLabel": "Koffi Mensah · koffi2@example.com",
+        "details": "Statut: pending -> active · Code: KOFFI105 · Retrait: Moov Money",
+        "createdAt": "2026-11-29T08:12:45.135Z"
+      },
+      {
+        "id": "admact-1795939965127-tp6qx",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Demande d’affiliation acceptée et compte affilié activé (Koffi Mensah)",
+        "targetId": "aff-1795939965092-ha7ze",
+        "targetLabel": "Koffi Mensah · koffi1@example.com",
+        "details": "Statut: pending -> active · Code: KOFFI104 · Retrait: T-Money",
+        "createdAt": "2026-11-29T08:12:45.127Z"
+      },
+      {
+        "id": "admact-1795939965052-6fad7",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "20 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 78c4b1c2529b7bdd...",
+        "createdAt": "2026-11-29T08:12:45.052Z"
+      },
+      {
+        "id": "admact-1795939931186-6sb3e",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "19 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-29T08:12:11.180Z",
+        "createdAt": "2026-11-29T08:12:11.186Z"
+      },
+      {
+        "id": "admact-1795939931136-irwnt",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "19 fichier(s) de données",
+        "details": "Empreinte SHA-256 : 26c9388d979e290d...",
+        "createdAt": "2026-11-29T08:12:11.136Z"
+      },
+      {
+        "id": "admact-1795939905707-rq6nj",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Restauration des données depuis une sauvegarde vérifiée",
+        "targetLabel": "19 fichier(s) restaurés",
+        "details": "Sauvegarde de sécurité préalable créée le 2026-11-29T08:11:45.704Z",
+        "createdAt": "2026-11-29T08:11:45.707Z"
+      },
+      {
+        "id": "admact-1795939905649-ehcvj",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "member",
+        "action": "Sauvegarde complète des données SANDRINO & SANDRINO DOCS générée",
+        "targetLabel": "19 fichier(s) de données",
+        "details": "Empreinte SHA-256 : e3b38d80f5e7b4d9...",
+        "createdAt": "2026-11-29T08:11:45.649Z"
+      },
+      {
+        "id": "admact-1795707866104-l2b3m",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Paiement DOCS validé (PAY-DOCS-1795707866026-TVIB) · Offre Starter",
+        "targetId": "e2e-member-part10-user",
+        "targetLabel": "Kofi Mensah",
+        "details": "Flooz Togo · Réf FLOOZ-E2E-1795707866024 · +5 crédits · 500 FCFA",
+        "createdAt": "2026-11-26T15:44:26.105Z"
+      },
+      {
+        "id": "admact-1795707866092-ygh5x",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Paiement DOCS refusé (PAY-DOCS-1795707866078-DHE9)",
+        "targetId": "e2e-member-part10-user",
+        "targetLabel": "Kofi Mensah",
+        "reason": "Référence Mixx introuvable dans le relevé.",
+        "details": "Mixx by Yas Togo · Réf YAS-E2E-1795707866075",
+        "createdAt": "2026-11-26T15:44:26.092Z"
+      },
+      {
+        "id": "admact-1795707866014-jjpq0",
+        "adminEmail": "petitsandrino1@gmail.com",
+        "category": "finance",
+        "action": "Configuration Mobile Money (Flooz / Mixx by Yas) mise à jour",
+        "targetId": "payment_settings",
+        "targetLabel": "Paramètres Mobile Money",
+        "details": "Mixx: +22892395727 · Flooz: +22892395727",
+        "createdAt": "2026-11-26T15:44:26.014Z"
+      }
+    ],
+    ".sandrino-support-faqs.json": [
+      {
+        "id": "faq-1",
+        "category": "Comment créer un document ?",
+        "question": "Comment créer un document sur SANDRINO DOCS ?",
+        "answer": "Connectez-vous à votre Espace Membre puis ouvrez la rubrique « SANDRINO DOCS ». Choisissez le modèle souhaité dans le catalogue (CV, lettre, business plan, facture, e-book, formation...), remplissez les informations demandées dans le formulaire intelligent et cliquez sur « Générer mon document ».",
+        "sortOrder": 1,
+        "isPublished": true,
+        "updatedAt": "2026-11-27T12:51:57.916Z"
+      },
+      {
+        "id": "faq-2",
+        "category": "Comment utiliser les crédits ?",
+        "question": "Comment fonctionnent les crédits de génération ?",
+        "answer": "Un crédit correspond à une génération réussie de document par l'intelligence artificielle. Vous pouvez modifier librement votre document, personnaliser sa mise en page et l'exporter en PDF autant de fois que nécessaire sans consommer de crédit supplémentaire.",
+        "sortOrder": 2,
+        "isPublished": true,
+        "updatedAt": "2026-11-27T12:51:57.916Z"
+      },
+      {
+        "id": "faq-3",
+        "category": "Comment acheter un abonnement ?",
+        "question": "Comment acheter ou renouveler un abonnement ?",
+        "answer": "Rendez-vous dans la rubrique « Abonnements & Crédits » de votre Espace Membre, sélectionnez la formule adaptée à vos besoins (Starter, Standard ou Premium), puis suivez les instructions Mobile Money affichées avant de soumettre votre confirmation de paiement.",
+        "sortOrder": 3,
+        "isPublished": true,
+        "updatedAt": "2026-11-27T12:51:57.916Z"
+      },
+      {
+        "id": "faq-4",
+        "category": "Comment payer par Mobile Money ?",
+        "question": "Comment payer par Mobile Money (Flooz Togo / Mixx by Yas Togo) ?",
+        "answer": "Effectuez le transfert vers le numéro officiel affiché lors de votre choix d'abonnement (Flooz Togo ou Mixx by Yas Togo). Renseignez ensuite votre nom, votre numéro expéditeur, le montant exact payé et la référence de transaction reçue par SMS. Votre abonnement est activé dès validation manuelle par l'administrateur.",
+        "sortOrder": 4,
+        "isPublished": true,
+        "updatedAt": "2026-11-27T12:51:57.916Z"
+      },
+      {
+        "id": "faq-5",
+        "category": "Comment télécharger un document ?",
+        "question": "Comment télécharger un document en PDF et mon reçu de paiement ?",
+        "answer": "Depuis « Mes documents » ou directement après la génération dans l'éditeur, choisissez le format (A4, A5 ou Letter) puis cliquez sur « Télécharger en PDF ». Vos reçus de paiement officiels au format PDF deviennent téléchargeables dans « Abonnements & Crédits » dès que votre paiement est validé.",
+        "sortOrder": 5,
+        "isPublished": true,
+        "updatedAt": "2026-11-27T12:51:57.916Z"
+      },
+      {
+        "id": "faq-6",
+        "category": "Comment consulter son historique ?",
+        "question": "Comment consulter mon historique complet et mes documents enregistrés ?",
+        "answer": "Ouvrez la rubrique « Mes documents » pour retrouver tous vos brouillons, documents générés et exports PDF. La rubrique « Mon historique » centralise chronologiquement toutes vos actions (créations, téléchargements, paiements, crédits et notifications) avec filtres par date et catégorie.",
+        "sortOrder": 6,
+        "isPublished": true,
+        "updatedAt": "2026-11-27T12:51:57.916Z"
+      },
+      {
+        "id": "faq-7",
+        "category": "Que faire si la génération échoue ?",
+        "question": "Que faire si la génération d’un document échoue ?",
+        "answer": "Aucun crédit n'est déduit en cas d'échec de génération. Vérifiez que votre description contient suffisamment d'éléments précis, puis relancez l'opération. Si le problème persiste, ouvrez une demande dans « Assistance et support » en sélectionnant la catégorie « Problème de création de document ».",
+        "sortOrder": 7,
+        "isPublished": true,
+        "updatedAt": "2026-11-27T12:51:57.916Z"
+      },
+      {
+        "id": "faq-8",
+        "category": "Comment contacter l'assistance ?",
+        "question": "Comment contacter rapidement l'équipe SANDRINO DOCS ?",
+        "answer": "Vous pouvez soumettre une demande écrite ou une réclamation directement depuis « Assistance et support » dans votre Espace Membre (avec pièce jointe si nécessaire), ou cliquer sur le bouton WhatsApp officiel configuré par l'administration.",
+        "sortOrder": 8,
+        "isPublished": true,
+        "updatedAt": "2026-11-27T12:51:57.916Z"
+      }
+    ],
+    ".sandrino-referral-config.json": {
+      "enabled": true,
+      "sponsorBonusCredits": 2,
+      "refereeBonusCredits": 1,
+      "bonusValidityDays": 60,
+      "eligiblePlanIds": [],
+      "requireValidAccount": true,
+      "requirePaidSubscription": true,
+      "requireAdminConfirmedPayment": true,
+      "minPaymentAmountFcfa": 500,
+      "maxRewardsPerSponsorPerMonth": 25,
+      "maxRegistrationsPerDaySameIp": 3,
+      "leaderboardPublic": true,
+      "programHeadline": "Parrainez vos contacts et cumulez des crédits bonus SANDRINO DOCS",
+      "programSubtitle": "Partagez votre lien personnel : dès que votre filleul souscrit un abonnement payant confirmé par notre équipe, vous recevez automatiquement vos crédits bonus.",
+      "updatedAt": "2026-11-28T08:51:38.818Z"
+    },
+    ".sandrino-loyalty-config.json": {
+      "enabled": true,
+      "pointsPerConfirmedReferral": 50,
+      "pointsPerRenewal": 35,
+      "pointsPerDocCreated": 10,
+      "pointsPerOrderPaid": 25,
+      "pointsPerCommunityAction": 15,
+      "tiers": [
+        {
+          "id": "tier-bronze",
+          "name": "Bronze",
+          "minPoints": 0,
+          "accentColor": "#92400E",
+          "perks": [
+            "Suivi fidélité activé",
+            "Accès au programme de parrainage"
+          ]
+        },
+        {
+          "id": "tier-argent",
+          "name": "Argent",
+          "minPoints": 100,
+          "accentColor": "#475569",
+          "perks": [
+            "Priorité standard support",
+            "Accès aux réductions de renouvellement"
+          ],
+          "discountPercent": 5
+        },
+        {
+          "id": "tier-or",
+          "name": "Or",
+          "minPoints": 300,
+          "accentColor": "#B45309",
+          "perks": [
+            "Réduction fidélité 10% sur renouvellement",
+            "Modèles avancés mis en avant"
+          ],
+          "discountPercent": 10
+        },
+        {
+          "id": "tier-platine",
+          "name": "Platine",
+          "minPoints": 650,
+          "accentColor": "#0F766E",
+          "perks": [
+            "Réduction fidélité 15% sur abonnements",
+            "Accès prioritaire nouveautés IA"
+          ],
+          "discountPercent": 15
+        }
+      ],
+      "rules": [
+        {
+          "id": "rule-active-3-docs",
+          "title": "Membre actif — 3 documents générés",
+          "description": "Récompense les membres qui utilisent activement SANDRINO DOCS pour leurs documents.",
+          "triggerType": "active_member",
+          "thresholdValue": 3,
+          "rewardType": "bonus_credits",
+          "rewardCredits": 1,
+          "bonusValidityDays": 45,
+          "isActive": true
+        },
+        {
+          "id": "rule-renewals-2",
+          "title": "Renouvellements réguliers — 2 abonnements confirmés",
+          "description": "Accorde un crédit bonus et une réduction fidélité dès votre 2e souscription ou renouvellement confirmé.",
+          "triggerType": "regular_renewals",
+          "thresholdValue": 2,
+          "rewardType": "subscription_discount",
+          "rewardCredits": 1,
+          "discountPercent": 10,
+          "eligibleDiscountPlanIds": [],
+          "perkDurationDays": 90,
+          "bonusValidityDays": 60,
+          "isActive": true
+        },
+        {
+          "id": "rule-service-usage-5",
+          "title": "Utilisation régulière — 5 créations & commandes",
+          "description": "Débloque un avantage temporaire et des crédits bonus pour les utilisateurs réguliers.",
+          "triggerType": "regular_service_usage",
+          "thresholdValue": 5,
+          "rewardType": "bonus_credits",
+          "rewardCredits": 2,
+          "bonusValidityDays": 60,
+          "isActive": true
+        },
+        {
+          "id": "rule-tenure-3m",
+          "title": "Ancienneté fidèle — 3 mois sur SANDRINO DOCS",
+          "description": "Récompense les membres inscrits depuis au moins 3 mois avec compte actif.",
+          "triggerType": "tenure_months",
+          "thresholdValue": 3,
+          "rewardType": "feature_access",
+          "rewardCredits": 1,
+          "perkLabel": "Accès prioritaire modèles et exports avancés",
+          "featureKey": "priority_templates_access",
+          "perkDurationDays": 60,
+          "bonusValidityDays": 60,
+          "isActive": true
+        },
+        {
+          "id": "rule-community-3",
+          "title": "Ambassadeur communauté — 3 actions partagées",
+          "description": "Récompense la participation active à la communauté SANDRINO (partages, retours constructifs).",
+          "triggerType": "community_participation",
+          "thresholdValue": 3,
+          "rewardType": "temporary_perk",
+          "rewardCredits": 1,
+          "perkLabel": "Badge Ambassadeur Communauté (60 jours)",
+          "perkDurationDays": 60,
+          "bonusValidityDays": 60,
+          "isActive": true
+        }
+      ],
+      "updatedAt": "2026-11-28T08:51:38.818Z"
+    },
+    ".sandrino-referral-codes.json": {
+      "e2e-p13-export-1795785715712": {
+        "userId": "e2e-p13-export-1795785715712",
+        "code": "SND-MEMB-BBPA",
+        "userName": "Membre SANDRINO",
+        "clicksCount": 0,
+        "uniqueVisitorTokens": [],
+        "suspended": false,
+        "createdAt": "2026-11-28T08:51:52.600Z",
+        "updatedAt": "2026-11-28T08:51:52.600Z"
+      },
+      "e2e-part13-user-1795785677780": {
+        "userId": "e2e-part13-user-1795785677780",
+        "code": "SND-MEMB-1KG2",
+        "userName": "Membre SANDRINO",
+        "clicksCount": 0,
+        "uniqueVisitorTokens": [],
+        "suspended": false,
+        "createdAt": "2026-11-28T08:51:52.602Z",
+        "updatedAt": "2026-11-28T08:51:52.602Z"
+      },
+      "e2e-part13-user-1795785618512": {
+        "userId": "e2e-part13-user-1795785618512",
+        "code": "SND-MEMB-12S9",
+        "userName": "Membre SANDRINO",
+        "clicksCount": 0,
+        "uniqueVisitorTokens": [],
+        "suspended": false,
+        "createdAt": "2026-11-28T08:51:52.603Z",
+        "updatedAt": "2026-11-28T08:51:52.603Z"
+      },
+      "e2e-part13-user-1795785586042": {
+        "userId": "e2e-part13-user-1795785586042",
+        "code": "SND-MEMB-1K2D",
+        "userName": "Membre SANDRINO",
+        "clicksCount": 0,
+        "uniqueVisitorTokens": [],
+        "suspended": false,
+        "createdAt": "2026-11-28T08:51:52.603Z",
+        "updatedAt": "2026-11-28T08:51:52.603Z"
+      },
+      "e2e-part13-user-1795785374938": {
+        "userId": "e2e-part13-user-1795785374938",
+        "code": "SND-MEMB-BZD5",
+        "userName": "Membre SANDRINO",
+        "clicksCount": 0,
+        "uniqueVisitorTokens": [],
+        "suspended": false,
+        "createdAt": "2026-11-28T08:51:52.603Z",
+        "updatedAt": "2026-11-28T08:51:52.603Z"
+      }
+    },
+    ".sandrino-referrals.json": [],
+    ".sandrino-rewards-history.json": [],
+    ".sandrino-loyalty-state.json": {
+      "e2e-p13-export-1795785715712": {
+        "userId": "e2e-p13-export-1795785715712",
+        "points": 0,
+        "currentTierId": "tier-bronze",
+        "currentTierName": "Bronze",
+        "achievedRuleIds": [],
+        "communityActionsCount": 0,
+        "activeDiscounts": [],
+        "activePerks": [],
+        "updatedAt": "2026-11-28T08:51:52.601Z"
+      },
+      "e2e-part13-user-1795785677780": {
+        "userId": "e2e-part13-user-1795785677780",
+        "points": 0,
+        "currentTierId": "tier-bronze",
+        "currentTierName": "Bronze",
+        "achievedRuleIds": [],
+        "communityActionsCount": 0,
+        "activeDiscounts": [],
+        "activePerks": [],
+        "updatedAt": "2026-11-28T08:51:52.603Z"
+      },
+      "e2e-part13-user-1795785618512": {
+        "userId": "e2e-part13-user-1795785618512",
+        "points": 0,
+        "currentTierId": "tier-bronze",
+        "currentTierName": "Bronze",
+        "achievedRuleIds": [],
+        "communityActionsCount": 0,
+        "activeDiscounts": [],
+        "activePerks": [],
+        "updatedAt": "2026-11-28T08:51:52.603Z"
+      },
+      "e2e-part13-user-1795785586042": {
+        "userId": "e2e-part13-user-1795785586042",
+        "points": 0,
+        "currentTierId": "tier-bronze",
+        "currentTierName": "Bronze",
+        "achievedRuleIds": [],
+        "communityActionsCount": 0,
+        "activeDiscounts": [],
+        "activePerks": [],
+        "updatedAt": "2026-11-28T08:51:52.603Z"
+      },
+      "e2e-part13-user-1795785374938": {
+        "userId": "e2e-part13-user-1795785374938",
+        "points": 0,
+        "currentTierId": "tier-bronze",
+        "currentTierName": "Bronze",
+        "achievedRuleIds": [],
+        "communityActionsCount": 0,
+        "activeDiscounts": [],
+        "activePerks": [],
+        "updatedAt": "2026-11-28T08:51:52.603Z"
+      }
+    },
+    ".sandrino-affiliations.json": [],
+    ".sandrino-affiliate-links.json": [],
+    ".sandrino-affiliate-clicks.json": [],
+    ".sandrino-affiliate-attributions.json": [],
+    ".sandrino-affiliate-config.json": {
+      "attributionWindowDays": 30,
+      "defaultCommissionMode": "percentage",
+      "productDefaultRate": 15,
+      "serviceDefaultRate": 10,
+      "subscriptionDefaultRate": 15,
+      "productFixedAmountFcfa": 1000,
+      "serviceFixedAmountFcfa": 2500,
+      "subscriptionFixedAmountFcfa": 1000,
+      "autoValidateOnConfirmedPayment": false,
+      "minWithdrawalAmountFcfa": 5000
+    },
+    ".sandrino-affiliate-rules.json": [],
+    ".sandrino-affiliate-commissions.json": [],
+    ".sandrino-affiliate-rule-history.json": [],
+    ".sandrino-affiliate-adjustments.json": [],
+    ".sandrino-affiliate-goals.json": [],
+    ".sandrino-affiliate-withdrawals.json": [],
+    ".sandrino-affiliate-announcements.json": [],
+    ".sandrino-affiliate-admin-audit.json": []
+  }
+}

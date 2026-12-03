@@ -1,42 +1,80 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/ui/Button';
-import { 
-  User, 
-  Mail, 
-  Phone, 
-  Lock, 
-  CheckCircle2, 
+import {
+  getPendingReferralCode,
+  normalizeReferralCodeInput,
+  referralLoyaltyService,
+  savePendingReferralCode,
+} from '../lib/referralLoyaltyService';
+import {
+  User,
+  Mail,
+  Phone,
+  Lock,
+  CheckCircle2,
   AlertCircle,
   Loader2,
-  ChevronLeft
+  ChevronLeft,
+  Gift
 } from 'lucide-react';
+import { resolveMediaUrl } from '../lib/mediaAssets';
 
 export const Register = () => {
   const navigate = useNavigate();
-  const { isConfigured } = useAuth();
-  
+  const [searchParams] = useSearchParams();
+  const { registerMember } = useAuth();
+
   const [formData, setFormData] = useState({
     fullName: '',
     email: '',
     phone: '',
     password: '',
     confirmPassword: '',
+    referralCode: getPendingReferralCode() || '',
     acceptTerms: false
   });
 
+  const [sponsorPreview, setSponsorPreview] = useState<{
+    valid: boolean;
+    code: string;
+    sponsorDisplayName?: string;
+    refereeBonusCredits?: number;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    const refFromUrl = searchParams.get('ref');
+    const candidate = refFromUrl ? savePendingReferralCode(refFromUrl) : getPendingReferralCode();
+    if (candidate) {
+      setFormData((prev) => ({ ...prev, referralCode: candidate }));
+      if (refFromUrl) {
+        referralLoyaltyService.trackVisitCode(candidate).catch(() => {});
+      }
+      referralLoyaltyService.previewPublicProgram(candidate).then((data) => {
+        if (data?.sponsorPreview?.valid) {
+          setSponsorPreview({
+            valid: true,
+            code: data.sponsorPreview.code,
+            sponsorDisplayName: data.sponsorPreview.sponsorDisplayName,
+            refereeBonusCredits: data.referralConfig.enabled
+              ? data.referralConfig.refereeBonusCredits
+              : 0,
+          });
+        }
+      });
+    }
+  }, [searchParams]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value, type, checked } = e.target;
     setFormData(prev => ({
       ...prev,
-      [name]: type === 'checkbox' ? checked : value
+      [name]: type === 'checkbox' ? checked : name === 'referralCode' ? normalizeReferralCodeInput(value) : value
     }));
   };
 
@@ -44,13 +82,8 @@ export const Register = () => {
     e.preventDefault();
     setError(null);
 
-    if (!isConfigured) {
-      setError("Supabase n'est pas encore configuré. Veuillez ajouter les clés API dans le fichier .env");
-      return;
-    }
-
     if (formData.password !== formData.confirmPassword) {
-      setError("Les mots de passe ne correspondent pas.");
+      setError('Les mots de passe ne correspondent pas.');
       return;
     }
 
@@ -62,55 +95,40 @@ export const Register = () => {
     setLoading(true);
 
     try {
-      // 1. Sign up user in Supabase Auth
-      const { data: authData, error: authError } = await supabase.auth.signUp({
+      const cleanRef = formData.referralCode ? normalizeReferralCodeInput(formData.referralCode) : undefined;
+      if (cleanRef) {
+        savePendingReferralCode(cleanRef);
+      }
+      const { needsEmailConfirmation } = await registerMember({
+        fullName: formData.fullName,
         email: formData.email,
+        phone: formData.phone,
         password: formData.password,
-        options: {
-          data: {
-            full_name: formData.fullName,
-            phone: formData.phone
-          }
-        }
+        referralCode: cleanRef,
       });
 
-      if (authError) throw authError;
-
-      if (authData.user) {
-        // 2. Create profile record (Note: Trigger or direct insert depending on your DB setup)
-        // Usually, a trigger in Supabase handles this, but we'll do it manually here 
-        // to ensure it works if the trigger isn't set up yet.
-        const { error: profileError } = await supabase
-          .from('profiles')
-          .insert([
-            {
-              id: authData.user.id,
-              full_name: formData.fullName,
-              email: formData.email,
-              phone: formData.phone,
-              role: 'member',
-              status: 'active'
-            }
-          ]);
-
-        if (profileError && profileError.code !== '23505') { // Ignore duplicate key if trigger already ran
-           console.error('Profile creation error:', profileError);
-        }
+      if (needsEmailConfirmation) {
+        setSuccessMessage(
+          'Votre compte a été créé avec succès. Un e-mail de confirmation vous a été envoyé. Vous allez être redirigé vers la page de connexion.'
+        );
+        setTimeout(() => navigate('/login'), 2500);
+      } else {
+        setSuccessMessage(
+          'Votre compte membre SANDRINO est prêt ! Redirection vers votre espace personnel...'
+        );
+        setTimeout(() => navigate('/dashboard'), 1200);
       }
-
-      setSuccess(true);
-      setTimeout(() => navigate('/login'), 3000);
     } catch (err: any) {
-      setError(err.message || "Une erreur est survenue lors de l'inscription.");
+      setError(err?.message || "Une erreur est survenue lors de l'inscription.");
     } finally {
       setLoading(false);
     }
   };
 
-  if (success) {
+  if (successMessage) {
     return (
       <div className="min-h-screen bg-brand-grey flex items-center justify-center p-6">
-        <motion.div 
+        <motion.div
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
           className="max-w-md w-full bg-white p-10 rounded-[2.5rem] shadow-2xl text-center border border-brand-green/20"
@@ -119,10 +137,7 @@ export const Register = () => {
             <CheckCircle2 size={40} className="text-brand-green" />
           </div>
           <h2 className="text-2xl font-black text-brand-navy mb-4 uppercase">Compte créé !</h2>
-          <p className="text-brand-navy/60 leading-relaxed mb-8">
-            Votre compte a été créé avec succès. Un e-mail de confirmation vous a été envoyé. 
-            Vous allez être redirigé vers la page de connexion.
-          </p>
+          <p className="text-brand-navy/60 leading-relaxed mb-8">{successMessage}</p>
           <Loader2 className="animate-spin text-brand-green mx-auto" />
         </motion.div>
       </div>
@@ -130,29 +145,51 @@ export const Register = () => {
   }
 
   return (
-    <div className="min-h-screen bg-brand-grey pt-32 pb-20 px-6">
-      <div className="mx-auto max-w-xl">
-        <Link to="/" className="inline-flex items-center gap-2 text-brand-navy/40 hover:text-brand-green font-bold text-xs uppercase tracking-widest mb-10 transition-colors">
+    <div className="relative min-h-screen bg-brand-navy pt-14 pb-20 px-6 overflow-hidden">
+      <div className="absolute inset-0 z-0 pointer-events-none select-none">
+        <img
+          src={resolveMediaUrl('hero_learning')}
+          alt="Arrière-plan inscription SANDRINO"
+          decoding="async"
+          className="h-full w-full object-cover opacity-25"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#071024]/90 via-[#0B1730]/82 to-[#071024]/95" />
+      </div>
+
+      <div className="relative z-10 mx-auto max-w-xl">
+        <Link to="/" className="inline-flex items-center gap-2 text-white/75 hover:text-emerald-400 font-bold text-xs uppercase tracking-widest mb-6 transition-colors">
           <ChevronLeft size={16} />
           Retour à l'accueil
         </Link>
 
-        <motion.div 
+        <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="bg-white p-8 md:p-12 rounded-[2.5rem] shadow-xl border border-brand-grey"
+          className="bg-white p-8 md:p-12 rounded-[2.5rem] shadow-2xl border border-white/15"
         >
-          <div className="text-center mb-10">
-            <h1 className="text-3xl font-black text-brand-navy mb-4 uppercase tracking-tight">Rejoindre SANDRINO</h1>
-            <p className="text-brand-navy/60">Créez votre compte membre en quelques secondes.</p>
+          <div className="text-center mb-8">
+            <span className="block text-[11px] font-bold uppercase tracking-[0.22em] text-brand-green mb-2">
+              Compte Membre Unique
+            </span>
+            <h1 className="text-3xl font-black text-brand-navy mb-3 uppercase tracking-tight">
+              Rejoindre <span className="text-brand-green">SANDRINO</span>
+            </h1>
+            <p className="text-brand-navy/65">Créez votre compte membre en quelques secondes.</p>
           </div>
 
-          {!isConfigured && (
-            <div className="mb-8 p-4 bg-amber-50 border border-amber-200 rounded-2xl flex items-start gap-4">
-              <AlertCircle className="text-amber-500 shrink-0 mt-1" size={20} />
-              <div className="text-xs text-amber-800 leading-relaxed">
-                <strong>Attention:</strong> Supabase n'est pas configuré. 
-                Veuillez ajouter <code>VITE_SUPABASE_URL</code> et <code>VITE_SUPABASE_ANON_KEY</code> dans votre fichier <code>.env</code>.
+          {sponsorPreview && sponsorPreview.valid && (
+            <div className="mb-6 p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-start gap-3">
+              <Gift className="text-brand-green shrink-0 mt-0.5" size={20} />
+              <div className="text-xs text-brand-navy leading-relaxed">
+                <p className="font-bold">
+                  Invitation parrainée par {sponsorPreview.sponsorDisplayName || 'un membre'} ({sponsorPreview.code})
+                </p>
+                {typeof sponsorPreview.refereeBonusCredits === 'number' &&
+                  sponsorPreview.refereeBonusCredits > 0 && (
+                    <p className="text-brand-navy/70 mt-0.5">
+                      +{sponsorPreview.refereeBonusCredits} crédit(s) bonus offerts dès validation de votre premier abonnement payant.
+                    </p>
+                  )}
               </div>
             </div>
           )}
@@ -168,7 +205,9 @@ export const Register = () => {
             <div className="grid grid-cols-1 gap-6">
               {/* Full Name */}
               <div className="space-y-2">
-                <label className="text-xs font-black uppercase tracking-widest text-brand-navy/40 ml-1">Nom Complet</label>
+                <label className="text-xs font-black uppercase tracking-widest text-brand-navy/40 ml-1">
+                  Nom Complet
+                </label>
                 <div className="relative">
                   <User className="absolute left-4 top-1/2 -translate-y-1/2 text-brand-navy/20" size={18} />
                   <input
@@ -177,7 +216,7 @@ export const Register = () => {
                     name="fullName"
                     value={formData.fullName}
                     onChange={handleChange}
-                    placeholder="Ex: Pétit Sandrino"
+                    placeholder="Ex: Pétit SANDRINO"
                     className="w-full pl-12 pr-4 py-4 bg-brand-grey border-none rounded-2xl text-brand-navy focus:ring-2 focus:ring-brand-green/20 outline-none transition-all"
                   />
                 </div>
@@ -185,7 +224,9 @@ export const Register = () => {
 
               {/* Email */}
               <div className="space-y-2">
-                <label className="text-xs font-black uppercase tracking-widest text-brand-navy/40 ml-1">Adresse E-mail</label>
+                <label className="text-xs font-black uppercase tracking-widest text-brand-navy/40 ml-1">
+                  Adresse E-mail
+                </label>
                 <div className="relative">
                   <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-brand-navy/20" size={18} />
                   <input
@@ -202,7 +243,9 @@ export const Register = () => {
 
               {/* Phone */}
               <div className="space-y-2">
-                <label className="text-xs font-black uppercase tracking-widest text-brand-navy/40 ml-1">Numéro de téléphone</label>
+                <label className="text-xs font-black uppercase tracking-widest text-brand-navy/40 ml-1">
+                  Numéro de téléphone
+                </label>
                 <div className="relative">
                   <Phone className="absolute left-4 top-1/2 -translate-y-1/2 text-brand-navy/20" size={18} />
                   <input
@@ -211,15 +254,35 @@ export const Register = () => {
                     name="phone"
                     value={formData.phone}
                     onChange={handleChange}
-                    placeholder="+225 0102030405"
+                    placeholder="+22892395727"
                     className="w-full pl-12 pr-4 py-4 bg-brand-grey border-none rounded-2xl text-brand-navy focus:ring-2 focus:ring-brand-green/20 outline-none transition-all"
+                  />
+                </div>
+              </div>
+
+              {/* Referral Code (optional) */}
+              <div className="space-y-2">
+                <label className="text-xs font-black uppercase tracking-widest text-brand-navy/40 ml-1">
+                  Code de parrainage (optionnel)
+                </label>
+                <div className="relative">
+                  <Gift className="absolute left-4 top-1/2 -translate-y-1/2 text-brand-navy/20" size={18} />
+                  <input
+                    type="text"
+                    name="referralCode"
+                    value={formData.referralCode}
+                    onChange={handleChange}
+                    placeholder="Ex: SND-JEAN-A1B2"
+                    className="w-full pl-12 pr-4 py-4 bg-brand-grey border-none rounded-2xl text-brand-navy uppercase tracking-wider font-mono text-sm focus:ring-2 focus:ring-brand-green/20 outline-none transition-all"
                   />
                 </div>
               </div>
 
               {/* Password */}
               <div className="space-y-2">
-                <label className="text-xs font-black uppercase tracking-widest text-brand-navy/40 ml-1">Mot de passe</label>
+                <label className="text-xs font-black uppercase tracking-widest text-brand-navy/40 ml-1">
+                  Mot de passe
+                </label>
                 <div className="relative">
                   <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-brand-navy/20" size={18} />
                   <input
@@ -237,7 +300,9 @@ export const Register = () => {
 
               {/* Confirm Password */}
               <div className="space-y-2">
-                <label className="text-xs font-black uppercase tracking-widest text-brand-navy/40 ml-1">Confirmer</label>
+                <label className="text-xs font-black uppercase tracking-widest text-brand-navy/40 ml-1">
+                  Confirmer
+                </label>
                 <div className="relative">
                   <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-brand-navy/20" size={18} />
                   <input
@@ -265,7 +330,15 @@ export const Register = () => {
                 className="mt-1 h-4 w-4 rounded border-brand-grey text-brand-green focus:ring-brand-green"
               />
               <label htmlFor="acceptTerms" className="text-xs text-brand-navy/60 leading-relaxed">
-                J'accepte les <Link to="/legal#conditions" className="text-brand-green font-bold hover:underline">Conditions d'utilisation</Link> et la <Link to="/legal#confidentialite" className="text-brand-green font-bold hover:underline">Politique de confidentialité</Link>.
+                J'accepte les{' '}
+                <Link to="/legal#conditions" className="text-brand-green font-bold hover:underline">
+                  Conditions d'utilisation
+                </Link>{' '}
+                et la{' '}
+                <Link to="/legal#confidentialite" className="text-brand-green font-bold hover:underline">
+                  Politique de confidentialité
+                </Link>
+                .
               </label>
             </div>
 
@@ -281,7 +354,9 @@ export const Register = () => {
                   <Loader2 className="animate-spin mr-3" size={20} />
                   Création...
                 </>
-              ) : "Créer mon compte"}
+              ) : (
+                'Créer mon compte'
+              )}
             </Button>
           </form>
 

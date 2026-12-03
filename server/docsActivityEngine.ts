@@ -1,0 +1,196 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  AdminDocsActionCategory,
+  AdminDocsActionLog,
+  AdminDocsConsultationLog,
+  DocActivityAction,
+  DocActivityEvent,
+} from '../src/types/sandrino';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ACTIVITIES_FILE = path.resolve(__dirname, '..', '.sandrino-doc-activities.json');
+const ADMIN_CONSULT_FILE = path.resolve(__dirname, '..', '.sandrino-docs-admin-consultations.json');
+const LEGACY_ADMIN_CONSULT_FILE = path.resolve(__dirname, '..', '.sandrino-docs-admin-audit.json');
+const ADMIN_ACTIONS_FILE = path.resolve(__dirname, '..', '.sandrino-docs-admin-actions.json');
+
+function readActivitiesStore(): DocActivityEvent[] {
+  try {
+    if (fs.existsSync(ACTIVITIES_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(ACTIVITIES_FILE, 'utf-8'));
+      if (Array.isArray(parsed)) {
+        return parsed as DocActivityEvent[];
+      }
+    }
+  } catch {
+    // ignore corrupted cache
+  }
+  return [];
+}
+
+function writeActivitiesStore(events: DocActivityEvent[]): void {
+  try {
+    fs.writeFileSync(ACTIVITIES_FILE, JSON.stringify(events), 'utf-8');
+  } catch {
+    // non-fatal
+  }
+}
+
+function readConsultationStore(): AdminDocsConsultationLog[] {
+  try {
+    if (fs.existsSync(ADMIN_CONSULT_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(ADMIN_CONSULT_FILE, 'utf-8'));
+      if (Array.isArray(parsed)) {
+        return parsed as AdminDocsConsultationLog[];
+      }
+    } else if (fs.existsSync(LEGACY_ADMIN_CONSULT_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(LEGACY_ADMIN_CONSULT_FILE, 'utf-8'));
+      if (Array.isArray(parsed)) {
+        writeConsultationStore(parsed as AdminDocsConsultationLog[]);
+        return parsed as AdminDocsConsultationLog[];
+      }
+    }
+  } catch {
+    // ignore corrupted cache
+  }
+  writeConsultationStore([]);
+  return [];
+}
+
+function writeConsultationStore(logs: AdminDocsConsultationLog[]): void {
+  try {
+    fs.writeFileSync(ADMIN_CONSULT_FILE, JSON.stringify(logs), 'utf-8');
+  } catch {
+    // non-fatal
+  }
+}
+
+function readAdminActionsStore(): AdminDocsActionLog[] {
+  try {
+    if (fs.existsSync(ADMIN_ACTIONS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(ADMIN_ACTIONS_FILE, 'utf-8'));
+      if (Array.isArray(parsed)) {
+        return parsed as AdminDocsActionLog[];
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+function writeAdminActionsStore(logs: AdminDocsActionLog[]): void {
+  try {
+    fs.writeFileSync(ADMIN_ACTIONS_FILE, JSON.stringify(logs), 'utf-8');
+  } catch {
+    // non-fatal
+  }
+}
+
+let activitiesStore: DocActivityEvent[] = readActivitiesStore();
+let consultationStore: AdminDocsConsultationLog[] = readConsultationStore();
+let adminActionsStore: AdminDocsActionLog[] = readAdminActionsStore();
+
+export function recordDocActivity(params: {
+  userId: string;
+  userEmail?: string;
+  userName?: string;
+  action: DocActivityAction;
+  targetType: DocActivityEvent['targetType'];
+  targetId: string;
+  documentName: string;
+  templateId?: string;
+  templateName?: string;
+  categoryName?: string;
+  details?: string;
+}): DocActivityEvent | null {
+  const cleanUserId = String(params.userId || '').trim();
+  if (!cleanUserId) return null;
+
+  const now = new Date().toISOString();
+  const event: DocActivityEvent = {
+    id: `dact-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    userId: cleanUserId,
+    userEmail: params.userEmail,
+    userName: params.userName,
+    action: params.action,
+    targetType: params.targetType,
+    targetId: params.targetId,
+    documentName: params.documentName || params.templateName || 'Document SANDRINO DOCS',
+    templateId: params.templateId,
+    templateName: params.templateName,
+    categoryName: params.categoryName,
+    details: params.details,
+    createdAt: now,
+  };
+
+  activitiesStore = [event, ...activitiesStore].slice(0, 5000);
+  writeActivitiesStore(activitiesStore);
+  return event;
+}
+
+export function listUserDocActivities(userId: string): DocActivityEvent[] {
+  const cleanUserId = String(userId || '').trim();
+  if (!cleanUserId) return [];
+  return activitiesStore
+    .filter((a) => a.userId === cleanUserId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export function countAllDownloadEvents(): number {
+  return activitiesStore.filter((a) => a.action === 'download_pdf').length;
+}
+
+export function recordAdminDocsConsultation(params: {
+  adminEmail: string;
+  action: string;
+  query?: string;
+  resultsCount: number;
+}): AdminDocsConsultationLog {
+  const log: AdminDocsConsultationLog = {
+    id: `admc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    adminEmail: params.adminEmail,
+    action: params.action,
+    query: params.query ? String(params.query).trim() : undefined,
+    resultsCount: Math.max(0, Number(params.resultsCount) || 0),
+    createdAt: new Date().toISOString(),
+  };
+  consultationStore = [log, ...consultationStore].slice(0, 1000);
+  writeConsultationStore(consultationStore);
+  return log;
+}
+
+export function listAdminDocsConsultations(): AdminDocsConsultationLog[] {
+  return [...consultationStore].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export function recordAdminDocsAction(params: {
+  adminEmail: string;
+  category: AdminDocsActionCategory;
+  action: string;
+  targetId?: string;
+  targetLabel?: string;
+  reason?: string;
+  details?: string;
+}): AdminDocsActionLog {
+  const entry: AdminDocsActionLog = {
+    id: `admact-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    adminEmail: String(params.adminEmail || '').trim(),
+    category: params.category,
+    action: String(params.action || '').trim(),
+    targetId: params.targetId ? String(params.targetId).trim() : undefined,
+    targetLabel: params.targetLabel ? String(params.targetLabel).trim() : undefined,
+    reason: params.reason ? String(params.reason).trim() : undefined,
+    details: params.details ? String(params.details).trim() : undefined,
+    createdAt: new Date().toISOString(),
+  };
+  adminActionsStore = [entry, ...adminActionsStore].slice(0, 2000);
+  writeAdminActionsStore(adminActionsStore);
+  return entry;
+}
+
+export function listAdminDocsActions(): AdminDocsActionLog[] {
+  return [...adminActionsStore].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}

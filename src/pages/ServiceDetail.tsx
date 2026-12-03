@@ -1,175 +1,250 @@
-import React, { useMemo } from 'react';
-import { useParams, Link } from 'react-router-dom';
-import { SERVICES } from '../data/services';
-import { Button } from '../components/ui/Button';
-import { motion } from 'motion/react';
-import { 
-  ChevronLeft, 
-  CheckCircle2, 
-  Target, 
-  Zap, 
-  Users,
-  Calendar,
+import React, { useState, useEffect } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  CheckCircle2,
   Clock,
-  Info
+  Loader2,
+  ShieldCheck,
+  Briefcase,
+  MessageCircle,
+  ExternalLink,
 } from 'lucide-react';
+import { Service } from '../types/sandrino';
+import { serviceService } from '../lib/serviceService';
+import { deliveryService } from '../lib/deliveryService';
+import { useAuth } from '../context/AuthContext';
+import { resolveMediaUrl } from '../lib/mediaAssets';
+import { Button } from '../components/ui/Button';
+import { PageBanner } from '../components/ui/PageBanner';
+
+function sanitizeExternalHttpUrl(url?: string): string | null {
+  const clean = String(url || '').trim();
+  if (!clean) return null;
+  if (/^https?:\/\//i.test(clean)) return clean;
+  return null;
+}
 
 export const ServiceDetail = () => {
   const { id } = useParams<{ id: string }>();
-  
-  const service = useMemo(() => {
-    return SERVICES.find(s => s.id === id);
-  }, [id]);
+  const { user } = useAuth();
+  const [service, setService] = useState<Service | null>(null);
+  const [hasPaidOrder, setHasPaidOrder] = useState(false);
+  const [loading, setLoading] = useState(true);
 
-  if (!service) {
+  useEffect(() => {
+    const load = async () => {
+      if (!id) {
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      try {
+        const found = await serviceService.getServiceById(id);
+        setService(found);
+        if (found && user) {
+          const orders = await deliveryService.getMemberOrders(user.id);
+          const paid = orders.some(
+            (o) =>
+              o.paymentStatus === 'paid' &&
+              o.items.some((item) => item.type === 'service' && item.id === found.id)
+          );
+          setHasPaidOrder(paid);
+        } else {
+          setHasPaidOrder(false);
+        }
+      } finally {
+        setLoading(false);
+      }
+    };
+    load();
+  }, [id, user?.id]);
+
+  if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-brand-grey px-6 text-center">
-        <div>
-          <h2 className="text-3xl font-bold text-brand-navy mb-4">Service non trouvé</h2>
-          <p className="text-brand-navy/60 mb-8">Désolé, l'accompagnement que vous recherchez n'est pas disponible.</p>
-          <Link to="/services">
-            <Button variant="primary">Retour aux services</Button>
-          </Link>
-        </div>
+      <div className="min-h-[65vh] bg-brand-grey flex flex-col items-center justify-center p-6">
+        <Loader2 className="animate-spin text-brand-green mb-3" size={32} />
+        <p className="text-xs font-bold uppercase tracking-wider text-brand-navy/60">
+          Chargement du service...
+        </p>
       </div>
     );
   }
 
+  if (!service) {
+    return (
+      <div className="min-h-[65vh] bg-brand-grey flex flex-col items-center justify-center p-6 text-center">
+        <h1 className="text-2xl font-black text-brand-navy uppercase mb-3">Service introuvable</h1>
+        <p className="text-sm text-brand-navy/65 mb-6">
+          Ce service n&apos;existe plus ou l&apos;adresse est incorrecte.
+        </p>
+        <Link to="/services">
+          <Button variant="primary">Retour aux services</Button>
+        </Link>
+      </div>
+    );
+  }
+
+  const safeWhatsAppUrl = sanitizeExternalHttpUrl(service.whatsappGroupLink);
+
   return (
-    <div className="bg-brand-grey min-h-screen pb-20">
-      {/* 1. HEADER & BREADCRUMBS */}
-      <div className="pt-32 pb-8 px-6">
-        <div className="mx-auto max-w-7xl">
-          <Link to="/services" className="inline-flex items-center gap-2 text-brand-navy/50 hover:text-brand-green font-bold text-xs uppercase tracking-widest transition-colors">
-            <ChevronLeft size={16} />
+    <>
+      <PageBanner
+        image={service.image || 'service_web_consulting'}
+        imageAlt={service.title}
+        compact
+        topBreadcrumb={
+          <Link
+            to="/services"
+            className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-300 hover:text-emerald-400 transition-colors"
+          >
+            <ArrowLeft size={15} />
             Retour aux services
           </Link>
-        </div>
-      </div>
+        }
+        kicker={
+          <>
+            <Briefcase size={14} />
+            {service.category} · {service.duration}
+          </>
+        }
+        title={service.title}
+        subtitle={service.shortDescription}
+      />
 
-      <div className="mx-auto max-w-7xl px-6">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-16">
-          {/* 2. SERVICE INFO */}
-          <motion.div
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.6 }}
-          >
-            <span className="inline-block px-4 py-1 bg-brand-green/10 text-brand-green rounded-full text-[10px] font-bold uppercase tracking-widest mb-6">
-              {service.category}
-            </span>
-            <h1 className="text-3xl md:text-5xl font-extrabold text-brand-navy mb-8 tracking-tight uppercase leading-tight text-balance">
-              {service.name}
-            </h1>
-            <p className="text-xl text-brand-navy/70 leading-relaxed mb-10 italic">
-              {service.fullDescription}
-            </p>
+      <section className="py-12 sm:py-14 bg-brand-grey min-h-screen">
+        <div className="mx-auto max-w-7xl px-6">
 
-            {/* PUBLIC CONCERNÉ */}
-            <div className="mb-12 p-8 bg-white rounded-3xl border border-brand-grey shadow-sm">
-              <h3 className="text-lg font-bold text-brand-navy mb-4 flex items-center gap-3 uppercase tracking-wider">
-                <Users size={20} className="text-brand-green" />
-                Public concerné
-              </h3>
-              <p className="text-brand-navy/80 leading-relaxed">
-                {service.targetAudience}
-              </p>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+          <div className="lg:col-span-7 space-y-8">
+            <div className="rounded-3xl overflow-hidden bg-white border border-brand-grey shadow-sm aspect-[4/3]">
+              <img
+                src={resolveMediaUrl(service.image)}
+                alt={service.title}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
             </div>
 
-            {/* OBJECTIVES */}
-            <div className="mb-12">
-              <h3 className="text-lg font-bold text-brand-navy mb-6 flex items-center gap-3 uppercase tracking-wider">
-                <Target size={20} className="text-brand-green" />
-                Objectifs de l'accompagnement
-              </h3>
-              <div className="grid grid-cols-1 gap-4">
-                {service.objectives.map((obj, i) => (
-                  <div key={i} className="flex items-start gap-4 p-5 bg-white rounded-2xl border border-brand-grey shadow-sm group hover:border-brand-green/30 transition-colors">
-                    <div className="h-8 w-8 rounded-full bg-brand-green/10 text-brand-green flex items-center justify-center shrink-0 font-bold text-xs">
-                      {i + 1}
-                    </div>
-                    <span className="text-brand-navy font-medium leading-relaxed">{obj}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </motion.div>
-
-          {/* 3. SIDEBAR / ACTIONS */}
-          <motion.div
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.6, delay: 0.2 }}
-          >
-            <div className="sticky top-32">
-              {/* DETAILS BOX */}
-              <div className="bg-brand-navy rounded-[2.5rem] p-10 text-white shadow-2xl relative overflow-hidden mb-8">
-                <div className="absolute top-0 right-0 w-32 h-32 bg-brand-green/10 rounded-bl-full"></div>
-                
-                <h3 className="text-2xl font-bold mb-8 flex items-center gap-3">
-                  <Zap size={24} className="text-brand-green" />
-                  Détails de l'offre
-                </h3>
-
-                <ul className="space-y-6 mb-10">
-                  <li className="flex items-center justify-between border-b border-white/10 pb-4">
-                    <div className="flex items-center gap-3 text-brand-grey/60 text-sm">
-                      <Calendar size={16} />
-                      Format
-                    </div>
-                    <span className="font-bold text-sm">{service.format || 'À définir'}</span>
-                  </li>
-                  <li className="flex items-center justify-between border-b border-white/10 pb-4">
-                    <div className="flex items-center gap-3 text-brand-grey/60 text-sm">
-                      <Clock size={16} />
-                      Durée
-                    </div>
-                    <span className="font-bold text-sm">{service.duration || 'À définir'}</span>
-                  </li>
-                  <li className="flex items-center justify-between">
-                    <div className="flex items-center gap-3 text-brand-grey/60 text-sm">
-                      <Users size={16} />
-                      Accompagnement
-                    </div>
-                    <span className="font-bold text-sm text-brand-green">Personnalisé</span>
-                  </li>
-                </ul>
-
-                <div className="mb-10 text-center p-6 bg-white/5 rounded-2xl border border-white/10">
-                  <span className="block text-xs font-bold text-brand-grey/40 uppercase mb-2">Tarif estimé</span>
-                  <span className="text-3xl font-black text-brand-green">
-                    {service.price ? `${service.price.toLocaleString('fr-FR')} FCFA` : 'Sur devis'}
-                  </span>
-                </div>
-
-                <Button variant="secondary" size="lg" className="w-full h-16 text-lg font-bold">
-                  Demander des informations
-                </Button>
-
-                <p className="mt-6 text-[10px] text-center text-brand-grey/40 flex items-center justify-center gap-2">
-                  <Info size={12} />
-                  Cette fonctionnalité sera disponible prochainement.
+            <div className="bg-white p-8 rounded-3xl border border-brand-grey shadow-sm space-y-6">
+              <div>
+                <h2 className="text-lg font-extrabold text-brand-navy uppercase tracking-tight mb-3">
+                  Détails de l&apos;accompagnement
+                </h2>
+                <p className="text-sm sm:text-base text-brand-navy/75 leading-relaxed">
+                  {service.fullDescription}
                 </p>
               </div>
 
-              {/* ADVANTAGES BOX */}
-              <div className="bg-white rounded-[2rem] p-8 border border-brand-grey shadow-lg">
-                <h3 className="text-lg font-bold text-brand-navy mb-6 uppercase tracking-wider">
-                  Vos avantages
+              <div className="pt-6 border-t border-brand-grey">
+                <h3 className="text-sm font-bold uppercase tracking-wider text-brand-navy mb-4">
+                  Ce qui est inclus dans cette prestation
                 </h3>
-                <ul className="space-y-5">
-                  {service.advantages.map((adv, i) => (
-                    <li key={i} className="flex items-start gap-4">
-                      <CheckCircle2 size={18} className="text-brand-green shrink-0 mt-0.5" />
-                      <span className="text-sm text-brand-navy/70 leading-relaxed">{adv}</span>
+                <ul className="space-y-3">
+                  {service.includedFeatures.map((feat, idx) => (
+                    <li key={idx} className="flex items-start gap-2.5 text-sm text-brand-navy/80">
+                      <CheckCircle2 size={17} className="text-brand-green shrink-0 mt-0.5" />
+                      <span>{feat}</span>
                     </li>
                   ))}
                 </ul>
               </div>
+
+              <div className="p-5 rounded-2xl bg-brand-grey/60 border border-brand-grey">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-brand-navy/50 block mb-1">
+                  Idéal pour
+                </span>
+                <p className="text-sm text-brand-navy font-medium">{service.idealFor}</p>
+              </div>
             </div>
-          </motion.div>
+          </div>
+
+          <div className="lg:col-span-5 lg:sticky lg:top-24">
+            <div className="bg-white p-8 rounded-3xl border border-brand-grey shadow-sm space-y-6">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-brand-navy/55 mb-2">
+                  <span className="text-brand-green">{service.category}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1">
+                    <Clock size={12} />
+                    {service.duration}
+                  </span>
+                </div>
+                <h2 className="text-2xl sm:text-3xl font-black text-brand-navy leading-tight">
+                  {service.title}
+                </h2>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-brand-grey/70 border border-brand-grey">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-brand-navy/50 block">
+                  Tarif de la prestation
+                </span>
+                <div className="text-3xl font-black text-brand-navy tabular-nums mt-1">
+                  {service.price.toLocaleString('fr-FR')} FCFA
+                </div>
+                <span className="text-xs text-brand-navy/60 mt-1 block">{service.deliveryMode}</span>
+              </div>
+
+              {safeWhatsAppUrl && (
+                <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2.5 text-xs">
+                  <div className="flex items-start gap-2.5">
+                    <MessageCircle size={17} className="text-emerald-700 shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <strong className="text-emerald-950 block">
+                        Suivi d&apos;accompagnement via groupe WhatsApp
+                      </strong>
+                      {hasPaidOrder ? (
+                        <p className="text-emerald-900/80">
+                          Votre commande pour ce service est validée : accédez directement au groupe WhatsApp d&apos;accompagnement.
+                        </p>
+                      ) : (
+                        <p className="text-emerald-900/80">
+                          Un groupe WhatsApp privé est dédié à cet accompagnement et sera débloqué dans votre Espace Membre dès validation de votre commande.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  {hasPaidOrder && (
+                    <a
+                      href={safeWhatsAppUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold transition-colors"
+                    >
+                      <MessageCircle size={15} />
+                      Rejoindre le groupe WhatsApp d&apos;accompagnement
+                      <ExternalLink size={13} />
+                    </a>
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-3">
+                <Link to={`/checkout?type=service&id=${encodeURIComponent(service.id)}`} className="block">
+                  <Button variant="secondary" size="lg" className="w-full h-14 rounded-2xl text-sm font-black uppercase tracking-wider">
+                    <Briefcase size={18} className="mr-2" />
+                    Réserver cette prestation
+                  </Button>
+                </Link>
+
+                <Link to="/contact" className="block">
+                  <Button variant="outline" size="md" className="w-full rounded-xl text-xs font-bold">
+                    Discuter du projet avant commande
+                  </Button>
+                </Link>
+              </div>
+
+              <div className="pt-4 border-t border-brand-grey flex items-start gap-3 text-xs text-brand-navy/60">
+                <ShieldCheck size={18} className="text-brand-green shrink-0 mt-0.5" />
+                <p>
+                  Dès validation de votre commande, Pétit SANDRINO vous contacte directement pour lancer le cahier des charges ou planifier votre première séance.
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
-    </div>
+    </section>
+    </>
   );
 };

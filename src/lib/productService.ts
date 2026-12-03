@@ -1,527 +1,335 @@
-import { PRODUCTS, Product, Category } from '../data/products';
-import { supabase, isSupabaseConfigured } from './supabase';
+import { supabase, isSupabaseAvailable } from './supabase';
+import { Product, PRODUCTS } from '../types/sandrino';
 
 const LOCAL_PRODUCTS_KEY = 'sandrino_products_catalog';
+const LOCAL_PRODUCTS_CUSTOMIZED_KEY = 'sandrino_products_customized';
 
-const MAX_COVER_BYTES = 10 * 1024 * 1024; // 10 MB
-const MAX_PRODUCT_FILE_BYTES = 100 * 1024 * 1024; // 100 MB
-
-function sanitizeFilename(name: string): string {
-  return name
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-zA-Z0-9._-]/g, '_')
-    .replace(/_+/g, '_');
+function emitCatalogUpdate(): void {
+  try {
+    window.dispatchEvent(new CustomEvent('sandrino:catalog-updated'));
+  } catch {
+    // ignore
+  }
 }
 
-function readLocalProducts(): Product[] | null {
+function readLocalProducts(): Product[] {
   try {
     const raw = localStorage.getItem(LOCAL_PRODUCTS_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed;
-    }
-    if (Array.isArray(parsed) && parsed.length === 0) {
-      return [];
-    }
-  } catch {
-    // ignore storage parse error
-  }
-  return null;
-}
-
-function writeLocalProducts(list: Product[]): void {
-  try {
-    localStorage.setItem(LOCAL_PRODUCTS_KEY, JSON.stringify(list));
-  } catch {
-    // ignore quota error
-  }
-}
-
-async function getAccessToken(): Promise<string | undefined> {
-  if (!isSupabaseConfigured) return undefined;
-  try {
-    const { data } = await supabase.auth.getSession();
-    const session = data?.session;
-    if (!session) return undefined;
-
-    if (session.expires_at && session.expires_at * 1000 < Date.now() + 60_000) {
-      const { data: refreshed } = await supabase.auth.refreshSession();
-      if (refreshed?.session?.access_token) {
-        return refreshed.session.access_token;
+    if (raw !== null) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed as Product[];
       }
     }
-    return session.access_token;
   } catch {
-    return undefined;
+    // ignore storage read error
+  }
+  return PRODUCTS;
+}
+
+function writeLocalProducts(items: Product[], markCustomized = false): void {
+  try {
+    localStorage.setItem(LOCAL_PRODUCTS_KEY, JSON.stringify(items));
+    if (markCustomized) {
+      localStorage.setItem(LOCAL_PRODUCTS_CUSTOMIZED_KEY, '1');
+    }
+    emitCatalogUpdate();
+  } catch (err) {
+    console.warn('Unable to store products in localStorage:', err);
   }
 }
 
-function blobToBase64(blob: Blob): Promise<string> {
+function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result || '');
-      const commaIdx = result.indexOf(',');
-      resolve(commaIdx !== -1 ? result.slice(commaIdx + 1) : result);
-    };
-    reader.onerror = () => reject(new Error('Impossible de lire les données du fichier.'));
-    reader.readAsDataURL(blob);
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Impossible de lire le fichier.'));
+    reader.readAsDataURL(file);
   });
 }
 
-function mapRowToProduct(row: any): Product {
-  return {
-    id: String(row.id),
-    name: row.name,
-    category: (row.category || 'Guides pratiques') as Category,
-    shortDescription: row.short_description || '',
-    fullDescription: row.full_description || '',
-    price: Number(row.price) || 0,
-    image: row.image || '/src/assets/images/shop_banner_learning_resources_1794250357467.jpg',
-    format: row.format || 'PDF',
-    whatWillYouLearn: Array.isArray(row.what_will_you_learn) ? row.what_will_you_learn : [],
-    advantages: Array.isArray(row.advantages) ? row.advantages : [],
-    fileUrl: row.file_url || undefined,
-    filePath: row.file_path || undefined,
-    fileName: row.file_name || undefined,
-    fileSize: row.file_size != null ? Number(row.file_size) : undefined
-  };
+async function compressCoverToDataUrl(file: File): Promise<string> {
+  const rawUrl = await fileToDataUrl(file);
+  if (!file.type.startsWith('image/')) return rawUrl;
+
+  return await new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 960;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        const ratio = Math.min(maxDim / width, maxDim / height);
+        width = Math.round(width * ratio);
+        height = Math.round(height * ratio);
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(rawUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      try {
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      } catch {
+        resolve(rawUrl);
+      }
+    };
+    img.onerror = () => resolve(rawUrl);
+    img.src = rawUrl;
+  });
+}
+
+async function syncProductsToServer(items: Product[], adminEmail?: string): Promise<void> {
+  try {
+    await fetch('/api/products', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items, adminEmail }),
+    });
+  } catch {
+    // ignore offline/network errors
+  }
 }
 
 export const productService = {
-  getProductsSync(): Product[] {
-    const local = readLocalProducts();
-    return local !== null ? local : PRODUCTS;
+  getLocalProductsSync(): Product[] {
+    return readLocalProducts();
   },
 
-  async getProducts(): Promise<Product[]> {
-    // 1. Try Supabase public.products table if configured
-    if (isSupabaseConfigured) {
+  async getAllProducts(): Promise<Product[]> {
+    const isCustomizedLocally = (() => {
+      try {
+        return localStorage.getItem(LOCAL_PRODUCTS_CUSTOMIZED_KEY) === '1';
+      } catch {
+        return false;
+      }
+    })();
+
+    // 1. Check server catalog endpoint (always authoritative for this deployment)
+    try {
+      const res = await fetch('/api/products', { cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json?.items)) {
+          writeLocalProducts(json.items);
+          return json.items as Product[];
+        }
+      }
+    } catch {
+      // ignore and fall back below
+    }
+
+    // 2. If Supabase is available and no pending local override, load from Supabase
+    if (isSupabaseAvailable() && !isCustomizedLocally) {
       try {
         const { data, error } = await supabase
           .from('products')
           .select('*')
           .order('created_at', { ascending: false });
 
-        if (!error && data && data.length > 0) {
-          const mapped = data.map(mapRowToProduct);
-          writeLocalProducts(mapped);
-          return mapped;
-        }
-      } catch {
-        // Table may not exist yet; continue to Express API / local fallback
-      }
-    }
-
-    // 2. Try Express server catalog (/api/products) with cache disabled
-    try {
-      const res = await fetch('/api/products', {
-        credentials: 'same-origin',
-        cache: 'no-store'
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json?.products) && json.products.length > 0) {
-          if (json.isCustomCatalog) {
-            writeLocalProducts(json.products);
-            return json.products;
-          }
-          // Server still only has default seed: preserve any local admin edits if present
-          const local = readLocalProducts();
-          if (local !== null) {
-            return local;
-          }
-          return json.products;
-        }
-      }
-    } catch {
-      // Fallback gracefully
-    }
-
-    // 3. Fallback to localStorage or default catalog
-    const local = readLocalProducts();
-    return local !== null ? local : PRODUCTS;
-  },
-
-  async saveProduct(product: Product, isNew: boolean, currentList?: Product[]): Promise<Product[]> {
-    const baseList = currentList ?? this.getProductsSync();
-    const updatedList = isNew
-      ? [product, ...baseList]
-      : baseList.map(p => (p.id === product.id ? product : p));
-
-    writeLocalProducts(updatedList);
-
-    let supabaseOk = false;
-    let serverOk = false;
-    let lastError: string | null = null;
-
-    // 1. Persist to Supabase products table if available
-    if (isSupabaseConfigured) {
-      try {
-        const { error } = await supabase.from('products').upsert(
-          {
-            id: product.id,
-            name: product.name,
-            category: product.category,
-            short_description: product.shortDescription,
-            full_description: product.fullDescription,
-            price: product.price,
-            image: product.image,
-            format: product.format,
-            what_will_you_learn: product.whatWillYouLearn || [],
-            advantages: product.advantages || [],
-            file_url: product.fileUrl || null,
-            file_path: product.filePath || null,
-            file_name: product.fileName || null,
-            file_size: product.fileSize ?? null,
-            updated_at: new Date().toISOString()
-          },
-          { onConflict: 'id' }
-        );
-        if (!error) {
-          supabaseOk = true;
-        } else {
-          lastError = error.message;
-        }
-      } catch (err: any) {
-        lastError = err?.message || null;
-      }
-    }
-
-    // 2. Sync product to Express server catalog so public pages (/shop, /checkout) immediately see it
-    try {
-      const accessToken = await getAccessToken();
-      const res = await fetch('/api/products/upsert', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          product,
-          isNew,
-          ...(accessToken ? { accessToken } : {})
-        })
-      });
-
-      if (res.ok) {
-        serverOk = true;
-      } else {
-        const errJson = await res.json().catch(() => null);
-        lastError = errJson?.error || `Erreur serveur (HTTP ${res.status}) lors de la publication du produit.`;
-      }
-    } catch (err: any) {
-      lastError = err?.message || lastError;
-    }
-
-    if (!supabaseOk && !serverOk && lastError) {
-      throw new Error(lastError);
-    }
-
-    return updatedList;
-  },
-
-  async deleteProduct(productId: string, currentList?: Product[]): Promise<Product[]> {
-    const baseList = currentList ?? this.getProductsSync();
-    const updatedList = baseList.filter(p => p.id !== productId);
-    writeLocalProducts(updatedList);
-
-    if (isSupabaseConfigured) {
-      try {
-        await supabase.from('products').delete().eq('id', productId);
-      } catch {
-        // Ignore if table doesn't exist yet
-      }
-    }
-
-    try {
-      const accessToken = await getAccessToken();
-      await fetch('/api/products/delete', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          productId,
-          ...(accessToken ? { accessToken } : {})
-        })
-      });
-    } catch {
-      // Non-blocking
-    }
-
-    return updatedList;
-  },
-
-  async uploadProductCover(
-    file: File,
-    productId: string
-  ): Promise<{ url: string; fileName: string; size: number }> {
-    if (!file.type.startsWith('image/') && !/\.(png|jpe?g|webp|gif)$/i.test(file.name)) {
-      throw new Error('Veuillez sélectionner un fichier image valide (PNG, JPG, WEBP ou GIF).');
-    }
-    if (file.size > MAX_COVER_BYTES) {
-      throw new Error("L'image de couverture dépasse la taille maximale autorisée (10 Mo).");
-    }
-
-    // Optimize oversized cover images (> 500 KB) cleanly to stay well below proxy/JSON limits
-    let uploadBlob: Blob = file;
-    if (file.size > 500 * 1024 && typeof document !== 'undefined') {
-      try {
-        const bitmapUrl = URL.createObjectURL(file);
-        const imgEl = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const img = new Image();
-          img.onload = () => resolve(img);
-          img.onerror = reject;
-          img.src = bitmapUrl;
-        });
-        URL.revokeObjectURL(bitmapUrl);
-
-        const maxDim = 1200;
-        const scale = Math.min(1, maxDim / Math.max(imgEl.width, imgEl.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(imgEl.width * scale));
-        canvas.height = Math.max(1, Math.round(imgEl.height * scale));
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(imgEl, 0, 0, canvas.width, canvas.height);
-          let compressed = await new Promise<Blob | null>((resolve) =>
-            canvas.toBlob(resolve, 'image/jpeg', 0.85)
-          );
-          if (compressed && compressed.size > 550 * 1024) {
-            compressed = await new Promise<Blob | null>((resolve) =>
-              canvas.toBlob(resolve, 'image/jpeg', 0.72)
-            );
-          }
-          if (compressed && compressed.size < file.size) {
-            uploadBlob = compressed;
+        if (!error && Array.isArray(data)) {
+          const mapped: Product[] = data.map((p: any) => ({
+            id: p.id,
+            name: p.name,
+            category: p.category || 'Guides pratiques',
+            shortDescription: p.short_description || '',
+            fullDescription: p.full_description || '',
+            price: Number(p.price) || 0,
+            image: p.image || 'shop_banner',
+            format: p.format || 'PDF',
+            whatWillYouLearn: Array.isArray(p.what_will_you_learn) ? p.what_will_you_learn : [],
+            advantages: Array.isArray(p.advantages) ? p.advantages : [],
+            fileUrl: p.file_url || undefined,
+            filePath: p.file_path || undefined,
+            fileName: p.file_name || undefined,
+            fileSize: p.file_size ? Number(p.file_size) : undefined,
+            explanationVideoUrl: p.explanation_video_url || undefined,
+            previewPages: Array.isArray(p.preview_pages) ? p.preview_pages : undefined,
+          }));
+          if (mapped.length > 0) {
+            writeLocalProducts(mapped);
+            return mapped;
           }
         }
       } catch {
-        // Keep original file if canvas optimization fails
+        // fallback below
       }
     }
 
-    const safeName = sanitizeFilename(file.name);
-    const storagePath = `covers/${productId}_${Date.now()}_${safeName}`;
+    return readLocalProducts();
+  },
 
-    // 1. Try Supabase Storage public bucket 'product-covers'
-    if (isSupabaseConfigured) {
+  async getProductById(id: string): Promise<Product | null> {
+    const list = await this.getAllProducts();
+    const direct = list.find((p) => p.id === id);
+    if (direct) return direct;
+    const normalizeSlug = (raw: string) =>
+      String(raw || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+    const targetSlug = normalizeSlug(id);
+    return list.find((p) => normalizeSlug(p.name) === targetSlug) || null;
+  },
+
+  async uploadProductCover(file: File, productId: string): Promise<string> {
+    if (file.size > 10 * 1024 * 1024) {
+      throw new Error('L’image de couverture dépasse la limite de 10 Mo.');
+    }
+
+    const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+    const path = `covers/${productId}-${Date.now()}.${ext}`;
+
+    if (isSupabaseAvailable()) {
       try {
-        const { error: uploadError } = await supabase.storage
+        const { error: uploadErr } = await supabase.storage
           .from('product-covers')
-          .upload(storagePath, uploadBlob, { upsert: true, contentType: uploadBlob.type || file.type });
+          .upload(path, file, { upsert: true });
 
-        if (!uploadError) {
-          const { data: pub } = supabase.storage
-            .from('product-covers')
-            .getPublicUrl(storagePath);
-
-          if (pub?.publicUrl) {
-            return {
-              url: pub.publicUrl,
-              fileName: file.name,
-              size: uploadBlob.size
-            };
+        if (!uploadErr) {
+          const { data } = supabase.storage.from('product-covers').getPublicUrl(path);
+          if (data?.publicUrl) {
+            return data.publicUrl;
           }
         }
       } catch {
-        // Fall through to Express upload endpoint
+        // fallback to compressed data URL
       }
     }
 
-    // 2. Upload to Express server (/api/uploads/product-cover) using standard JSON/Base64
-    try {
-      const accessToken = await getAccessToken();
-      const imageBase64 = await blobToBase64(uploadBlob);
-      const res = await fetch('/api/uploads/product-cover', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          productId,
-          fileName: file.name,
-          mimeType: uploadBlob.type || file.type || 'image/jpeg',
-          imageBase64,
-          ...(accessToken ? { accessToken } : {})
-        })
-      });
-
-      if (res.ok) {
-        const json = await res.json();
-        if (json?.url) {
-          return {
-            url: json.url,
-            fileName: json.fileName || file.name,
-            size: Number(json.size) || uploadBlob.size
-          };
-        }
-      } else {
-        const errJson = await res.json().catch(() => null);
-        if (errJson?.error) throw new Error(errJson.error);
-      }
-    } catch (err: any) {
-      if (err?.message && !err.message.includes('Failed to fetch')) {
-        throw err;
-      }
-    }
-
-    // 3. Offline browser Data URL fallback
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error("Impossible de lire l'image sélectionnée."));
-      reader.readAsDataURL(uploadBlob);
-    });
-
-    return {
-      url: dataUrl,
-      fileName: file.name,
-      size: uploadBlob.size
-    };
+    return await compressCoverToDataUrl(file);
   },
 
   async uploadProductFile(
     file: File,
-    productId: string,
-    onProgress?: (percent: number) => void
-  ): Promise<{
-    filePath: string;
-    fileUrl: string;
-    fileName: string;
-    size: number;
-    format: string;
-  }> {
-    if (file.size === 0) {
-      throw new Error('Le fichier sélectionné est vide.');
-    }
-    if (file.size > MAX_PRODUCT_FILE_BYTES) {
-      throw new Error('Le fichier du produit dépasse la taille maximale autorisée (100 Mo).');
-    }
+    productId: string
+  ): Promise<{ filePath: string; fileUrl?: string; fileName: string; fileSize: number }> {
+    const ext = file.name.split('.').pop()?.toLowerCase() || 'pdf';
+    const storagePath = `products/${productId}.${ext}`;
 
-    const safeName = sanitizeFilename(file.name);
-    const ext = (safeName.split('.').pop() || 'PDF').toUpperCase();
-    const detectedFormat = ext === 'JPG' || ext === 'JPEG' || ext === 'PNG' ? 'Image' : ext;
-    const supabasePath = `products/${productId}/${safeName}`;
-
-    let uploadedToSupabase = false;
-    let serverDownloadUrl = `/api/products/${encodeURIComponent(productId)}/download`;
-    let finalFilePath = supabasePath;
-
-    onProgress?.(5);
-
-    // 1. Try Supabase private bucket 'digital-products'
-    if (isSupabaseConfigured) {
+    if (isSupabaseAvailable()) {
       try {
-        const { error: uploadError } = await supabase.storage
+        const { error: uploadErr } = await supabase.storage
           .from('digital-products')
-          .upload(supabasePath, file, {
-            upsert: true,
-            contentType: file.type || 'application/octet-stream'
-          });
+          .upload(storagePath, file, { upsert: true });
 
-        if (!uploadError) {
-          uploadedToSupabase = true;
-          onProgress?.(50);
+        if (!uploadErr) {
+          return {
+            filePath: storagePath,
+            fileName: file.name,
+            fileSize: file.size,
+          };
         }
       } catch {
-        // Continue to chunked Express upload
+        // fallback below if storage returns 403/offline
       }
     }
 
-    // 2. Upload to Express private products storage via 128 KB chunks as JSON/Base64
-    // (~171 KB JSON payload per chunk: passes strict proxies/Cloud Run/WAF and Nginx limits cleanly)
-    const CHUNK_SIZE = 128 * 1024;
-    const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
-    const uploadId = `up_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-
-    try {
-      const accessToken = await getAccessToken();
-      let lastResult: any = null;
-
-      for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
-        const start = chunkIndex * CHUNK_SIZE;
-        const end = Math.min(file.size, start + CHUNK_SIZE);
-        const chunkBlob = file.slice(start, end);
-        const chunkBase64 = await blobToBase64(chunkBlob);
-
-        const res = await fetch('/api/uploads/product-file-chunk', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            uploadId,
-            chunkIndex,
-            totalChunks,
-            fileName: file.name,
-            mimeType: file.type || 'application/octet-stream',
-            productId,
-            chunkBase64,
-            ...(accessToken ? { accessToken } : {})
-          })
-        });
-
-        if (!res.ok) {
-          const rawBody = await res.text().catch(() => '');
-          let errJson: any = null;
-          try {
-            errJson = rawBody ? JSON.parse(rawBody) : null;
-          } catch {
-            errJson = null;
-          }
-          const errMsg =
-            errJson?.error ||
-            `Erreur serveur (HTTP ${res.status}) lors du téléversement du fichier.`;
-          if (!uploadedToSupabase) {
-            throw new Error(errMsg);
-          }
-          break;
-        }
-
-        lastResult = await res.json().catch(() => null);
-        const basePct = uploadedToSupabase ? 50 : 10;
-        onProgress?.(Math.min(100, Math.round(basePct + ((chunkIndex + 1) / totalChunks) * (100 - basePct))));
-      }
-
-      if (lastResult?.completed) {
-        finalFilePath = lastResult.filePath || finalFilePath;
-        serverDownloadUrl = lastResult.fileUrl || serverDownloadUrl;
-        onProgress?.(100);
-        return {
-          filePath: finalFilePath,
-          fileUrl: serverDownloadUrl,
-          fileName: lastResult.fileName || file.name,
-          size: Number(lastResult.size) || file.size,
-          format: lastResult.format || detectedFormat
-        };
-      }
-    } catch (err: any) {
-      if (!uploadedToSupabase) {
-        throw new Error(err?.message || "Impossible de téléverser le fichier du produit.");
-      }
+    let localDataUrl: string | undefined;
+    if (file.size <= 2.5 * 1024 * 1024) {
+      localDataUrl = await fileToDataUrl(file);
     }
 
-    onProgress?.(100);
     return {
-      filePath: finalFilePath,
-      fileUrl: serverDownloadUrl,
+      filePath: storagePath,
+      fileUrl: localDataUrl,
       fileName: file.name,
-      size: file.size,
-      format: detectedFormat
+      fileSize: file.size,
     };
   },
 
-  formatFileSize(bytes?: number): string {
-    if (!bytes || bytes <= 0) return '';
-    if (bytes < 1024) return `${bytes} o`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} Ko`;
-    return `${(bytes / (1024 * 1024)).toFixed(2)} Mo`;
-  }
+  async uploadProductPreviewImage(
+    file: File,
+    productId: string,
+    pageNumber: 1 | 2 | 3
+  ): Promise<string> {
+    if (file.size > 10 * 1024 * 1024) {
+      throw new Error("L'image de prévisualisation dépasse la limite de 10 Mo.");
+    }
+    const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+    const path = `previews/${productId}-page${pageNumber}-${Date.now()}.${ext}`;
+
+    if (isSupabaseAvailable()) {
+      try {
+        const { error: uploadErr } = await supabase.storage
+          .from('product-covers')
+          .upload(path, file, { upsert: true });
+
+        if (!uploadErr) {
+          const { data } = supabase.storage.from('product-covers').getPublicUrl(path);
+          if (data?.publicUrl) {
+            return data.publicUrl;
+          }
+        }
+      } catch {
+        // fallback to compressed data URL
+      }
+    }
+
+    return await compressCoverToDataUrl(file);
+  },
+
+  async saveProduct(product: Product, adminEmail = 'petitsandrino1@gmail.com'): Promise<Product> {
+    const list = readLocalProducts();
+    const index = list.findIndex((p) => p.id === product.id);
+    const updated =
+      index >= 0 ? list.map((p, idx) => (idx === index ? product : p)) : [product, ...list];
+    writeLocalProducts(updated, true);
+
+    await syncProductsToServer(updated, adminEmail);
+
+    if (isSupabaseAvailable()) {
+      try {
+        const basePayload = {
+          id: product.id,
+          name: product.name,
+          category: product.category,
+          short_description: product.shortDescription,
+          full_description: product.fullDescription,
+          price: product.price,
+          image: product.image,
+          format: product.format,
+          what_will_you_learn: product.whatWillYouLearn,
+          advantages: product.advantages,
+          file_url: product.fileUrl || null,
+          file_path: product.filePath || null,
+          file_name: product.fileName || null,
+          file_size: product.fileSize || null,
+          updated_at: new Date().toISOString(),
+        };
+        const { error } = await supabase.from('products').upsert({
+          ...basePayload,
+          explanation_video_url: product.explanationVideoUrl || null,
+          preview_pages: product.previewPages || [],
+        });
+        if (error) {
+          await supabase.from('products').upsert(basePayload);
+        }
+      } catch {
+        // non-fatal local+server fallback kept
+      }
+    }
+
+    return product;
+  },
+
+  async deleteProduct(productId: string, adminEmail = 'petitsandrino1@gmail.com'): Promise<void> {
+    const list = readLocalProducts().filter((p) => p.id !== productId);
+    writeLocalProducts(list, true);
+
+    await syncProductsToServer(list, adminEmail);
+
+    if (isSupabaseAvailable()) {
+      try {
+        await supabase.from('products').delete().eq('id', productId);
+      } catch {
+        // ignore
+      }
+    }
+  },
 };

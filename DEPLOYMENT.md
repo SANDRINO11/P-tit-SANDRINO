@@ -13,6 +13,7 @@ Créez un fichier `.env` (en local ou dans les variables d'environnement de votr
 - `VITE_SUPABASE_ANON_KEY` : Clé publique `anon` de votre projet Supabase
 
 ### Backend (Serveur Express — ne jamais préfixer par `VITE_`)
+- `GEMINI_API_KEY` : Clé API serveur Google Gemini utilisée par SANDRINO DOCS (génération, assistant, correction)
 - `PORT` : Port du serveur Node/Express (`3000` par défaut)
 - `APP_URL` : URL publique du site en production (utilisée dans les liens des e-mails de confirmation)
 - `ADMIN_CONTACT_EMAIL` : Adresse e-mail officielle de support et de réponse (`petitsandrino1@gmail.com`)
@@ -21,7 +22,7 @@ Créez un fichier `.env` (en local ou dans les variables d'environnement de votr
 - `SENDGRID_API_KEY` : Clé API privée SendGrid (si `EMAIL_PROVIDER=sendgrid`)
 - `EMAIL_FROM` : Adresse expéditrice vérifiée auprès de Resend ou SendGrid (ex. `SANDRINO <no-reply@votredomaine.com>`)
 
-> **Important sécurité :** Ne placez jamais `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY` ou `SENDGRID_API_KEY` dans le code frontend ni dans des variables `VITE_*`.
+> **Important sécurité :** Ne placez jamais `GEMINI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY` ou `SENDGRID_API_KEY` dans le code frontend ni dans des variables `VITE_*`.
 
 ---
 
@@ -104,10 +105,11 @@ Créez un fichier `.env` (en local ou dans les variables d'environnement de votr
 ## 8. Checklist complète avant mise en ligne
 
 - [ ] `npm run build` et `npm run lint` passent sans erreur.
-- [ ] Toutes les variables d'environnement (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `RESEND_API_KEY` ou `SENDGRID_API_KEY`, `EMAIL_FROM`, `APP_URL`, `ADMIN_CONTACT_EMAIL`) sont définies sur l'hébergeur.
-- [ ] Le script `supabase-schema.sql` a été exécuté avec succès dans Supabase.
+- [ ] Toutes les variables d'environnement (`GEMINI_API_KEY`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `RESEND_API_KEY` ou `SENDGRID_API_KEY`, `EMAIL_FROM`, `APP_URL`, `ADMIN_CONTACT_EMAIL`) sont définies sur l'hébergeur.
+- [ ] Le script `supabase-schema.sql` a été exécuté avec succès dans Supabase et les sauvegardes automatiques Supabase / hébergeur sont activées.
 - [ ] Les Redirect URLs Supabase Auth incluent le domaine final en HTTPS.
 - [ ] Le compte administrateur `petitsandrino1@gmail.com` possède bien `role = 'admin'`.
-- [ ] Les numéros réels T-Money et Moov Money sont enregistrés dans **Paramètres Mobile Money**.
+- [ ] Les numéros réels Mixx by Yas Togo et Moov Money sont enregistrés dans **Config. Mobile Money**.
 - [ ] Les fichiers numériques finaux sont déposés dans le bucket privé `digital-products` (`products/<id>.pdf`).
-- [ ] Un parcours complet (Inscription → Commande → Déclaration → Validation Admin → Réception e-mail & téléchargement produit) a été testé en conditions réelles.
+- [ ] Le panneau **Contrôle & Sauvegardes** dans `/admin` indique tous les moteurs (IA, PDF, DOCX, Paiement) comme opérationnels, et une sauvegarde `.json` initiale a été téléchargée.
+- [ ] Un parcours complet (Inscription → Choix abonnement → Paiement → Validation Admin → Génération IA → Export PDF/DOCX → Historique → Assistance → Notifications) a été testé en conditions réelles.

@@ -1,26 +1,39 @@
-import { supabase, isSupabaseConfigured } from './supabase';
-import { deliveryService } from './deliveryService';
+import { supabase, isSupabaseAvailable } from './supabase';
+import {
+  DOCS_SUPPORT_CATEGORIES,
+  FAQ_CATEGORIES,
+  FaqItem,
+  SupportAttachment,
+  SupportInternalNote,
+  SupportTicketPriority,
+  SupportTicketStatus,
+} from '../types/sandrino';
 
 export type SupportCategory = string;
 
 export const SUPPORT_CATEGORIES: string[] = [
-  'Question sur un produit',
-  'Question sur une commande',
-  'Problème de paiement',
-  "Problème d'accès à un produit",
-  'Question sur un abonnement',
-  'Autre demande'
+  ...DOCS_SUPPORT_CATEGORIES,
+  'Commande ou Livraison',
+  'Paiement Mobile Money',
+  'Abonnement Membre',
+  'Développement Web',
+  'Entrepreneuriat & Accompagnement',
 ];
 
-export type TicketStatus = 'new' | 'in_progress' | 'answered' | 'closed';
+export { DOCS_SUPPORT_CATEGORIES, FAQ_CATEGORIES };
+export type { FaqItem, SupportAttachment, SupportInternalNote };
+
+export type TicketStatus = SupportTicketStatus;
+export type SupportPriority = SupportTicketPriority;
 
 export interface SupportMessage {
   id: string;
   ticketId: string;
-  senderId?: string;
+  senderId?: string | null;
   senderRole: 'visitor' | 'member' | 'admin';
   senderName: string;
   message: string;
+  attachments?: SupportAttachment[];
   createdAt: string;
 }
 
@@ -33,8 +46,12 @@ export interface SupportTicket {
   senderPhone?: string;
   category: SupportCategory;
   subject: string;
+  transactionRef?: string;
   orderId?: string;
   status: TicketStatus;
+  priority: SupportPriority;
+  attachments?: SupportAttachment[];
+  internalNotes?: SupportInternalNote[];
   createdAt: string;
   updatedAt: string;
   lastReplyAt?: string;
@@ -54,31 +71,69 @@ const LOCAL_TICKETS_KEY = 'sandrino_support_tickets';
 const LOCAL_MESSAGES_KEY = 'sandrino_support_messages';
 const LOCAL_COMM_SETTINGS_KEY = 'sandrino_communication_settings';
 
-// Default official contact settings
-// Initialized with the owner's official number (+22892395727) and email (petitsandrino1@gmail.com)
 export const DEFAULT_COMMUNICATION_SETTINGS: CommunicationSettings = {
   whatsappNumber: '+22892395727',
   whatsappEnabled: true,
-  supportEmail: 'petitsandrino1@gmail.com',
+  supportEmail: 'contact@sandrino.tg',
   workingHours: 'Lundi au Samedi : 08h00 - 19h00 (GMT)',
-  categories: SUPPORT_CATEGORIES
+  categories: DOCS_SUPPORT_CATEGORIES,
 };
-
-function generateTicketNumber(): string {
-  const year = new Date().getFullYear();
-  const rand = Math.floor(10000 + Math.random() * 90000);
-  return `TK-${year}-${rand}`;
-}
 
 const isValidUuid = (id: string | null | undefined): boolean => {
   if (!id) return false;
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 };
 
+export interface EncodedAttachmentInput {
+  fileName: string;
+  mimeType: string;
+  base64Data: string;
+}
+
+export async function readFileAsSupportAttachment(
+  file: File
+): Promise<EncodedAttachmentInput> {
+  if (file.size > 8 * 1024 * 1024) {
+    throw new Error('Le fichier joint ne doit pas dépasser 8 Mo.');
+  }
+  const allowedExts = ['.png', '.jpg', '.jpeg', '.webp', '.pdf', '.txt', '.doc', '.docx'];
+  const dotIdx = file.name.lastIndexOf('.');
+  const ext = dotIdx >= 0 ? file.name.slice(dotIdx).toLowerCase() : '';
+  if (!allowedExts.includes(ext)) {
+    throw new Error(
+      'Format non supporté. Utilisez PNG, JPG, WEBP, PDF, TXT ou DOCX.'
+    );
+  }
+  const base64Data = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Impossible de lire le fichier sélectionné.'));
+    reader.readAsDataURL(file);
+  });
+  return {
+    fileName: file.name,
+    mimeType: file.type || 'application/octet-stream',
+    base64Data,
+  };
+}
+
 export const supportService = {
-  // 1. GET COMMUNICATION SETTINGS (WhatsApp & Support Email)
+  // 1. COMMUNICATION & WHATSAPP SETTINGS
   async getSettings(): Promise<CommunicationSettings> {
-    if (isSupabaseConfigured) {
+    try {
+      const res = await fetch('/api/support/settings', { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok && json?.settings) {
+        return {
+          ...DEFAULT_COMMUNICATION_SETTINGS,
+          ...json.settings,
+        };
+      }
+    } catch {
+      // fallback below
+    }
+
+    if (isSupabaseAvailable()) {
       try {
         const { data } = await supabase
           .from('payment_settings')
@@ -89,10 +144,10 @@ export const supportService = {
         if (data?.settings) {
           return {
             ...DEFAULT_COMMUNICATION_SETTINGS,
-            ...data.settings
+            ...data.settings,
           };
         }
-      } catch (e) {
+      } catch {
         // Fallback to local
       }
     }
@@ -102,45 +157,58 @@ export const supportService = {
       if (stored) {
         return {
           ...DEFAULT_COMMUNICATION_SETTINGS,
-          ...JSON.parse(stored)
+          ...JSON.parse(stored),
         };
       }
-    } catch (e) {}
+    } catch {
+      // ignore
+    }
 
     return DEFAULT_COMMUNICATION_SETTINGS;
   },
 
-  // 2. UPDATE COMMUNICATION SETTINGS (Admin Only)
-  async updateSettings(settings: Partial<CommunicationSettings>, adminUser?: { id: string; email: string }): Promise<CommunicationSettings> {
-    const current = await this.getSettings();
+  async updateSettings(
+    settings: Partial<CommunicationSettings>,
+    adminUser?: { id: string; email: string }
+  ): Promise<CommunicationSettings> {
+    const adminEmail = adminUser?.email || 'petitsandrino1@gmail.com';
+    const res = await fetch('/api/admin/support/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adminEmail, settings }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !json?.settings) {
+      throw new Error(json?.error || "Impossible d'enregistrer les paramètres de communication.");
+    }
     const updated: CommunicationSettings = {
-      ...current,
-      ...settings
+      ...DEFAULT_COMMUNICATION_SETTINGS,
+      ...json.settings,
     };
 
-    if (isSupabaseConfigured) {
+    if (isSupabaseAvailable()) {
       try {
-        await supabase
-          .from('payment_settings')
-          .upsert({
-            id: 'communication',
-            settings: updated,
-            updated_at: new Date().toISOString(),
-            updated_by: adminUser?.email || 'admin'
-          });
-      } catch (e) {
-        console.warn('Notice saving communication settings to Supabase:', e);
+        await supabase.from('payment_settings').upsert({
+          id: 'communication',
+          settings: updated,
+          updated_at: new Date().toISOString(),
+          updated_by: adminEmail,
+        });
+      } catch {
+        // non-fatal
       }
     }
 
     try {
       localStorage.setItem(LOCAL_COMM_SETTINGS_KEY, JSON.stringify(updated));
-    } catch (e) {}
+    } catch {
+      // ignore
+    }
 
     return updated;
   },
 
-  // 3. CREATE A TICKET (From Public Contact Page or Member Space)
+  // 2. CREATE A TICKET / RECLAMATION (Server-authoritative + Supabase/local fallback)
   async createTicket(params: {
     senderName: string;
     senderEmail: string;
@@ -148,368 +216,370 @@ export const supportService = {
     category: SupportCategory;
     subject: string;
     message: string;
+    transactionRef?: string;
     orderId?: string;
     userId?: string | null;
+    attachment?: EncodedAttachmentInput | null;
+    website?: string;
   }): Promise<{ ticket: SupportTicket; message: SupportMessage }> {
-    const now = new Date().toISOString();
-    const ticketId = `ticket-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const messageId = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const ticketNumber = generateTicketNumber();
+    const res = await fetch('/api/support/tickets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: params.userId || null,
+        callerUserId: params.userId || undefined,
+        senderName: params.senderName,
+        senderEmail: params.senderEmail,
+        senderPhone: params.senderPhone,
+        category: params.category,
+        subject: params.subject,
+        message: params.message,
+        transactionRef: params.transactionRef,
+        orderId: params.orderId,
+        attachment: params.attachment || null,
+        website: params.website || '',
+      }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !json?.ticket || !json?.message) {
+      throw new Error(json?.error || "Impossible d'enregistrer votre demande.");
+    }
 
-    const role: 'member' | 'visitor' = params.userId ? 'member' : 'visitor';
+    const createdTicket = json.ticket as SupportTicket;
+    const firstMsg = json.message as SupportMessage;
 
-    const newTicket: SupportTicket = {
-      id: ticketId,
-      ticketNumber,
-      userId: params.userId || null,
-      senderName: params.senderName.trim(),
-      senderEmail: params.senderEmail.trim().toLowerCase(),
-      senderPhone: params.senderPhone?.trim() || undefined,
-      category: params.category,
-      subject: params.subject.trim(),
-      orderId: params.orderId?.trim() || undefined,
-      status: 'new',
-      createdAt: now,
-      updatedAt: now,
-      lastReplyAt: now,
-      lastReplyBy: role
-    };
-
-    const firstMessage: SupportMessage = {
-      id: messageId,
-      ticketId,
-      senderId: params.userId || undefined,
-      senderRole: role,
-      senderName: params.senderName.trim(),
-      message: params.message.trim(),
-      createdAt: now
-    };
-
-    // A. Attempt database insert in Supabase
-    if (isSupabaseConfigured) {
+    if (isSupabaseAvailable()) {
       try {
         const canUseUserUuid = isValidUuid(params.userId);
-        const { data: dbTicket, error: ticketError } = await supabase
+        const { data: dbTicket } = await supabase
           .from('support_tickets')
-          .insert([{
-            ticket_number: ticketNumber,
-            user_id: canUseUserUuid ? params.userId : null,
-            sender_name: newTicket.senderName,
-            sender_email: newTicket.senderEmail,
-            sender_phone: newTicket.senderPhone || null,
-            category: newTicket.category,
-            subject: newTicket.subject,
-            order_id: newTicket.orderId || null,
-            status: 'new',
-            created_at: now,
-            updated_at: now
-          }])
+          .insert([
+            {
+              ticket_number: createdTicket.ticketNumber,
+              user_id: canUseUserUuid ? params.userId : null,
+              sender_name: createdTicket.senderName,
+              sender_email: createdTicket.senderEmail,
+              sender_phone: createdTicket.senderPhone || null,
+              category: createdTicket.category,
+              subject: createdTicket.subject,
+              order_id: createdTicket.orderId || null,
+              transaction_ref: createdTicket.transactionRef || null,
+              priority: createdTicket.priority,
+              status: 'new',
+              attachments: createdTicket.attachments || [],
+              created_at: createdTicket.createdAt,
+              updated_at: createdTicket.updatedAt,
+            },
+          ])
           .select()
           .single();
 
-        if (!ticketError && dbTicket) {
-          newTicket.id = dbTicket.id;
-          firstMessage.ticketId = dbTicket.id;
-
-          await supabase
-            .from('support_messages')
-            .insert([{
+        if (dbTicket) {
+          await supabase.from('support_messages').insert([
+            {
               ticket_id: dbTicket.id,
               sender_id: canUseUserUuid ? params.userId : null,
-              sender_role: role,
-              sender_name: firstMessage.senderName,
-              message: firstMessage.message,
-              created_at: now
-            }]);
+              sender_role: firstMsg.senderRole,
+              sender_name: firstMsg.senderName,
+              message: firstMsg.message,
+              attachments: firstMsg.attachments || [],
+              created_at: firstMsg.createdAt,
+            },
+          ]);
         }
-      } catch (err) {
-        console.warn('Notice inserting support ticket in Supabase:', err);
+      } catch {
+        // non-fatal mirror
       }
     }
 
-    // B. Save in localStorage fallback
     try {
       const storedTickets = localStorage.getItem(LOCAL_TICKETS_KEY);
       const tickets: SupportTicket[] = storedTickets ? JSON.parse(storedTickets) : [];
-      tickets.unshift(newTicket);
-      localStorage.setItem(LOCAL_TICKETS_KEY, JSON.stringify(tickets));
+      tickets.unshift(createdTicket);
+      localStorage.setItem(LOCAL_TICKETS_KEY, JSON.stringify(tickets.slice(0, 200)));
 
       const storedMessages = localStorage.getItem(LOCAL_MESSAGES_KEY);
       const messages: SupportMessage[] = storedMessages ? JSON.parse(storedMessages) : [];
-      messages.push(firstMessage);
-      localStorage.setItem(LOCAL_MESSAGES_KEY, JSON.stringify(messages));
-    } catch (e) {}
+      messages.push(firstMsg);
+      localStorage.setItem(LOCAL_MESSAGES_KEY, JSON.stringify(messages.slice(-500)));
+    } catch {
+      // ignore
+    }
 
-    return { ticket: newTicket, message: firstMessage };
+    return { ticket: createdTicket, message: firstMsg };
   },
 
-  // 4. GET TICKETS FOR A SPECIFIC MEMBER (RLS Enforced: only member's tickets)
-  async getMemberTickets(userId: string, userEmail?: string): Promise<SupportTicket[]> {
+  // 3. GET TICKETS FOR A SPECIFIC MEMBER ONLY (Strict Ownership)
+  async getMemberTickets(userId: string, _userEmail?: string): Promise<SupportTicket[]> {
     if (!userId) return [];
-    let list: SupportTicket[] = [];
-
-    if (isSupabaseConfigured && isValidUuid(userId)) {
-      try {
-        const { data: dbTickets, error } = await supabase
-          .from('support_tickets')
-          .select('*')
-          .eq('user_id', userId)
-          .order('updated_at', { ascending: false });
-
-        if (!error && dbTickets) {
-          list = dbTickets.map((t: any) => ({
-            id: t.id,
-            ticketNumber: t.ticket_number,
-            userId: t.user_id,
-            senderName: t.sender_name,
-            senderEmail: t.sender_email,
-            senderPhone: t.sender_phone,
-            category: t.category,
-            subject: t.subject,
-            orderId: t.order_id,
-            status: t.status,
-            createdAt: t.created_at,
-            updatedAt: t.updated_at
-          }));
-        }
-      } catch (e) {
-        console.warn('Notice fetching member tickets from Supabase:', e);
+    try {
+      const res = await fetch(
+        `/api/support/tickets?userId=${encodeURIComponent(userId)}&viewerUserId=${encodeURIComponent(userId)}`,
+        { cache: 'no-store' }
+      );
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok && Array.isArray(json.tickets)) {
+        return json.tickets as SupportTicket[];
       }
+    } catch {
+      // fallback
     }
 
-    // Fallback/merge with local storage
+    let list: SupportTicket[] = [];
     try {
       const stored = localStorage.getItem(LOCAL_TICKETS_KEY);
       if (stored) {
         const localList: SupportTicket[] = JSON.parse(stored);
-        const filteredLocal = localList.filter(
-          t => t.userId === userId || (userEmail && t.senderEmail.toLowerCase() === userEmail.toLowerCase())
-        );
-
-        for (const loc of filteredLocal) {
-          if (!list.some(t => t.ticketNumber === loc.ticketNumber || t.id === loc.id)) {
-            list.push(loc);
-          }
-        }
+        list = localList
+          .filter((t) => t.userId === userId)
+          .map((t) => ({ ...t, priority: t.priority || 'normal', internalNotes: undefined }));
       }
-    } catch (e) {}
-
+    } catch {
+      // ignore
+    }
     return list.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
   },
 
-  // 5. GET ALL TICKETS FOR ADMIN
+  // 4. GET ALL TICKETS FOR ADMIN (Includes internalNotes & untreated count)
+  async getAllTicketsAdmin(
+    adminEmail: string
+  ): Promise<{ tickets: SupportTicket[]; untreatedCount: number; urgentCount: number }> {
+    const res = await fetch(
+      `/api/admin/support/tickets?adminEmail=${encodeURIComponent(adminEmail)}`,
+      { cache: 'no-store' }
+    );
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      throw new Error(json?.error || 'Impossible de charger les demandes administrateur.');
+    }
+    return {
+      tickets: (json.tickets || []) as SupportTicket[],
+      untreatedCount: Number(json.untreatedCount) || 0,
+      urgentCount: Number(json.urgentCount) || 0,
+    };
+  },
+
   async getAllTickets(): Promise<SupportTicket[]> {
-    let list: SupportTicket[] = [];
-
-    if (isSupabaseConfigured) {
-      try {
-        const { data: dbTickets, error } = await supabase
-          .from('support_tickets')
-          .select('*')
-          .order('updated_at', { ascending: false });
-
-        if (!error && dbTickets) {
-          list = dbTickets.map((t: any) => ({
-            id: t.id,
-            ticketNumber: t.ticket_number,
-            userId: t.user_id,
-            senderName: t.sender_name,
-            senderEmail: t.sender_email,
-            senderPhone: t.sender_phone,
-            category: t.category,
-            subject: t.subject,
-            orderId: t.order_id,
-            status: t.status,
-            createdAt: t.created_at,
-            updatedAt: t.updated_at
-          }));
-        }
-      } catch (e) {
-        console.warn('Notice fetching all tickets for admin from Supabase:', e);
-      }
-    }
-
-    // Merge with local storage
     try {
-      const stored = localStorage.getItem(LOCAL_TICKETS_KEY);
-      if (stored) {
-        const localList: SupportTicket[] = JSON.parse(stored);
-        for (const loc of localList) {
-          if (!list.some(t => t.ticketNumber === loc.ticketNumber || t.id === loc.id)) {
-            list.push(loc);
-          }
-        }
-      }
-    } catch (e) {}
-
-    return list.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+      const res = await this.getAllTicketsAdmin('petitsandrino1@gmail.com');
+      return res.tickets;
+    } catch {
+      return [];
+    }
   },
 
-  // 6. GET CONVERSATION MESSAGES FOR A TICKET
-  async getTicketMessages(ticketId: string): Promise<SupportMessage[]> {
+  // 5. GET CONVERSATION MESSAGES FOR AUTHORIZED CALLER
+  async getTicketMessages(
+    ticketId: string,
+    auth?: { userId?: string; adminEmail?: string }
+  ): Promise<SupportMessage[]> {
     if (!ticketId) return [];
-    let list: SupportMessage[] = [];
-
-    if (isSupabaseConfigured && isValidUuid(ticketId)) {
-      try {
-        const { data: dbMsgs, error } = await supabase
-          .from('support_messages')
-          .select('*')
-          .eq('ticket_id', ticketId)
-          .order('created_at', { ascending: true });
-
-        if (!error && dbMsgs) {
-          list = dbMsgs.map((m: any) => ({
-            id: m.id,
-            ticketId: m.ticket_id,
-            senderId: m.sender_id,
-            senderRole: m.sender_role,
-            senderName: m.sender_name,
-            message: m.message,
-            createdAt: m.created_at
-          }));
-        }
-      } catch (e) {
-        console.warn('Notice fetching ticket messages from Supabase:', e);
-      }
+    const params = new URLSearchParams();
+    if (auth?.userId) params.set('userId', auth.userId);
+    if (auth?.adminEmail) params.set('adminEmail', auth.adminEmail);
+    const res = await fetch(
+      `/api/support/tickets/${encodeURIComponent(ticketId)}/messages?${params.toString()}`,
+      { cache: 'no-store' }
+    );
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      throw new Error(json?.error || 'Impossible de charger les échanges de cette demande.');
     }
-
-    // Merge with local storage
-    try {
-      const stored = localStorage.getItem(LOCAL_MESSAGES_KEY);
-      if (stored) {
-        const localList: SupportMessage[] = JSON.parse(stored);
-        const filtered = localList.filter(m => m.ticketId === ticketId);
-        for (const loc of filtered) {
-          if (!list.some(m => m.id === loc.id)) {
-            list.push(loc);
-          }
-        }
-      }
-    } catch (e) {}
-
-    return list.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    return (json.messages || []) as SupportMessage[];
   },
 
-  // 7. SEND A REPLY (MEMBER OR ADMIN)
+  // 6. SEND A REPLY (Member or Admin, with optional protected attachment)
   async replyToTicket(params: {
     ticketId: string;
-    ticketNumber: string;
+    ticketNumber?: string;
     senderRole: 'visitor' | 'member' | 'admin';
     senderName: string;
     senderId?: string;
+    adminEmail?: string;
     message: string;
+    attachment?: EncodedAttachmentInput | null;
     targetUserId?: string | null;
     ticketSubject?: string;
-  }): Promise<SupportMessage> {
-    const now = new Date().toISOString();
-    const messageId = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-
-    const newMsg: SupportMessage = {
-      id: messageId,
-      ticketId: params.ticketId,
-      senderId: params.senderId,
-      senderRole: params.senderRole,
-      senderName: params.senderName,
-      message: params.message.trim(),
-      createdAt: now
+  }): Promise<{ ticket: SupportTicket; message: SupportMessage }> {
+    const res = await fetch(
+      `/api/support/tickets/${encodeURIComponent(params.ticketId)}/messages`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: params.senderRole !== 'admin' ? params.senderId : undefined,
+          adminEmail:
+            params.senderRole === 'admin'
+              ? params.adminEmail || 'petitsandrino1@gmail.com'
+              : undefined,
+          senderName: params.senderName,
+          message: params.message,
+          attachment: params.attachment || null,
+        }),
+      }
+    );
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !json?.message || !json?.ticket) {
+      throw new Error(json?.error || "Impossible d'envoyer votre message.");
+    }
+    return {
+      ticket: json.ticket as SupportTicket,
+      message: json.message as SupportMessage,
     };
-
-    const nextStatus: TicketStatus = params.senderRole === 'admin' ? 'answered' : 'in_progress';
-
-    // A. Update ticket & insert message in Supabase
-    if (isSupabaseConfigured) {
-      try {
-        if (isValidUuid(params.ticketId)) {
-          await supabase
-            .from('support_messages')
-            .insert([{
-              ticket_id: params.ticketId,
-              sender_id: isValidUuid(params.senderId) ? params.senderId : null,
-              sender_role: params.senderRole,
-              sender_name: params.senderName,
-              message: params.message.trim(),
-              created_at: now
-            }]);
-
-          await supabase
-            .from('support_tickets')
-            .update({
-              status: nextStatus,
-              updated_at: now
-            })
-            .eq('id', params.ticketId);
-        }
-      } catch (e) {
-        console.warn('Notice saving support reply in Supabase:', e);
-      }
-    }
-
-    // B. Save in local storage
-    try {
-      const storedMessages = localStorage.getItem(LOCAL_MESSAGES_KEY);
-      const messages: SupportMessage[] = storedMessages ? JSON.parse(storedMessages) : [];
-      messages.push(newMsg);
-      localStorage.setItem(LOCAL_MESSAGES_KEY, JSON.stringify(messages));
-
-      const storedTickets = localStorage.getItem(LOCAL_TICKETS_KEY);
-      if (storedTickets) {
-        const tickets: SupportTicket[] = JSON.parse(storedTickets);
-        const index = tickets.findIndex(t => t.id === params.ticketId || t.ticketNumber === params.ticketNumber);
-        if (index !== -1) {
-          tickets[index].status = nextStatus;
-          tickets[index].updatedAt = now;
-          tickets[index].lastReplyAt = now;
-          tickets[index].lastReplyBy = params.senderRole;
-          localStorage.setItem(LOCAL_TICKETS_KEY, JSON.stringify(tickets));
-        }
-      }
-    } catch (e) {}
-
-    // C. INTERNAL NOTIFICATION FOR MEMBER (When Admin Replies)
-    if (params.senderRole === 'admin' && params.targetUserId) {
-      await deliveryService.createNotification({
-        userId: params.targetUserId,
-        orderId: params.ticketNumber,
-        type: 'support',
-        title: "Nouvelle réponse de l'administration",
-        message: `L'administration SANDRINO a répondu à votre demande ${params.ticketNumber} (${params.ticketSubject || 'Assistance'}). Consultez la rubrique Assistance de votre espace personnel.`,
-        createdAt: now
-      });
-    }
-
-    return newMsg;
   },
 
-  // 8. UPDATE TICKET STATUS (Admin)
-  async updateTicketStatus(ticketId: string, status: TicketStatus, adminUser?: { id: string; email: string }): Promise<void> {
-    const now = new Date().toISOString();
-
-    if (isSupabaseConfigured && isValidUuid(ticketId)) {
-      try {
-        await supabase
-          .from('support_tickets')
-          .update({
-            status,
-            updated_at: now
-          })
-          .eq('id', ticketId);
-      } catch (e) {
-        console.warn('Notice updating ticket status in Supabase:', e);
-      }
+  // 7. UPDATE STATUS & PRIORITY (Admin only)
+  async updateTicketAdmin(
+    ticketId: string,
+    adminEmail: string,
+    patch: { status?: TicketStatus; priority?: SupportPriority }
+  ): Promise<SupportTicket> {
+    const res = await fetch(`/api/admin/support/tickets/${encodeURIComponent(ticketId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        adminEmail,
+        status: patch.status,
+        priority: patch.priority,
+      }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !json?.ticket) {
+      throw new Error(json?.error || 'Impossible de mettre à jour cette demande.');
     }
+    return json.ticket as SupportTicket;
+  },
 
-    try {
-      const stored = localStorage.getItem(LOCAL_TICKETS_KEY);
-      if (stored) {
-        const list: SupportTicket[] = JSON.parse(stored);
-        const idx = list.findIndex(t => t.id === ticketId);
-        if (idx !== -1) {
-          list[idx].status = status;
-          list[idx].updatedAt = now;
-          localStorage.setItem(LOCAL_TICKETS_KEY, JSON.stringify(list));
-        }
+  async updateTicketStatus(
+    ticketId: string,
+    status: TicketStatus,
+    adminUser?: { id: string; email: string }
+  ): Promise<void> {
+    await this.updateTicketAdmin(
+      ticketId,
+      adminUser?.email || 'petitsandrino1@gmail.com',
+      { status }
+    );
+  },
+
+  // 8. ADD INTERNAL ADMIN NOTE (Strictly Admin Only)
+  async addInternalNote(
+    ticketId: string,
+    adminEmail: string,
+    authorName: string,
+    content: string
+  ): Promise<SupportInternalNote> {
+    const res = await fetch(
+      `/api/admin/support/tickets/${encodeURIComponent(ticketId)}/notes`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminEmail, authorName, content }),
       }
-    } catch (e) {}
-  }
+    );
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !json?.note) {
+      throw new Error(json?.error || "Impossible d'ajouter la note interne.");
+    }
+    return json.note as SupportInternalNote;
+  },
+
+  // 9. PROTECTED ATTACHMENT DOWNLOAD
+  async downloadProtectedAttachment(
+    attachmentId: string,
+    fileName: string,
+    auth: { userId?: string; adminEmail?: string }
+  ): Promise<void> {
+    const params = new URLSearchParams();
+    if (auth.userId) params.set('userId', auth.userId);
+    if (auth.adminEmail) params.set('adminEmail', auth.adminEmail);
+    const res = await fetch(
+      `/api/support/attachments/${encodeURIComponent(attachmentId)}?${params.toString()}`,
+      { cache: 'no-store' }
+    );
+    if (!res.ok) {
+      const json = await res.json().catch(() => null);
+      throw new Error(json?.error || 'Accès refusé ou fichier introuvable.');
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName || 'piece-jointe';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  },
+
+  // 10. FAQ PUBLIC & ADMIN CRUD
+  async getPublicFaqs(): Promise<FaqItem[]> {
+    const res = await fetch('/api/support/faq', { cache: 'no-store' });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) return [];
+    return (json.items || []) as FaqItem[];
+  },
+
+  async getAdminFaqs(adminEmail: string): Promise<FaqItem[]> {
+    const res = await fetch(
+      `/api/admin/support/faq?adminEmail=${encodeURIComponent(adminEmail)}`,
+      { cache: 'no-store' }
+    );
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      throw new Error(json?.error || 'Impossible de charger la FAQ administrateur.');
+    }
+    return (json.items || []) as FaqItem[];
+  },
+
+  async saveAdminFaq(
+    adminEmail: string,
+    input: {
+      id?: string;
+      category: string;
+      question: string;
+      answer: string;
+      sortOrder?: number;
+      isPublished?: boolean;
+    }
+  ): Promise<FaqItem> {
+    const url = input.id
+      ? `/api/admin/support/faq/${encodeURIComponent(input.id)}`
+      : '/api/admin/support/faq';
+    const method = input.id ? 'PUT' : 'POST';
+    const res = await fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...input, adminEmail }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !json?.item) {
+      throw new Error(json?.error || "Impossible d'enregistrer cette question FAQ.");
+    }
+    return json.item as FaqItem;
+  },
+
+  async deleteAdminFaq(adminEmail: string, faqId: string): Promise<void> {
+    const res = await fetch(
+      `/api/admin/support/faq/${encodeURIComponent(faqId)}?adminEmail=${encodeURIComponent(adminEmail)}`,
+      { method: 'DELETE' }
+    );
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      throw new Error(json?.error || 'Impossible de supprimer cette question.');
+    }
+  },
+
+  async reorderAdminFaqs(adminEmail: string, orderedIds: string[]): Promise<FaqItem[]> {
+    const res = await fetch('/api/admin/support/faq/reorder', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adminEmail, orderedIds }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      throw new Error(json?.error || "Impossible de réorganiser l'ordre de la FAQ.");
+    }
+    return (json.items || []) as FaqItem[];
+  },
 };

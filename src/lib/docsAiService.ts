@@ -1,0 +1,593 @@
+import {
+  AdminAiStatsPayload,
+  AiAssistantActionId,
+  AiAssistantTone,
+  AiModelId,
+  AiModuleConfig,
+  AiRequestHistoryEntry,
+  AiThinkingChoice,
+  DEFAULT_AI_MODULE_CONFIG,
+  DocCustomizationSettings,
+  DocFileExportRecord,
+  DocPdfFormat,
+  GeneratedDocument,
+  MemberCreditSummary,
+} from '../types/sandrino';
+
+export interface PublicAiStatus {
+  configured: boolean;
+  provider: 'gemini';
+  activeModel: AiModelId;
+  thinkingLevel: AiThinkingChoice;
+  defaultTone: AiAssistantTone;
+  defaultLanguage: string;
+  enableLegalDisclaimer: boolean;
+  creditsPerPage: number;
+  enableSectionImages: boolean;
+  maxImagesPerDocument: number;
+  maxInputChars: number;
+  maxFileBytes: number;
+  enabledFeatures: AiModuleConfig['enabledFeatures'];
+  featureCreditCosts: Record<AiAssistantActionId, number>;
+  templateCreditCosts: Record<string, number>;
+}
+
+export class DocsAiError extends Error {
+  code: string;
+  status: number;
+  creditSummary?: MemberCreditSummary;
+  constructor(
+    message: string,
+    code = 'AI_REQUEST_FAILED',
+    status = 500,
+    creditSummary?: MemberCreditSummary
+  ) {
+    super(message);
+    this.name = 'DocsAiError';
+    this.code = code;
+    this.status = status;
+    this.creditSummary = creditSummary;
+  }
+}
+
+export interface ReferenceAttachmentPayload {
+  name: string;
+  mimeType: string;
+  base64: string;
+}
+
+function triggerBrowserFileDownload(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.rel = 'noopener noreferrer';
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  setTimeout(() => {
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }, 1500);
+}
+
+export const docsAiService = {
+  async getPublicAiStatus(): Promise<PublicAiStatus> {
+    try {
+      const res = await fetch('/api/docs-ai/status', { cache: 'no-store' });
+      if (res.ok) {
+        return (await res.json()) as PublicAiStatus;
+      }
+    } catch {
+      // fallback safe defaults
+    }
+    return {
+      configured: false,
+      provider: DEFAULT_AI_MODULE_CONFIG.provider,
+      activeModel: DEFAULT_AI_MODULE_CONFIG.activeModel,
+      thinkingLevel: DEFAULT_AI_MODULE_CONFIG.thinkingLevel,
+      defaultTone: DEFAULT_AI_MODULE_CONFIG.defaultTone,
+      defaultLanguage: DEFAULT_AI_MODULE_CONFIG.defaultLanguage,
+      enableLegalDisclaimer: DEFAULT_AI_MODULE_CONFIG.enableLegalDisclaimer,
+      creditsPerPage: DEFAULT_AI_MODULE_CONFIG.creditsPerPage,
+      enableSectionImages: DEFAULT_AI_MODULE_CONFIG.enableSectionImages,
+      maxImagesPerDocument: DEFAULT_AI_MODULE_CONFIG.maxImagesPerDocument,
+      maxInputChars: DEFAULT_AI_MODULE_CONFIG.maxInputChars,
+      maxFileBytes: DEFAULT_AI_MODULE_CONFIG.maxFileBytes,
+      enabledFeatures: DEFAULT_AI_MODULE_CONFIG.enabledFeatures,
+      featureCreditCosts: DEFAULT_AI_MODULE_CONFIG.featureCreditCosts,
+      templateCreditCosts: DEFAULT_AI_MODULE_CONFIG.templateCreditCosts,
+    };
+  },
+
+  async generatePromptDocument(params: {
+    idempotencyKey?: string;
+    userId: string;
+    userEmail?: string;
+    userName?: string;
+    docTypeId: string;
+    templateName?: string;
+    categoryId?: string;
+    categoryName?: string;
+    customTitle?: string;
+    prompt: string;
+    tone?: AiAssistantTone;
+    language?: string;
+    referenceText?: string;
+    referenceFile?: ReferenceAttachmentPayload | null;
+    includeImages?: boolean;
+    maxTargetPages?: number;
+  }): Promise<{
+    document: GeneratedDocument;
+    pageCount?: number;
+    creditsDeducted: number;
+    creditSummary?: MemberCreditSummary;
+  }> {
+    const res = await fetch('/api/docs-ai/prompt-document', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+
+    let json: any = null;
+    try {
+      json = await res.json();
+    } catch {
+      // ignore non-json
+    }
+
+    if (!res.ok || !json?.ok || !json?.document) {
+      throw new DocsAiError(
+        json?.error || "Impossible de créer le document avec l'Assistant IA.",
+        json?.errorCode || 'AI_GENERATION_FAILED',
+        res.status,
+        json?.creditSummary
+      );
+    }
+
+    window.dispatchEvent(new CustomEvent('sandrino:generated-docs-updated'));
+    window.dispatchEvent(new CustomEvent('sandrino:credits-updated'));
+    window.dispatchEvent(new CustomEvent('sandrino:doc-activities-updated'));
+    window.dispatchEvent(new CustomEvent('sandrino:ai-history-updated'));
+
+    return {
+      document: json.document as GeneratedDocument,
+      pageCount: typeof json.pageCount === 'number' ? json.pageCount : undefined,
+      creditsDeducted: Number(json.creditsDeducted ?? 0),
+      creditSummary: json.creditSummary as MemberCreditSummary | undefined,
+    };
+  },
+
+  async runAssistantAction(params: {
+    idempotencyKey?: string;
+    userId: string;
+    userEmail?: string;
+    userName?: string;
+    actionId: AiAssistantActionId;
+    text: string;
+    instructions?: string;
+    tone?: AiAssistantTone;
+    targetLanguage?: string;
+    docId?: string;
+    docTitle?: string;
+  }): Promise<{
+    resultText: string;
+    modelUsed: string;
+    creditsDeducted: number;
+    creditSummary?: MemberCreditSummary;
+    historyEntry?: AiRequestHistoryEntry;
+  }> {
+    const res = await fetch('/api/docs-ai/assist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+
+    let json: any = null;
+    try {
+      json = await res.json();
+    } catch {
+      // ignore
+    }
+
+    if (!res.ok || !json?.ok || typeof json?.resultText !== 'string') {
+      throw new DocsAiError(
+        json?.error || "Impossible d'exécuter l'assistant IA pour le moment.",
+        json?.errorCode || 'AI_ASSIST_FAILED',
+        res.status,
+        json?.creditSummary
+      );
+    }
+
+    window.dispatchEvent(new CustomEvent('sandrino:credits-updated'));
+    window.dispatchEvent(new CustomEvent('sandrino:doc-activities-updated'));
+    window.dispatchEvent(new CustomEvent('sandrino:ai-history-updated'));
+
+    return {
+      resultText: json.resultText,
+      modelUsed: json.modelUsed || 'gemini',
+      creditsDeducted: Number(json.creditsDeducted ?? 0),
+      creditSummary: json.creditSummary as MemberCreditSummary | undefined,
+      historyEntry: json.historyEntry as AiRequestHistoryEntry | undefined,
+    };
+  },
+
+  async listMemberAiHistory(userId: string): Promise<AiRequestHistoryEntry[]> {
+    if (!userId) return [];
+    try {
+      const res = await fetch(`/api/docs-ai/history?userId=${encodeURIComponent(userId)}`, {
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json?.items)) {
+          return json.items as AiRequestHistoryEntry[];
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  },
+
+  async getAdminAiConfig(
+    adminEmail: string
+  ): Promise<{ aiConfigured: boolean; config: AiModuleConfig } | null> {
+    if (!adminEmail) return null;
+    const res = await fetch(
+      `/api/admin/docs-ai/config?adminEmail=${encodeURIComponent(adminEmail)}`,
+      { cache: 'no-store' }
+    );
+    if (!res.ok) return null;
+    const json = await res.json();
+    if (!json?.ok || !json?.config) return null;
+    return {
+      aiConfigured: Boolean(json.aiConfigured),
+      config: json.config as AiModuleConfig,
+    };
+  },
+
+  async updateAdminAiConfig(
+    adminEmail: string,
+    config: Partial<AiModuleConfig>
+  ): Promise<{ aiConfigured: boolean; config: AiModuleConfig }> {
+    const res = await fetch('/api/admin/docs-ai/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adminEmail, config }),
+    });
+    const json = await res.json();
+    if (!res.ok || !json?.ok || !json?.config) {
+      throw new Error(json?.error || "Impossible d'enregistrer la configuration IA.");
+    }
+    return {
+      aiConfigured: Boolean(json.aiConfigured),
+      config: json.config as AiModuleConfig,
+    };
+  },
+
+  async getAdminAiStats(adminEmail: string): Promise<AdminAiStatsPayload | null> {
+    if (!adminEmail) return null;
+    try {
+      const res = await fetch(
+        `/api/admin/docs-ai/stats?adminEmail=${encodeURIComponent(adminEmail)}`,
+        { cache: 'no-store' }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.ok) {
+          return json as AdminAiStatsPayload;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  },
+
+  async exportAndDownloadExtraFile(params: {
+    docId: string;
+    userId: string;
+    format: 'docx' | 'txt';
+    pageFormat?: DocPdfFormat;
+    title?: string;
+    generatedContent?: string;
+    visualModelId?: string;
+    presentationSettings?: DocCustomizationSettings;
+  }): Promise<{ exportRecord: DocFileExportRecord; document: GeneratedDocument }> {
+    if (!params.userId) {
+      throw new DocsAiError(
+        'Connecte-toi à ton compte membre SANDRINO pour exporter ce document.',
+        'AUTH_REQUIRED',
+        401
+      );
+    }
+
+    const res = await fetch(
+      `/api/generated-docs/${encodeURIComponent(params.docId)}/export-file`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: params.userId,
+          format: params.format,
+          pageFormat: params.pageFormat || 'A4',
+          title: params.title,
+          generatedContent: params.generatedContent,
+          visualModelId: params.visualModelId,
+          presentationSettings: params.presentationSettings,
+        }),
+      }
+    );
+
+    let json: any = null;
+    try {
+      json = await res.json();
+    } catch {
+      // ignore
+    }
+
+    if (!res.ok || !json?.ok || !json?.exportRecord) {
+      throw new DocsAiError(
+        json?.error || `Impossible de générer le fichier ${params.format.toUpperCase()}.`,
+        'EXPORT_FAILED',
+        res.status
+      );
+    }
+
+    const exportRecord = json.exportRecord as DocFileExportRecord;
+    const updatedDoc = json.document as GeneratedDocument;
+
+    const downloadUrl = `/api/doc-file-exports/${encodeURIComponent(
+      exportRecord.id
+    )}/download?userId=${encodeURIComponent(params.userId)}&fromExport=1`;
+    const fileRes = await fetch(downloadUrl, { cache: 'no-store' });
+    if (!fileRes.ok) {
+      throw new DocsAiError(
+        `Le fichier ${params.format.toUpperCase()} a été généré mais le téléchargement a échoué.`,
+        'DOWNLOAD_FAILED',
+        fileRes.status
+      );
+    }
+
+    const blob = await fileRes.blob();
+    if (!blob || blob.size === 0) {
+      throw new DocsAiError(
+        `Le fichier ${params.format.toUpperCase()} généré est vide.`,
+        'EMPTY_FILE',
+        500
+      );
+    }
+
+    triggerBrowserFileDownload(blob, exportRecord.fileName);
+
+    window.dispatchEvent(new CustomEvent('sandrino:extra-exports-updated'));
+    window.dispatchEvent(new CustomEvent('sandrino:doc-activities-updated'));
+
+    return { exportRecord, document: updatedDoc };
+  },
+
+  async listMemberExtraExports(userId: string): Promise<DocFileExportRecord[]> {
+    if (!userId) return [];
+    try {
+      const res = await fetch(`/api/doc-file-exports?userId=${encodeURIComponent(userId)}`, {
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json?.items)) {
+          return (json.items as DocFileExportRecord[]).filter((r) => r.userId === userId);
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  },
+
+  async redownloadExtraFile(record: DocFileExportRecord, userId: string): Promise<void> {
+    if (!userId || record.userId !== userId) {
+      throw new DocsAiError('Accès non autorisé à ce fichier privé.', 'FORBIDDEN', 403);
+    }
+
+    const res = await fetch(
+      `/api/doc-file-exports/${encodeURIComponent(record.id)}/download?userId=${encodeURIComponent(
+        userId
+      )}`,
+      { cache: 'no-store' }
+    );
+    if (!res.ok) {
+      throw new DocsAiError(
+        'Fichier introuvable sur le serveur. Relance un export depuis le document.',
+        'FILE_NOT_FOUND',
+        res.status
+      );
+    }
+
+    const blob = await res.blob();
+    if (!blob || blob.size === 0) {
+      throw new DocsAiError('Le fichier est vide ou endommagé.', 'EMPTY_FILE', 500);
+    }
+
+    triggerBrowserFileDownload(blob, record.fileName);
+    window.dispatchEvent(new CustomEvent('sandrino:doc-activities-updated'));
+  },
+
+  async deleteExtraFile(exportId: string, userId: string): Promise<void> {
+    if (!exportId || !userId) return;
+    await fetch(
+      `/api/doc-file-exports/${encodeURIComponent(exportId)}?userId=${encodeURIComponent(userId)}`,
+      { method: 'DELETE' }
+    );
+    window.dispatchEvent(new CustomEvent('sandrino:extra-exports-updated'));
+    window.dispatchEvent(new CustomEvent('sandrino:doc-activities-updated'));
+  },
+
+  async readReferenceFileForAi(
+    file: File,
+    maxBytes: number
+  ): Promise<{
+    referenceText?: string;
+    referenceFile?: ReferenceAttachmentPayload;
+    label: string;
+  }> {
+    if (file.size > maxBytes) {
+      const maxMb = (maxBytes / (1024 * 1024)).toFixed(1).replace('.0', '');
+      throw new Error(`Le fichier « ${file.name} » dépasse la taille maximale de ${maxMb} Mo.`);
+    }
+
+    const lower = file.name.toLowerCase();
+    const isText =
+      file.type.startsWith('text/') ||
+      lower.endsWith('.txt') ||
+      lower.endsWith('.md') ||
+      lower.endsWith('.csv');
+
+    if (isText) {
+      const text = await file.text();
+      return {
+        referenceText: text.slice(0, 12000),
+        label: `${file.name} (texte extrait)`,
+      };
+    }
+
+    const allowedBinary = ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'];
+    if (!allowedBinary.includes(file.type)) {
+      throw new Error(
+        'Format non supporté. Formats acceptés : TXT, MD, PDF, PNG, JPG, WEBP.'
+      );
+    }
+
+    const base64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = String(reader.result || '');
+        const commaIdx = res.indexOf(',');
+        resolve(commaIdx >= 0 ? res.slice(commaIdx + 1) : res);
+      };
+      reader.onerror = () => reject(new Error('Impossible de lire le fichier joint.'));
+      reader.readAsDataURL(file);
+    });
+
+    return {
+      referenceFile: {
+        name: file.name,
+        mimeType: file.type,
+        base64,
+      },
+      label: file.name,
+    };
+  },
+
+  async readLogoDataUrlForDoc(file: File): Promise<string> {
+    const maxLogoBytes = 1.5 * 1024 * 1024;
+    if (file.size > maxLogoBytes) {
+      throw new Error('Le logo doit peser au maximum 1,5 Mo.');
+    }
+    if (!['image/png', 'image/jpeg'].includes(file.type)) {
+      throw new Error('Format de logo accepté : PNG ou JPG/JPEG uniquement.');
+    }
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Impossible de lire le fichier image du logo.'));
+      reader.readAsDataURL(file);
+    });
+  },
+
+  async readCustomDocImageAsDataUrl(file: File): Promise<string> {
+    const maxBytes = 6 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      throw new Error('L’image dépasse 6 Mo. Choisis une image plus légère.');
+    }
+    if (!['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(file.type)) {
+      throw new Error('Format non supporté. Utilise une image PNG, JPG ou WEBP.');
+    }
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Impossible de lire le fichier image.'));
+      reader.readAsDataURL(file);
+    });
+  },
+
+  async uploadDocSectionImage(params: {
+    docId: string;
+    userId: string;
+    sectionHeading: string;
+    sectionIndex: number;
+    caption?: string;
+    imageDataUrl: string;
+  }): Promise<GeneratedDocument> {
+    const res = await fetch(
+      `/api/generated-docs/${encodeURIComponent(params.docId)}/images/upload`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      }
+    );
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !json?.document) {
+      throw new DocsAiError(
+        json?.error || "Impossible d'ajouter cette image au document.",
+        'IMAGE_UPLOAD_FAILED',
+        res.status
+      );
+    }
+    window.dispatchEvent(new CustomEvent('sandrino:generated-docs-updated'));
+    return json.document as GeneratedDocument;
+  },
+
+  async regenerateDocSectionImage(params: {
+    docId: string;
+    userId: string;
+    sectionHeading: string;
+    sectionIndex: number;
+    excerpt?: string;
+    bullets?: string[];
+  }): Promise<GeneratedDocument> {
+    const res = await fetch(
+      `/api/generated-docs/${encodeURIComponent(params.docId)}/images/regenerate`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      }
+    );
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !json?.document) {
+      throw new DocsAiError(
+        json?.error ||
+          "L’IA n’a pas pu générer cette image pour le moment ; importe ou colle ta propre image PNG/JPG.",
+        'IMAGE_GEN_FAILED',
+        res.status
+      );
+    }
+    window.dispatchEvent(new CustomEvent('sandrino:generated-docs-updated'));
+    return json.document as GeneratedDocument;
+  },
+
+  async deleteDocSectionImage(params: {
+    docId: string;
+    imageId: string;
+    userId: string;
+  }): Promise<GeneratedDocument> {
+    const res = await fetch(
+      `/api/generated-docs/${encodeURIComponent(params.docId)}/images/${encodeURIComponent(
+        params.imageId
+      )}?userId=${encodeURIComponent(params.userId)}`,
+      { method: 'DELETE' }
+    );
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !json?.document) {
+      throw new DocsAiError(
+        json?.error || 'Impossible de supprimer cette illustration.',
+        'IMAGE_DELETE_FAILED',
+        res.status
+      );
+    }
+    window.dispatchEvent(new CustomEvent('sandrino:generated-docs-updated'));
+    return json.document as GeneratedDocument;
+  },
+};

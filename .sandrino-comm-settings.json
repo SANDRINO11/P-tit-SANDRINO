@@ -1,0 +1,16 @@
+{
+  "whatsappNumber": "+22892395727",
+  "whatsappEnabled": true,
+  "supportEmail": "contact@sandrino.tg",
+  "workingHours": "Lundi au Samedi : 08h00 - 19h00 (GMT)",
+  "categories": [
+    "Problème de création de document",
+    "Problème de téléchargement",
+    "Problème de crédits",
+    "Problème d'abonnement",
+    "Problème de paiement",
+    "Problème de connexion",
+    "Demande d'information",
+    "Autre demande"
+  ]
+}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { useAuth } from '../context/AuthContext';
 import { 
@@ -9,6 +10,7 @@ import {
   DEFAULT_COMMUNICATION_SETTINGS 
 } from '../lib/supportService';
 import { Button } from '../components/ui/Button';
+import { PageBanner } from '../components/ui/PageBanner';
 import { 
   Mail, 
   MessageSquare, 
@@ -17,23 +19,30 @@ import {
   AlertCircle, 
   Clock, 
   Phone, 
-  Sparkles,
+  Lock,
   ShieldCheck,
   ChevronRight,
   ExternalLink,
-  Loader2
+  Loader2,
+  Handshake,
+  ArrowRight,
 } from 'lucide-react';
+
+const HIDDEN_ADMIN_EMAIL = 'petitsandrino1@gmail.com';
 
 export const Contact = () => {
   const { user, profile } = useAuth();
 
   // Form state
   const [fullName, setFullName] = useState(profile?.full_name || '');
-  const [email, setEmail] = useState(user?.email || '');
+  const [email, setEmail] = useState(
+    user?.email && user.email.toLowerCase() !== HIDDEN_ADMIN_EMAIL ? user.email : ''
+  );
   const [phone, setPhone] = useState(profile?.phone || '');
-  const [category, setCategory] = useState<SupportCategory>('Question sur un produit');
+  const [category, setCategory] = useState<SupportCategory>("Demande d'information");
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
+  const [websiteTrap, setWebsiteTrap] = useState('');
 
   // Status & communication settings
   const [settings, setSettings] = useState<CommunicationSettings>(DEFAULT_COMMUNICATION_SETTINGS);
@@ -54,12 +63,12 @@ export const Contact = () => {
     loadSettings();
   }, []);
 
-  // Pre-fill user profile if logged in
+  // Pre-fill user profile if logged in (sans jamais pré-remplir l'e-mail confidentiel d'administration)
   useEffect(() => {
     if (profile?.full_name && !fullName) {
       setFullName(profile.full_name);
     }
-    if (user?.email && !email) {
+    if (user?.email && user.email.toLowerCase() !== HIDDEN_ADMIN_EMAIL && !email) {
       setEmail(user.email);
     }
     if (profile?.phone && !phone) {
@@ -101,7 +110,8 @@ export const Contact = () => {
         category,
         subject,
         message,
-        userId: user?.id || null
+        userId: user?.id || null,
+        website: websiteTrap,
       });
 
       setSubmittedTicketNumber(res.ticket.ticketNumber);
@@ -114,32 +124,55 @@ export const Contact = () => {
     }
   };
 
-  const getCleanWhatsAppLink = () => {
-    const rawNumber = settings.whatsappNumber.replace(/[^0-9]/g, '');
+  const getCleanWhatsAppLink = (): string | null => {
+    const rawNumber = String(settings.whatsappNumber || '').replace(/[^0-9]/g, '');
+    if (rawNumber.length < 8 || rawNumber.length > 15) {
+      return null;
+    }
     const defaultText = encodeURIComponent(
       `Bonjour SANDRINO, je vous contacte depuis le site officiel pour une demande d'information.`
     );
     return `https://wa.me/${rawNumber}?text=${defaultText}`;
   };
 
-  return (
-    <div className="min-h-screen bg-brand-white pt-12 pb-24 text-brand-navy">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        
-        {/* Page Header */}
-        <div className="max-w-3xl mb-12">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-brand-grey text-brand-navy text-xs font-bold uppercase tracking-wider mb-4 border border-brand-grey">
-            <MessageSquare size={14} className="text-brand-green" />
-            Centre de communication
-          </div>
-          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black uppercase tracking-tight text-brand-navy">
-            CONTACTEZ SANDRINO
-          </h1>
-          <p className="text-base sm:text-lg text-brand-navy/70 mt-3 leading-relaxed">
-            Une question, une demande ou besoin d'informations ? Contactez-nous et nous vous répondrons dès que possible.
-          </p>
-        </div>
+  const cleanWhatsAppUrl = getCleanWhatsAppLink();
+  const rawSupportEmail = String(settings.supportEmail || '').trim();
+  const safeSupportEmail =
+    /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rawSupportEmail) &&
+    rawSupportEmail.toLowerCase() !== HIDDEN_ADMIN_EMAIL
+      ? rawSupportEmail
+      : 'contact@sandrino.tg';
 
+  return (
+    <div className="min-h-screen bg-brand-white text-brand-navy">
+      <PageBanner
+        image="service_web_consulting"
+        imageAlt="Centre de communication officiel SANDRINO"
+        kicker={
+          <>
+            <MessageSquare size={14} />
+            Centre de communication sécurisé
+          </>
+        }
+        title={
+          <>
+            CONTACTEZ <span className="text-emerald-400">SANDRINO</span>
+          </>
+        }
+        subtitle="Une question, une demande ou besoin d'informations ? Contactez-nous via ce canal protégé et recevez une réponse directe de notre équipe."
+        footerMeta={
+          <>
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck size={14} className="text-emerald-400" />
+              Protection anti-spam active
+            </span>
+            <span className="text-white/25" aria-hidden="true">·</span>
+            <span>Confidentialité &amp; suivi de dossier</span>
+          </>
+        }
+      />
+
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-12 pb-24">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
           {/* Main Contact Form (8 cols on large) */}
           <div className="lg:col-span-7">
@@ -194,6 +227,19 @@ export const Contact = () => {
                 </motion.div>
               ) : (
                 <form onSubmit={handleSubmit} className="space-y-6">
+                  {/* Champ anti-bot invisible */}
+                  <div className="hidden" aria-hidden="true">
+                    <label htmlFor="contact-website-field">Site web</label>
+                    <input
+                      id="contact-website-field"
+                      type="text"
+                      name="website"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      value={websiteTrap}
+                      onChange={(e) => setWebsiteTrap(e.target.value)}
+                    />
+                  </div>
                   {errorMsg && (
                     <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-start gap-3">
                       <AlertCircle size={16} className="shrink-0 mt-0.5" />
@@ -210,7 +256,7 @@ export const Contact = () => {
                         type="text"
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
-                        placeholder="Ex: Koffi Mensah"
+                        placeholder="Ex: Pétit SANDRINO"
                         required
                         className="w-full px-4 py-3 rounded-2xl bg-brand-grey border border-brand-grey text-sm text-brand-navy focus:bg-white focus:border-brand-green focus:outline-none transition-all"
                       />
@@ -240,7 +286,7 @@ export const Contact = () => {
                         type="tel"
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
-                        placeholder="Ex: +228 90 00 00 00"
+                        placeholder="Ex: +22892395727"
                         className="w-full px-4 py-3 rounded-2xl bg-brand-grey border border-brand-grey text-sm text-brand-navy focus:bg-white focus:border-brand-green focus:outline-none transition-all"
                       />
                     </div>
@@ -271,7 +317,7 @@ export const Contact = () => {
                       type="text"
                       value={subject}
                       onChange={(e) => setSubject(e.target.value)}
-                      placeholder="Ex: Question concernant la formule Essentiel ou un guide PDF"
+                      placeholder="Ex: Demande d'information sur vos domaines"
                       required
                       className="w-full px-4 py-3 rounded-2xl bg-brand-grey border border-brand-grey text-sm text-brand-navy focus:bg-white focus:border-brand-green focus:outline-none transition-all"
                     />
@@ -331,10 +377,10 @@ export const Contact = () => {
                 </h3>
 
                 <p className="text-xs text-brand-grey/80 leading-relaxed">
-                  Pour une réponse rapide concernant vos questions d'adhésion, vos paiements T-Money ou Moov Money, échangez directement avec notre conseiller.
+                  Pour une réponse rapide concernant une commande, un paiement Mobile Money ou un projet sur mesure, échangez directement avec notre conseiller.
                 </p>
 
-                {settings.whatsappEnabled && settings.whatsappNumber.trim() ? (
+                {settings.whatsappEnabled && cleanWhatsAppUrl ? (
                   <>
                     <div className="p-4 rounded-2xl bg-white/10 backdrop-blur-sm border border-white/10 space-y-1">
                       <div className="text-[11px] text-brand-grey/60 uppercase font-black tracking-wider">
@@ -346,30 +392,38 @@ export const Contact = () => {
                     </div>
 
                     <a
-                      href={getCleanWhatsAppLink()}
+                      href={cleanWhatsAppUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="block"
+                      className="w-full inline-flex items-center justify-center gap-2 py-4 px-6 rounded-2xl bg-[#25D366] text-white font-black text-xs uppercase tracking-wider hover:bg-[#20be5c] transition-all shadow-md"
                     >
-                      <button className="w-full inline-flex items-center justify-center gap-2 py-4 px-6 rounded-2xl bg-[#25D366] text-white font-black text-xs uppercase tracking-wider hover:bg-[#20be5c] transition-all shadow-md">
-                        <Phone size={16} />
-                        NOUS CONTACTER SUR WHATSAPP
-                        <ExternalLink size={14} />
-                      </button>
+                      <Phone size={16} />
+                      NOUS CONTACTER SUR WHATSAPP
+                      <ExternalLink size={14} />
                     </a>
                   </>
                 ) : (
                   <div className="p-4 bg-white/10 rounded-2xl text-xs text-brand-grey/70 text-center">
-                    Le canal WhatsApp n'est pas actif pour le moment. Veuillez utiliser le formulaire écrit ci-contre ou écrire à {settings.supportEmail}.
+                    Le canal WhatsApp n'est pas actif pour le moment. Veuillez utiliser le formulaire écrit ci-contre ou écrire à {safeSupportEmail}.
                   </div>
                 )}
+
+                <a
+                  href="https://whatsapp.com/channel/0029VbEItqiIXnlrIqS4fv1x"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-2 py-3.5 px-5 rounded-2xl bg-white/10 border border-white/20 text-white font-bold text-xs uppercase tracking-wider hover:bg-white/20 transition-all"
+                >
+                  <span>Rejoindre notre chaîne WhatsApp</span>
+                  <ExternalLink size={14} className="shrink-0" />
+                </a>
               </div>
             </div>
 
-            {/* Practical commitments */}
+            {/* Practical commitments & Security */}
             <div className="bg-white p-8 rounded-3xl border border-brand-grey shadow-sm space-y-6">
               <h4 className="text-sm font-bold uppercase tracking-wider text-brand-navy">
-                Nos engagements de service
+                Nos engagements de service &amp; sécurité
               </h4>
 
               <div className="space-y-4">
@@ -390,9 +444,21 @@ export const Contact = () => {
                     <ShieldCheck size={16} />
                   </div>
                   <div>
-                    <h5 className="text-xs font-bold text-brand-navy">Confidentialité totale</h5>
+                    <h5 className="text-xs font-bold text-brand-navy">Confidentialité &amp; contrôle d&apos;accès</h5>
                     <p className="text-xs text-brand-navy/60 mt-0.5">
-                      Vos échanges sont strictement privés et protégés.
+                      Vos demandes et pièces jointes sont strictement isolées par compte et protégées contre tout accès tiers.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-3">
+                  <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0 mt-0.5">
+                    <Lock size={16} />
+                  </div>
+                  <div>
+                    <h5 className="text-xs font-bold text-brand-navy">Canal officiel vérifié &amp; anti-spam</h5>
+                    <p className="text-xs text-brand-navy/60 mt-0.5">
+                      Vérification automatique des messages, filtrage des abus et coordonnées officielles contrôlées par l&apos;administration.
                     </p>
                   </div>
                 </div>
@@ -402,10 +468,13 @@ export const Contact = () => {
                     <Mail size={16} />
                   </div>
                   <div>
-                    <h5 className="text-xs font-bold text-brand-navy">E-mail de contact</h5>
-                    <p className="text-xs text-brand-navy/60 mt-0.5 font-mono">
-                      {settings.supportEmail}
-                    </p>
+                    <h5 className="text-xs font-bold text-brand-navy">E-mail officiel vérifié</h5>
+                    <a
+                      href={`mailto:${safeSupportEmail}`}
+                      className="text-xs text-brand-navy/70 hover:text-brand-green mt-0.5 font-mono inline-block break-all transition-colors"
+                    >
+                      {safeSupportEmail}
+                    </a>
                   </div>
                 </div>
               </div>
@@ -427,6 +496,37 @@ export const Contact = () => {
                   </div>
                 </div>
               )}
+            </div>
+
+            {/* SANDRINO AFFILIATION Card */}
+            <div className="bg-brand-navy text-white p-6 sm:p-7 rounded-3xl border border-emerald-500/30 shadow-sm space-y-4 overflow-hidden">
+              <div className="flex items-center gap-2 text-emerald-400 text-xs font-extrabold uppercase tracking-wider">
+                <Handshake size={16} className="shrink-0" />
+                SANDRINO AFFILIATION
+              </div>
+              <h4 className="text-lg font-black uppercase tracking-tight text-white">
+                Devenez partenaire &amp; gagnez des commissions
+              </h4>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Recommandez les produits, services et abonnements SANDRINO DOCS avec votre lien personnel et encaissez des commissions en FCFA.
+              </p>
+              <div className="flex flex-col sm:flex-row flex-wrap gap-2.5 pt-1">
+                <Link to="/affiliation" className="w-full sm:w-auto block min-w-0">
+                  <Button variant="secondary" size="sm" className="w-full sm:w-auto rounded-xl text-xs sm:whitespace-nowrap">
+                    Découvrir le programme
+                    <ArrowRight size={14} className="ml-1.5 shrink-0" />
+                  </Button>
+                </Link>
+                <Link to="/dashboard?tab=affiliation" className="w-full sm:w-auto block min-w-0">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-full sm:w-auto rounded-xl text-xs border-white/25 text-white hover:bg-white/10 sm:whitespace-nowrap"
+                  >
+                    Mon espace affilié
+                  </Button>
+                </Link>
+              </div>
             </div>
 
           </div>

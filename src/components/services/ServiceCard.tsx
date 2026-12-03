@@ -1,71 +1,77 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Service } from '../../data/services';
+import { ArrowRight, Clock } from 'lucide-react';
+import { Service } from '../../types/sandrino';
+import { resolveMediaUrl } from '../../lib/mediaAssets';
 import { Button } from '../ui/Button';
-import { 
-  Briefcase, 
-  UserCircle, 
-  GraduationCap, 
-  Lightbulb,
-  ArrowRight,
-  Users
-} from 'lucide-react';
 
 interface ServiceCardProps {
   service: Service;
 }
 
-const getIcon = (category: string) => {
-  switch (category) {
-    case 'Accompagnement entrepreneurial': return <Briefcase size={24} />;
-    case 'Développement personnel': return <UserCircle size={24} />;
-    case 'Formation et apprentissage': return <GraduationCap size={24} />;
-    case 'Conseils et orientation': return <Lightbulb size={24} />;
-    default: return <Briefcase size={24} />;
-  }
-};
+export const ServiceCard: React.FC<ServiceCardProps> = ({ service }) => {
+  const imageSrc = resolveMediaUrl(service.image);
 
-export const ServiceCard = ({ service }: ServiceCardProps) => {
   return (
-    <div className="group bg-white rounded-3xl overflow-hidden border border-brand-grey hover:border-brand-green/20 hover:shadow-2xl transition-all duration-300 flex flex-col h-full">
-      <div className="p-8 flex flex-col flex-grow">
-        <div className="mb-6 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-grey text-brand-navy group-hover:bg-brand-green group-hover:text-white transition-colors duration-300">
-          {getIcon(service.category)}
-        </div>
-        
-        <h3 className="text-xl font-bold text-brand-navy mb-4 group-hover:text-brand-green transition-colors">
-          {service.name}
-        </h3>
-        
-        <p className="text-sm text-brand-navy/60 mb-6 leading-relaxed">
-          {service.shortDescription}
-        </p>
+    <article className="group flex flex-col h-full rounded-3xl bg-white border border-brand-grey overflow-hidden hover:border-brand-green/50 hover:shadow-lg transition-all duration-200">
+      <Link to={`/services/${service.id}`} className="block relative aspect-[4/3] bg-brand-grey overflow-hidden">
+        <img
+          src={imageSrc}
+          alt={service.title}
+          referrerPolicy="no-referrer"
+          loading="lazy"
+          decoding="async"
+          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+        />
+      </Link>
 
-        <div className="mb-8">
-          <div className="flex items-center gap-2 text-xs font-bold text-brand-navy/30 uppercase mb-3">
-            <Users size={14} />
-            Public concerné
+      <div className="p-6 flex flex-col flex-grow justify-between gap-5">
+        <div>
+          <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-brand-navy/50 mb-2">
+            <span className="text-brand-green">{service.category}</span>
+            <span aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1">
+              <Clock size={12} />
+              {service.duration}
+            </span>
           </div>
-          <p className="text-sm text-brand-navy font-medium">
-            {service.targetAudience}
+
+          <Link to={`/services/${service.id}`} className="block">
+            <h3 className="text-base sm:text-lg font-extrabold text-brand-navy leading-snug group-hover:text-brand-green transition-colors mb-2.5">
+              {service.title}
+            </h3>
+          </Link>
+
+          <p className="text-xs sm:text-sm text-brand-navy/70 leading-relaxed line-clamp-3">
+            {service.shortDescription}
           </p>
         </div>
 
-        <div className="mt-auto pt-6 border-t border-brand-grey flex items-center justify-between gap-4">
-          <div className="flex flex-col">
-            <span className="text-xs font-bold text-brand-navy/30 uppercase">Tarif</span>
-            <span className="text-sm font-bold text-brand-navy">
-              {service.price ? `${service.price.toLocaleString('fr-FR')} FCFA` : 'À définir'}
+        <div className="pt-4 border-t border-brand-grey flex items-center justify-between gap-3">
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-brand-navy/45 block">
+              À partir de
+            </span>
+            <span className="text-lg font-black text-brand-navy tabular-nums">
+              {service.price.toLocaleString('fr-FR')} FCFA
             </span>
           </div>
-          <Link to={`/services/${service.id}`}>
-            <Button variant="secondary" size="sm" className="rounded-xl px-4">
-              Détails
-              <ArrowRight size={14} className="ml-2" />
-            </Button>
-          </Link>
+
+          <div className="flex items-center gap-2">
+            <Link to={`/services/${service.id}`}>
+              <Button variant="outline" size="sm" className="rounded-xl text-xs whitespace-nowrap">
+                Détails
+              </Button>
+            </Link>
+            <Link to={`/checkout?type=service&id=${encodeURIComponent(service.id)}`}>
+              <Button variant="primary" size="sm" className="rounded-xl text-xs whitespace-nowrap">
+                Commander
+                <ArrowRight size={13} className="ml-1.5" />
+              </Button>
+            </Link>
+          </div>
         </div>
       </div>
-    </div>
+    </article>
   );
 };

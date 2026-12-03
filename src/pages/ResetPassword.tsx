@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { supabase } from '../lib/supabase';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { Button } from '../components/ui/Button';
 import { 
   Mail, 
@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   ArrowRight
 } from 'lucide-react';
+import { resolveMediaUrl } from '../lib/mediaAssets';
 
 export const ResetPassword = () => {
   const location = useLocation();
@@ -37,6 +38,13 @@ export const ResetPassword = () => {
     setMessage(null);
 
     try {
+      if (!isSupabaseConfigured) {
+        setMessage(
+          "En mode aperçu local, utilisez l'adresse e-mail de votre compte existant ou créez un nouveau compte depuis la page Inscription."
+        );
+        return;
+      }
+
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
         redirectTo: `${window.location.origin}/reset-password`,
       });
@@ -73,9 +81,19 @@ export const ResetPassword = () => {
   };
 
   return (
-    <div className="min-h-screen bg-brand-grey pt-32 pb-20 px-6 flex items-center justify-center">
-      <div className="max-w-md w-full">
-        <Link to="/login" className="inline-flex items-center gap-2 text-brand-navy/40 hover:text-brand-green font-bold text-xs uppercase tracking-widest mb-10 transition-colors">
+    <div className="relative min-h-screen bg-brand-navy pt-20 pb-20 px-6 flex items-center justify-center overflow-hidden">
+      <div className="absolute inset-0 z-0 pointer-events-none select-none">
+        <img
+          src={resolveMediaUrl('hero_studio')}
+          alt="Arrière-plan récupération d'accès SANDRINO"
+          decoding="async"
+          className="h-full w-full object-cover opacity-25"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#071024]/90 via-[#0B1730]/82 to-[#071024]/95" />
+      </div>
+
+      <div className="relative z-10 max-w-md w-full">
+        <Link to="/login" className="inline-flex items-center gap-2 text-white/75 hover:text-emerald-400 font-bold text-xs uppercase tracking-widest mb-8 transition-colors">
           <ChevronLeft size={16} />
           Retour à la connexion
         </Link>
@@ -83,13 +101,20 @@ export const ResetPassword = () => {
         <motion.div 
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="bg-white p-8 md:p-12 rounded-[2.5rem] shadow-xl border border-brand-grey"
+          className="bg-white p-8 md:p-12 rounded-[2.5rem] shadow-2xl border border-white/15"
         >
           <div className="text-center mb-10">
+            <span className="block text-[11px] font-bold uppercase tracking-[0.22em] text-brand-green mb-2">
+              Sécurité du compte
+            </span>
             <h1 className="text-3xl font-black text-brand-navy mb-4 uppercase tracking-tight text-balance">
-              {isUpdateMode ? "Nouveau mot de passe" : "Accès perdu ?"}
+              {isUpdateMode ? (
+                <>Nouveau <span className="text-brand-green">mot de passe</span></>
+              ) : (
+                <>Accès <span className="text-brand-green">perdu ?</span></>
+              )}
             </h1>
-            <p className="text-brand-navy/60">
+            <p className="text-brand-navy/65">
               {isUpdateMode 
                 ? "Définissez votre nouveau mot de passe sécurisé."
                 : "Entrez votre e-mail pour recevoir un lien de récupération."}

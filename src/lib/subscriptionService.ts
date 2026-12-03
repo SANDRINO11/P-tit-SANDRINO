@@ -1,275 +1,620 @@
-import { SUBSCRIPTION_PLANS, SubscriptionPlan, PlanType } from '../data/subscriptions';
-import { supabase, isSupabaseConfigured } from './supabase';
+import { supabase, isSupabaseAvailable } from './supabase';
+import {
+  AdminDocsPaymentsOverview,
+  AdminDocsSubscriptionsOverview,
+  DocSubscriptionStatus,
+  DocsPaymentMethod,
+  DocsPaymentRequest,
+  MemberCreditSummary,
+  SUBSCRIPTION_PLANS,
+  SubscriptionPlan,
+  UserSubscription,
+} from '../types/sandrino';
 
-const LOCAL_PLANS_KEY = 'sandrino_subscription_plans';
-const LOCAL_PLANS_META_KEY = 'sandrino_subscription_plans_updated_at';
+const LOCAL_PLANS_KEY = 'sandrino_subscription_plans_v2';
 
-function mergeWithDefaults(plans: SubscriptionPlan[]): SubscriptionPlan[] {
-  const byId = new Map<string, SubscriptionPlan>();
-  for (const base of SUBSCRIPTION_PLANS) {
-    byId.set(base.id, { ...base });
-  }
-  for (const item of plans) {
-    if (item && item.id) {
-      byId.set(item.id, {
-        id: item.id as PlanType,
-        name: String(item.name || byId.get(item.id)?.name || 'Formule'),
-        price: Math.max(0, Number(item.price) || 0),
-        billingCycle: String(item.billingCycle || byId.get(item.id)?.billingCycle || 'Mensuel'),
-        features: Array.isArray(item.features) ? item.features : (byId.get(item.id)?.features || []),
-        isHighlighted: Boolean(item.isHighlighted)
-      });
-    }
-  }
-  const order: PlanType[] = ['free', 'standard', 'premium'];
-  const ordered: SubscriptionPlan[] = [];
-  for (const id of order) {
-    const found = byId.get(id);
-    if (found) ordered.push(found);
-  }
-  for (const [id, plan] of byId.entries()) {
-    if (!order.includes(id as PlanType)) {
-      ordered.push(plan);
-    }
-  }
-  return ordered;
-}
+const isValidUuid = (id?: string | null): boolean =>
+  Boolean(id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
 
-function readLocalPlans(): SubscriptionPlan[] | null {
+function readLocalPlans(): SubscriptionPlan[] {
   try {
     const raw = localStorage.getItem(LOCAL_PLANS_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      return mergeWithDefaults(parsed);
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  return null;
-}
-
-function readLocalPlansTimestamp(): number {
-  try {
-    const raw = localStorage.getItem(LOCAL_PLANS_META_KEY);
-    return raw ? Date.parse(raw) || 0 : 0;
-  } catch {
-    return 0;
-  }
-}
-
-function writeLocalPlans(list: SubscriptionPlan[], updatedAt?: string): void {
-  try {
-    localStorage.setItem(LOCAL_PLANS_KEY, JSON.stringify(mergeWithDefaults(list)));
-    if (updatedAt) {
-      localStorage.setItem(LOCAL_PLANS_META_KEY, updatedAt);
-    }
-  } catch {
-    // Ignore quota errors
-  }
-}
-
-async function getAccessToken(): Promise<string | undefined> {
-  if (!isSupabaseConfigured) return undefined;
-  try {
-    const { data } = await supabase.auth.getSession();
-    const session = data?.session;
-    if (!session) return undefined;
-
-    if (session.expires_at && session.expires_at * 1000 < Date.now() + 60_000) {
-      const { data: refreshed } = await supabase.auth.refreshSession();
-      if (refreshed?.session?.access_token) {
-        return refreshed.session.access_token;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed as SubscriptionPlan[];
       }
     }
-    return session.access_token;
   } catch {
-    return undefined;
+    // ignore
+  }
+  return SUBSCRIPTION_PLANS;
+}
+
+function writeLocalPlans(plans: SubscriptionPlan[]): void {
+  try {
+    localStorage.setItem(LOCAL_PLANS_KEY, JSON.stringify(plans));
+  } catch {
+    // ignore
   }
 }
 
-function mapRowToPlan(row: any): SubscriptionPlan {
-  return {
-    id: String(row.id) as PlanType,
-    name: String(row.name || ''),
-    price: Math.max(0, Number(row.price) || 0),
-    billingCycle: String(row.billing_cycle || 'Mensuel'),
-    features: Array.isArray(row.features) ? row.features : [],
-    isHighlighted: Boolean(row.is_highlighted)
-  };
+function dispatchCreditsUpdated(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('sandrino:credits-updated'));
+  }
 }
 
 export const subscriptionService = {
-  getPlansSync(): SubscriptionPlan[] {
-    const local = readLocalPlans();
-    return local !== null ? local : SUBSCRIPTION_PLANS;
-  },
-
-  async getPlans(): Promise<SubscriptionPlan[]> {
-    let supabasePlans: SubscriptionPlan[] | null = null;
-    let supabaseMaxTs = 0;
-
-    let serverPlans: SubscriptionPlan[] | null = null;
-    let serverIsCustom = false;
-    let serverTs = 0;
-
-    // 1. Fetch Supabase public.subscription_plans if configured
-    const supabasePromise = (async () => {
-      if (!isSupabaseConfigured) return;
-      try {
-        const { data, error } = await supabase
-          .from('subscription_plans')
-          .select('*')
-          .order('sort_order', { ascending: true });
-
-        if (!error && data && data.length > 0) {
-          supabasePlans = mergeWithDefaults(data.map(mapRowToPlan));
-          for (const row of data) {
-            const ts = row.updated_at ? Date.parse(row.updated_at) || 0 : 0;
-            if (ts > supabaseMaxTs) supabaseMaxTs = ts;
-          }
-        }
-      } catch {
-        // Table may not exist yet; continue
-      }
-    })();
-
-    // 2. Fetch Express server plans (/api/subscriptions) with cache disabled
-    const serverPromise = (async () => {
-      try {
-        const res = await fetch('/api/subscriptions', {
-          credentials: 'same-origin',
-          cache: 'no-store'
-        });
-        if (res.ok) {
-          const json = await res.json();
-          if (Array.isArray(json?.plans) && json.plans.length > 0) {
-            serverPlans = mergeWithDefaults(json.plans);
-            serverIsCustom = Boolean(json.isCustomPlans);
-            serverTs = json.updatedAt ? Date.parse(json.updatedAt) || 0 : 0;
-          }
-        }
-      } catch {
-        // Fall through
-      }
-    })();
-
-    await Promise.all([supabasePromise, serverPromise]);
-
-    const localTs = readLocalPlansTimestamp();
-    const localPlans = readLocalPlans();
-
-    // Choose the freshest authoritative source so stale Supabase data never overwrites Express/local saves
-    if (serverIsCustom && serverPlans) {
-      if (supabasePlans && supabaseMaxTs > serverTs) {
-        writeLocalPlans(supabasePlans, new Date(supabaseMaxTs).toISOString());
-        return supabasePlans;
-      }
-      if (localPlans && localTs > serverTs && localTs > supabaseMaxTs) {
-        return localPlans;
-      }
-      writeLocalPlans(serverPlans, serverTs ? new Date(serverTs).toISOString() : undefined);
-      return serverPlans;
-    }
-
-    if (supabasePlans) {
-      if (localPlans && localTs > supabaseMaxTs) {
-        return localPlans;
-      }
-      writeLocalPlans(supabasePlans, supabaseMaxTs ? new Date(supabaseMaxTs).toISOString() : undefined);
-      return supabasePlans;
-    }
-
-    if (localPlans !== null) {
-      return localPlans;
-    }
-
-    return serverPlans || SUBSCRIPTION_PLANS;
-  },
-
-  async savePlan(updatedPlan: SubscriptionPlan, currentList?: SubscriptionPlan[]): Promise<SubscriptionPlan[]> {
-    const baseList = mergeWithDefaults(currentList ?? this.getPlansSync());
-    const normalizedPlan: SubscriptionPlan = {
-      id: updatedPlan.id,
-      name: String(updatedPlan.name || 'Formule').trim(),
-      price: Math.max(0, Number(updatedPlan.price) || 0),
-      billingCycle: String(updatedPlan.billingCycle || 'Mensuel').trim(),
-      features: Array.isArray(updatedPlan.features) ? updatedPlan.features : [],
-      isHighlighted: Boolean(updatedPlan.isHighlighted)
-    };
-
-    const updatedList = mergeWithDefaults(
-      baseList.some(p => p.id === normalizedPlan.id)
-        ? baseList.map(p => (p.id === normalizedPlan.id ? normalizedPlan : p))
-        : [...baseList, normalizedPlan]
-    );
-
-    const nowIso = new Date().toISOString();
-    writeLocalPlans(updatedList, nowIso);
-
-    let supabaseOk = false;
-    let serverOk = false;
-    let lastError: string | null = null;
-
-    // 1. Persist ALL plans to Supabase subscription_plans so no tier is missing or stale
-    if (isSupabaseConfigured) {
-      try {
-        const rows = updatedList.map((plan, idx) => ({
-          id: plan.id,
-          name: plan.name,
-          price: Math.max(0, Number(plan.price) || 0),
-          billing_cycle: plan.billingCycle || 'Mensuel',
-          features: plan.features || [],
-          is_highlighted: Boolean(plan.isHighlighted),
-          sort_order: plan.id === 'free' ? 1 : plan.id === 'standard' ? 2 : plan.id === 'premium' ? 3 : idx + 1,
-          updated_at: nowIso
-        }));
-        const { error } = await supabase
-          .from('subscription_plans')
-          .upsert(rows, { onConflict: 'id' });
-        if (!error) {
-          supabaseOk = true;
-        } else {
-          lastError = error.message;
-        }
-      } catch (err: any) {
-        lastError = err?.message || null;
-      }
-    }
-
-    // 2. Sync to Express server (/api/subscriptions/save) so public pages immediately display live prices
+  async getAllPlans(includeInactive = false, adminEmail?: string): Promise<SubscriptionPlan[]> {
     try {
-      const accessToken = await getAccessToken();
-      const res = await fetch('/api/subscriptions/save', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          plans: updatedList,
-          ...(accessToken ? { accessToken } : {})
-        })
-      });
-
-      if (res.ok) {
-        const json = await res.json().catch(() => null);
-        if (json?.updatedAt) {
-          writeLocalPlans(updatedList, json.updatedAt);
-        }
-        serverOk = true;
-      } else {
-        const errJson = await res.json().catch(() => null);
-        lastError = errJson?.error || `Erreur serveur (HTTP ${res.status}) lors de l'enregistrement des tarifs.`;
+      const params = new URLSearchParams();
+      if (includeInactive && adminEmail) {
+        params.set('includeInactive', 'true');
+        params.set('adminEmail', adminEmail);
       }
-    } catch (err: any) {
-      lastError = err?.message || lastError;
+      const url = `/api/subscriptions${params.toString() ? `?${params.toString()}` : ''}`;
+      const res = await fetch(url, { cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json?.items)) {
+          const items = json.items as SubscriptionPlan[];
+          if (!includeInactive) {
+            writeLocalPlans(items);
+          }
+          return items;
+        }
+      }
+    } catch {
+      // fallback below
     }
 
-    if (!supabaseOk && !serverOk && lastError) {
-      throw new Error(lastError);
+    const fallback = readLocalPlans();
+    return includeInactive ? fallback : fallback.filter((p) => p.isActive !== false);
+  },
+
+  async savePlan(plan: SubscriptionPlan, adminEmail: string): Promise<SubscriptionPlan> {
+    const res = await fetch('/api/admin/subscription-plans', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adminEmail, plan }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !json?.plan) {
+      throw new Error(json?.error || "Impossible d'enregistrer la formule d'abonnement.");
     }
 
-    return updatedList;
-  }
+    if (Array.isArray(json.plans)) {
+      writeLocalPlans(json.plans.filter((p: SubscriptionPlan) => p.isActive !== false));
+    }
+
+    if (isSupabaseAvailable()) {
+      try {
+        await supabase.from('subscription_plans').upsert({
+          id: json.plan.id,
+          name: json.plan.name,
+          price: json.plan.price,
+          credits: json.plan.credits,
+          validity_days: json.plan.validityDays,
+          is_single_use: Boolean(json.plan.isSingleUse),
+          is_active: Boolean(json.plan.isActive),
+          description: json.plan.description,
+          billing_cycle: json.plan.billingCycle,
+          features: json.plan.features,
+          is_highlighted: Boolean(json.plan.isHighlighted),
+          sort_order: json.plan.sortOrder || 1,
+          updated_at: new Date().toISOString(),
+        });
+      } catch {
+        // non-fatal
+      }
+    }
+
+    return json.plan as SubscriptionPlan;
+  },
+
+  async getMemberCreditSummary(
+    userId: string,
+    userEmail?: string,
+    userName?: string
+  ): Promise<MemberCreditSummary | null> {
+    if (!userId) return null;
+    try {
+      const params = new URLSearchParams({ userId });
+      if (userEmail) params.set('userEmail', userEmail);
+      if (userName) params.set('userName', userName);
+      const res = await fetch(`/api/docs-credits/me?${params.toString()}`, {
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.ok && json?.summary) {
+          return json.summary as MemberCreditSummary;
+        }
+      }
+    } catch {
+      // ignore network error
+    }
+    return null;
+  },
+
+  async registerPendingSubscriptionOrder(params: {
+    orderId: string;
+    orderNumber: string;
+    userId: string;
+    userEmail?: string;
+    userName?: string;
+    planId: string;
+    amount: number;
+    paymentMethod?: string;
+  }): Promise<void> {
+    try {
+      await fetch('/api/docs-credits/pending-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      dispatchCreditsUpdated();
+    } catch {
+      // non-fatal
+    }
+  },
+
+  async activateFromValidatedOrder(params: {
+    adminEmail: string;
+    orderId: string;
+    orderNumber: string;
+    userId: string;
+    userEmail?: string;
+    userName?: string;
+    planId: string;
+  }): Promise<{ alreadyActivated: boolean; summary: MemberCreditSummary }> {
+    const res = await fetch('/api/admin/docs-subscriptions/activate-from-order', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      throw new Error(json?.error || "Impossible d'activer l'abonnement après paiement.");
+    }
+
+    if (isSupabaseAvailable() && isValidUuid(params.userId) && json.summary?.account) {
+      const acc = json.summary.account;
+      try {
+        await supabase.from('subscriptions').upsert(
+          {
+            user_id: params.userId,
+            plan_id: acc.planId,
+            plan_name: acc.planName,
+            price: json.plan?.price || 0,
+            status: acc.status,
+            start_date: acc.activatedAt,
+            expiry_date: acc.expiresAt,
+            features: json.plan?.features || [],
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'user_id' }
+        );
+      } catch {
+        // non-fatal
+      }
+    }
+
+    dispatchCreditsUpdated();
+    return {
+      alreadyActivated: Boolean(json.alreadyActivated),
+      summary: json.summary as MemberCreditSummary,
+    };
+  },
+
+  async rejectSubscriptionOrder(orderNumber: string, adminEmail: string): Promise<void> {
+    try {
+      await fetch('/api/admin/docs-subscriptions/reject-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderNumber, adminEmail }),
+      });
+      dispatchCreditsUpdated();
+    } catch {
+      // ignore
+    }
+  },
+
+  async getAdminSubscriptionsOverview(
+    adminEmail: string
+  ): Promise<AdminDocsSubscriptionsOverview | null> {
+    if (!adminEmail) return null;
+    try {
+      const res = await fetch(
+        `/api/admin/docs-subscriptions?adminEmail=${encodeURIComponent(adminEmail)}`,
+        { cache: 'no-store' }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.ok && json?.overview) {
+          return json.overview as AdminDocsSubscriptionsOverview;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  },
+
+  async adjustMemberCredits(params: {
+    adminEmail: string;
+    userId: string;
+    userEmail?: string;
+    userName?: string;
+    delta: number;
+    reason: string;
+  }): Promise<MemberCreditSummary> {
+    const res = await fetch('/api/admin/docs-credits/adjust', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !json?.summary) {
+      throw new Error(json?.error || "Impossible d'ajuster les crédits du membre.");
+    }
+    dispatchCreditsUpdated();
+    return json.summary as MemberCreditSummary;
+  },
+
+  async setMemberSubscriptionStatus(params: {
+    adminEmail: string;
+    userId: string;
+    userEmail?: string;
+    userName?: string;
+    status: DocSubscriptionStatus;
+    reason: string;
+  }): Promise<MemberCreditSummary> {
+    const res = await fetch('/api/admin/docs-subscriptions/status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !json?.summary) {
+      throw new Error(json?.error || 'Impossible de modifier le statut de l’abonnement.');
+    }
+    dispatchCreditsUpdated();
+    return json.summary as MemberCreditSummary;
+  },
+
+  async extendMemberSubscription(params: {
+    adminEmail: string;
+    userId: string;
+    userEmail?: string;
+    userName?: string;
+    extraDays: number;
+    reason: string;
+  }): Promise<MemberCreditSummary> {
+    const res = await fetch('/api/admin/docs-subscriptions/extend', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !json?.summary) {
+      throw new Error(json?.error || "Impossible de prolonger l'abonnement.");
+    }
+    dispatchCreditsUpdated();
+    return json.summary as MemberCreditSummary;
+  },
+
+  async renewMemberSubscription(params: {
+    adminEmail: string;
+    userId: string;
+    userEmail?: string;
+    userName?: string;
+    planId?: string;
+    reason: string;
+  }): Promise<MemberCreditSummary> {
+    const res = await fetch('/api/admin/docs-subscriptions/renew', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !json?.summary) {
+      throw new Error(json?.error || "Impossible de renouveler l'abonnement.");
+    }
+    dispatchCreditsUpdated();
+    return json.summary as MemberCreditSummary;
+  },
+
+  async activateMemberPlanManually(params: {
+    adminEmail: string;
+    userId: string;
+    userEmail?: string;
+    userName?: string;
+    planId: string;
+    reason: string;
+  }): Promise<MemberCreditSummary> {
+    const res = await fetch('/api/admin/docs-subscriptions/activate-manual', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !json?.summary) {
+      throw new Error(json?.error || "Impossible d'activer manuellement l'abonnement.");
+    }
+    dispatchCreditsUpdated();
+    return json.summary as MemberCreditSummary;
+  },
+
+  async submitDocsPayment(params: {
+    orderNumber?: string;
+    userId: string;
+    userEmail?: string;
+    userName?: string;
+    payerName: string;
+    senderPhone: string;
+    planId: string;
+    amountPaid: number;
+    paymentMethod: DocsPaymentMethod;
+    transactionRef: string;
+    paymentDate: string;
+    receiptFile?: File | null;
+  }): Promise<DocsPaymentRequest> {
+    let receiptBase64: string | undefined;
+    let receiptFileName: string | undefined;
+    let receiptMimeType: string | undefined;
+
+    if (params.receiptFile) {
+      receiptFileName = params.receiptFile.name;
+      receiptMimeType = params.receiptFile.type;
+      receiptBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Impossible de lire la capture du reçu.'));
+        reader.readAsDataURL(params.receiptFile as File);
+      });
+    }
+
+    const res = await fetch('/api/docs-payments/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        orderNumber: params.orderNumber,
+        userId: params.userId,
+        userEmail: params.userEmail,
+        userName: params.userName,
+        payerName: params.payerName,
+        senderPhone: params.senderPhone,
+        planId: params.planId,
+        amountPaid: params.amountPaid,
+        paymentMethod: params.paymentMethod,
+        transactionRef: params.transactionRef,
+        paymentDate: params.paymentDate,
+        receiptBase64,
+        receiptFileName,
+        receiptMimeType,
+      }),
+    });
+
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !json?.payment) {
+      throw new Error(json?.error || "Impossible d'enregistrer votre demande de paiement.");
+    }
+
+    const payment = json.payment as DocsPaymentRequest;
+
+    if (isSupabaseAvailable() && isValidUuid(params.userId)) {
+      try {
+        await supabase.from('docs_payment_requests').insert([
+          {
+            id: payment.id,
+            order_number: payment.orderNumber,
+            user_id: payment.userId,
+            user_email: payment.userEmail || null,
+            user_name: payment.userName || null,
+            payer_name: payment.payerName,
+            sender_phone: payment.senderPhone,
+            plan_id: payment.planId,
+            plan_name: payment.planName,
+            credits_to_grant: payment.creditsToGrant,
+            validity_days: payment.validityDays,
+            amount_expected: payment.amountExpected,
+            amount_paid: payment.amountPaid,
+            payment_method: payment.paymentMethod,
+            transaction_ref: payment.transactionRef,
+            normalized_ref: payment.normalizedRef,
+            payment_date: payment.paymentDate,
+            has_receipt: payment.hasReceipt,
+            receipt_file_name: payment.receiptFileName || null,
+            status: 'pending',
+            submitted_at: payment.submittedAt,
+          },
+        ]);
+      } catch {
+        // non-fatal
+      }
+    }
+
+    dispatchCreditsUpdated();
+    return payment;
+  },
+
+  async getMemberDocsPayments(userId: string): Promise<DocsPaymentRequest[]> {
+    if (!userId) return [];
+    try {
+      const res = await fetch(
+        `/api/docs-payments/me?userId=${encodeURIComponent(userId)}`,
+        { cache: 'no-store' }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.ok && Array.isArray(json.items)) {
+          return json.items as DocsPaymentRequest[];
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  },
+
+  async getAdminDocsPayments(adminEmail: string): Promise<AdminDocsPaymentsOverview | null> {
+    if (!adminEmail) return null;
+    try {
+      const res = await fetch(
+        `/api/admin/docs-payments?adminEmail=${encodeURIComponent(adminEmail)}`,
+        { cache: 'no-store' }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.ok && json?.overview) {
+          return json.overview as AdminDocsPaymentsOverview;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  },
+
+  async validateAdminDocsPayment(
+    paymentId: string,
+    adminEmail: string
+  ): Promise<{
+    alreadyValidated: boolean;
+    payment: DocsPaymentRequest;
+    summary: MemberCreditSummary;
+    plan: SubscriptionPlan;
+  }> {
+    const res = await fetch(`/api/admin/docs-payments/${encodeURIComponent(paymentId)}/validate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adminEmail }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !json?.payment) {
+      throw new Error(json?.error || 'Impossible de valider ce paiement.');
+    }
+
+    if (isSupabaseAvailable() && isValidUuid(json.payment.userId)) {
+      try {
+        await supabase
+          .from('docs_payment_requests')
+          .update({
+            status: 'validated',
+            validated_at: json.payment.validatedAt || new Date().toISOString(),
+            validated_by: adminEmail,
+          })
+          .eq('id', json.payment.id);
+      } catch {
+        // non-fatal
+      }
+    }
+
+    dispatchCreditsUpdated();
+    return {
+      alreadyValidated: Boolean(json.alreadyValidated),
+      payment: json.payment as DocsPaymentRequest,
+      summary: json.summary as MemberCreditSummary,
+      plan: json.plan as SubscriptionPlan,
+    };
+  },
+
+  async rejectAdminDocsPayment(
+    paymentId: string,
+    adminEmail: string,
+    rejectionReason: string
+  ): Promise<DocsPaymentRequest> {
+    const res = await fetch(`/api/admin/docs-payments/${encodeURIComponent(paymentId)}/reject`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adminEmail, rejectionReason }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !json?.payment) {
+      throw new Error(json?.error || 'Impossible de refuser ce paiement.');
+    }
+
+    if (isSupabaseAvailable() && isValidUuid(json.payment.userId)) {
+      try {
+        await supabase
+          .from('docs_payment_requests')
+          .update({
+            status: 'rejected',
+            validated_at: json.payment.validatedAt || new Date().toISOString(),
+            validated_by: adminEmail,
+            rejection_reason: json.payment.rejectionReason || rejectionReason,
+          })
+          .eq('id', json.payment.id);
+      } catch {
+        // non-fatal
+      }
+    }
+
+    dispatchCreditsUpdated();
+    return json.payment as DocsPaymentRequest;
+  },
+
+  getDocsReceiptUrl(
+    paymentId: string,
+    auth: { adminEmail?: string; userId?: string }
+  ): string {
+    const params = new URLSearchParams();
+    if (auth.adminEmail) params.set('adminEmail', auth.adminEmail);
+    if (auth.userId) params.set('userId', auth.userId);
+    return `/api/docs-payments/${encodeURIComponent(paymentId)}/receipt?${params.toString()}`;
+  },
+
+  getPaymentReceiptPdfUrl(
+    paymentId: string,
+    auth: { adminEmail?: string; userId?: string }
+  ): string {
+    const params = new URLSearchParams();
+    if (auth.adminEmail) params.set('adminEmail', auth.adminEmail);
+    if (auth.userId) params.set('userId', auth.userId);
+    return `/api/docs-payments/${encodeURIComponent(paymentId)}/invoice-pdf?${params.toString()}`;
+  },
+
+  async downloadPaymentReceiptPdf(
+    paymentId: string,
+    auth: { adminEmail?: string; userId?: string },
+    receiptNumber?: string
+  ): Promise<void> {
+    const url = this.getPaymentReceiptPdfUrl(paymentId, auth);
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => null);
+      throw new Error(
+        errJson?.error || 'Impossible de télécharger le reçu PDF officiel de ce paiement.'
+      );
+    }
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = `recu-${(receiptNumber || paymentId).replace(/[^A-Za-z0-9-_]/g, '_')}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+  },
+
+  async getUserSubscription(userId: string): Promise<UserSubscription> {
+    const summary = await this.getMemberCreditSummary(userId);
+    const plan =
+      SUBSCRIPTION_PLANS.find((p) => p.id === summary?.account.planId) ||
+      SUBSCRIPTION_PLANS[0];
+    return {
+      id: `sub-${userId}`,
+      userId,
+      planId: summary?.account.planId || 'free',
+      planName: summary?.account.planName || 'Offre gratuite',
+      price: plan.price,
+      status: summary?.account.status === 'suspended' ? 'cancelled' : summary?.account.status || 'active',
+      startDate: summary?.account.activatedAt || new Date().toISOString(),
+      expiryDate: summary?.account.expiresAt || null,
+      features: plan.features,
+    };
+  },
 };

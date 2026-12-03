@@ -8,10 +8,10 @@ interface ProtectedRouteProps {
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
-  const { user, loading } = useAuth();
+  const { user, profile, loading, isConfigured } = useAuth();
   const location = useLocation();
 
-  if (loading) {
+  if (loading || (isConfigured && user && !profile)) {
     return (
       <div className="min-h-screen bg-brand-grey flex flex-col items-center justify-center p-6 text-center">
         <Loader2 className="animate-spin text-brand-green mb-4" size={36} />

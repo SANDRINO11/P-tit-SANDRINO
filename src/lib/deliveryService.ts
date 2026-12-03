@@ -1,723 +1,832 @@
-import { supabase, isSupabaseConfigured } from './supabase';
-import { adminService, AdminOrder } from './adminService';
-import { PRODUCTS } from '../data/products';
-import { productService } from './productService';
+import { supabase, isSupabaseAvailable } from './supabase';
+import {
+  DEFAULT_PAYMENT_SETTINGS,
+  PaymentSettings,
+  Order,
+  OrderItem,
+  PaymentDeclaration,
+  PurchasedProduct,
+  MemberNotification,
+  SUBSCRIPTION_PLANS,
+} from '../types/sandrino';
 import { subscriptionService } from './subscriptionService';
-import { SUBSCRIPTION_PLANS, SubscriptionPlan } from '../data/subscriptions';
-import { PurchasedProduct, MemberSubscriptionDetails, MemberNotification, Order } from '../data/member';
 
-const LOCAL_PURCHASED_PRODUCTS_KEY = 'sandrino_purchased_products';
-const LOCAL_SUBSCRIPTIONS_KEY = 'sandrino_subscriptions';
-const LOCAL_NOTIFICATIONS_KEY = 'sandrino_member_notifications';
 const LOCAL_ORDERS_KEY = 'sandrino_orders';
+const LOCAL_DECLARATIONS_KEY = 'sandrino_payment_declarations';
+const LOCAL_PURCHASES_KEY = 'sandrino_purchased_products';
+const LOCAL_NOTIFS_KEY = 'sandrino_member_notifications';
+const LOCAL_PAYMENT_SETTINGS_KEY = 'sandrino_payment_settings';
+
+const isValidUuid = (id?: string | null): boolean =>
+  Boolean(id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
+
+function readLocalList<T>(key: string): T[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as T[]) : [];
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+function writeLocalList<T>(key: string, items: T[]): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(items));
+  } catch {
+    // ignore
+  }
+}
 
 export const deliveryService = {
-  // 1. ATOMIC VALIDATION AND AUTOMATED DELIVERY (PART 12)
-  async validateAndDeliver(
-    order: AdminOrder,
-    adminUser: { id: string; email: string; name?: string }
-  ) {
-    if (!order) throw new Error("Commande invalide.");
-
-    // IDEMPOTENCY CHECK: Prevent double validation
-    if (order.paymentStatus === 'paid_validated') {
-      throw new Error(`La commande ${order.orderNumber} a déjà été validée précédemment.`);
-    }
-
-    const validatedAt = new Date().toISOString();
-    const updatedDetails = {
-      ...(order.paymentDetails || {}),
-      validatedAt,
-      validatedBy: adminUser.email || adminUser.id
-    };
-
-    // A. UPDATE ORDER IN SUPABASE
-    const isOrderUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(order.id);
-    if (isSupabaseConfigured && isOrderUuid) {
-      try {
-        await supabase
-          .from('orders')
-          .update({
-            payment_status: 'paid_validated',
-            order_status: 'completed',
-            payment_details: updatedDetails,
-            updated_at: validatedAt
-          })
-          .eq('id', order.id);
-
-        // Update declaration record
-        await supabase
-          .from('payment_declarations')
-          .update({
-            status: 'paid_validated',
-            admin_note: `Paiement validé et accès livrés par ${adminUser.email}`
-          })
-          .eq('order_id', order.id);
-      } catch (e) {
-        console.warn("Notice updating order in Supabase:", e);
-      }
-    }
-
-    // Also update order in local storage fallback
-    this.updateLocalOrder(order.id, 'paid_validated', 'completed', updatedDetails);
-
-    // B. IDENTIFY ORDER TYPE AND DELIVER ACCORDINGLY
-    const deliveredProducts: string[] = [];
-    let activatedSubscription: string | null = null;
-
-    for (const item of order.items) {
-      // CAS A: DIGITAL PRODUCT
-      if (item.itemType === 'product' || (!item.itemType && !['standard', 'premium', 'free'].includes(item.productId))) {
-        await this.deliverDigitalProduct(order, item, validatedAt);
-        deliveredProducts.push(item.productName);
-      }
-
-      // CAS B: SUBSCRIPTION FORMULA
-      if (item.itemType === 'subscription' || ['standard', 'premium'].includes(item.productId)) {
-        const livePlans = await subscriptionService.getPlans().catch(() => SUBSCRIPTION_PLANS);
-        const plan = livePlans.find(p => p.id === item.productId) || SUBSCRIPTION_PLANS.find(p => p.id === item.productId);
-        if (plan) {
-          await this.activateSubscription(order.userId, plan, validatedAt);
-          activatedSubscription = plan.name;
+  async getPaymentSettings(): Promise<PaymentSettings> {
+    try {
+      const res = await fetch('/api/payment-settings', { cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.ok && json?.settings) {
+          const merged = { ...DEFAULT_PAYMENT_SETTINGS, ...json.settings };
+          try {
+            localStorage.setItem(LOCAL_PAYMENT_SETTINGS_KEY, JSON.stringify(merged));
+          } catch {
+            // ignore
+          }
+          return merged;
         }
       }
+    } catch {
+      // fallback below
     }
 
-    // If order items were general but order had a subscription
-    if (order.items.length === 0) {
-      // Fallback
-      deliveredProducts.push('Ressource numérique');
-    }
-
-    // C. CREATE IN-APP NOTIFICATION IN MEMBER SPACE
-    let notificationTitle = 'Paiement vérifié et validé';
-    let notificationMessage = `Votre paiement pour la commande ${order.orderNumber} (${order.totalAmount.toLocaleString('fr-FR')} FCFA) a été vérifié et validé avec succès.`;
-
-    if (deliveredProducts.length > 0) {
-      notificationMessage += ` Vos ressources numériques (${deliveredProducts.join(', ')}) sont maintenant disponibles au téléchargement dans votre espace personnel.`;
-    }
-    if (activatedSubscription) {
-      notificationMessage += ` Votre adhésion ${activatedSubscription} a été activée.`;
-    }
-
-    await this.createNotification({
-      userId: order.userId,
-      orderId: order.id,
-      type: 'payment_validated',
-      title: notificationTitle,
-      message: notificationMessage,
-      createdAt: validatedAt
-    });
-
-    // D. LOG TO AUDIT TRAIL
-    await adminService.logAudit({
-      action: 'Paiement Validé & Livraison Effectuée',
-      target_type: 'payment',
-      target_id: order.id,
-      admin_id: adminUser.id,
-      admin_email: adminUser.email,
-      details: {
-        orderNumber: order.orderNumber,
-        amount: order.totalAmount,
-        deliveredProducts,
-        activatedSubscription,
-        validatedAt
-      }
-    });
-
-    // E. SEND AUTOMATIC CONFIRMATION EMAIL VIA SERVER-SIDE PROVIDER (Resend / SendGrid)
-    let emailResult: { sent: boolean; configured: boolean; provider?: string | null; message?: string; error?: string } = {
-      sent: false,
-      configured: false,
-      message: "Adresse e-mail du client introuvable pour l'envoi."
-    };
-
-    try {
-      let recipientEmail = order.userEmail;
-      let recipientName = order.userName;
-
-      if (!recipientEmail && isSupabaseConfigured && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(order.userId)) {
-        const { data: userProf } = await supabase
-          .from('profiles')
-          .select('email, full_name')
-          .eq('id', order.userId)
+    if (isSupabaseAvailable()) {
+      try {
+        const { data } = await supabase
+          .from('payment_settings')
+          .select('settings')
+          .eq('id', 'default')
           .maybeSingle();
-        if (userProf?.email) {
-          recipientEmail = userProf.email;
-          recipientName = recipientName || userProf.full_name;
+
+        if (data?.settings) {
+          const merged = { ...DEFAULT_PAYMENT_SETTINGS, ...data.settings };
+          localStorage.setItem(LOCAL_PAYMENT_SETTINGS_KEY, JSON.stringify(merged));
+          return merged;
         }
+      } catch {
+        // fallback below
       }
-
-      if (recipientEmail) {
-        let accessToken: string | undefined;
-        if (isSupabaseConfigured) {
-          const { data: sessionData } = await supabase.auth.getSession();
-          accessToken = sessionData?.session?.access_token;
-        }
-
-        const emailRes = await fetch('/api/emails/payment-validated', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            recipientEmail,
-            recipientName,
-            orderNumber: order.orderNumber,
-            totalAmount: order.totalAmount,
-            paymentMethod: order.paymentMethod,
-            deliveredProducts,
-            activatedSubscription,
-            validatedAt,
-            ...(accessToken ? { accessToken } : {})
-          })
-        });
-
-        const parsed = await emailRes.json().catch(() => null);
-        if (parsed) {
-          emailResult = parsed;
-        }
-      }
-    } catch (emailErr: any) {
-      emailResult = {
-        sent: false,
-        configured: false,
-        error: emailErr?.message || "Impossible de joindre le service d'envoi d'e-mail."
-      };
     }
 
-    return {
-      success: true,
-      deliveredProducts,
-      activatedSubscription,
-      emailResult
-    };
+    try {
+      const raw = localStorage.getItem(LOCAL_PAYMENT_SETTINGS_KEY);
+      if (raw) {
+        return { ...DEFAULT_PAYMENT_SETTINGS, ...JSON.parse(raw) };
+      }
+    } catch {
+      // ignore
+    }
+
+    return DEFAULT_PAYMENT_SETTINGS;
   },
 
-  // 2. REJECT PAYMENT WITH CLEAR MOTIF
-  async rejectPayment(
-    order: AdminOrder,
-    adminUser: { id: string; email: string },
-    refusalReason: string
-  ) {
-    if (!order) throw new Error("Commande invalide.");
-    if (order.paymentStatus === 'failed_cancelled') {
-      throw new Error(`La commande ${order.orderNumber} a déjà été refusée précédemment.`);
+  getLocalPaymentSettingsSync(): PaymentSettings {
+    try {
+      const raw = localStorage.getItem(LOCAL_PAYMENT_SETTINGS_KEY);
+      if (raw) {
+        return { ...DEFAULT_PAYMENT_SETTINGS, ...JSON.parse(raw) };
+      }
+    } catch {
+      // ignore
     }
+    return DEFAULT_PAYMENT_SETTINGS;
+  },
 
-    const refusedAt = new Date().toISOString();
-    const updatedDetails = {
-      ...(order.paymentDetails || {}),
-      refusedAt,
-      refusedBy: adminUser.email,
-      refusalReason: refusalReason.trim()
+  async createOrder(params: {
+    userId: string;
+    userEmail?: string;
+    userName?: string;
+    items: OrderItem[];
+    totalAmount: number;
+    paymentMethod?: string;
+  }): Promise<Order> {
+    const now = new Date().toISOString();
+    const orderNumber = `SND-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+    const localId = `ord-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+    const newOrder: Order = {
+      id: localId,
+      orderNumber,
+      userId: params.userId,
+      userEmail: params.userEmail,
+      userName: params.userName,
+      items: params.items,
+      totalAmount: Math.max(0, Math.round(params.totalAmount)),
+      orderStatus: 'pending',
+      paymentStatus: 'pending_payment',
+      paymentMethod: params.paymentMethod,
+      createdAt: now,
+      updatedAt: now,
     };
 
-    const isOrderUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(order.id);
-    if (isSupabaseConfigured && isOrderUuid) {
+    if (isSupabaseAvailable() && isValidUuid(params.userId)) {
       try {
-        await supabase
+        const { data, error } = await supabase
           .from('orders')
-          .update({
-            payment_status: 'failed_cancelled',
-            order_status: 'cancelled',
-            payment_details: updatedDetails,
-            updated_at: refusedAt
-          })
-          .eq('id', order.id);
-
-        await supabase
-          .from('payment_declarations')
-          .update({
-            status: 'failed_cancelled',
-            admin_note: `Refusé par ${adminUser.email} : ${refusalReason}`
-          })
-          .eq('order_id', order.id);
-      } catch (e) {
-        console.warn("Notice updating order rejection in Supabase:", e);
-      }
-    }
-
-    // Update local storage fallback
-    this.updateLocalOrder(order.id, 'failed_cancelled', 'cancelled', updatedDetails);
-
-    // Create in-app member notification
-    await this.createNotification({
-      userId: order.userId,
-      orderId: order.id,
-      type: 'payment_rejected',
-      title: 'Déclaration de paiement non validée',
-      message: `Votre déclaration de paiement pour la commande ${order.orderNumber} n'a pas pu être validée. Motif : ${refusalReason}. Aucun montant n'a été prélevé sur vos accès. Veuillez vérifier les détails de votre transaction ou contacter notre assistance.`,
-      createdAt: refusedAt
-    });
-
-    // Log to audit
-    await adminService.logAudit({
-      action: 'Paiement Refusé',
-      target_type: 'payment',
-      target_id: order.id,
-      admin_id: adminUser.id,
-      admin_email: adminUser.email,
-      details: {
-        orderNumber: order.orderNumber,
-        amount: order.totalAmount,
-        refusalReason,
-        refusedAt
-      }
-    });
-
-    return true;
-  },
-
-  // 3. CAS A: DELIVER DIGITAL PRODUCT
-  async deliverDigitalProduct(order: AdminOrder, item: any, validatedAt: string) {
-    const liveCatalog = await productService.getProducts().catch(() => PRODUCTS);
-    const matchedProduct = liveCatalog.find(p => p.id === item.productId) || PRODUCTS.find(p => p.id === item.productId);
-    const resolvedFilePath = matchedProduct?.filePath || item.filePath || `products/${item.productId}.pdf`;
-
-    const newPurchasedProduct: PurchasedProduct = {
-      id: `pur-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      productId: item.productId,
-      productName: item.productName || matchedProduct?.name || 'Guide Pratique SANDRINO',
-      category: matchedProduct?.category || 'Guides pratiques',
-      image: matchedProduct?.image || item.image || '/src/assets/images/shop_banner_learning_resources_1794250357467.jpg',
-      format: matchedProduct?.format || item.format || 'PDF',
-      purchaseDate: validatedAt,
-      orderId: order.id,
-      fileAvailable: true,
-      filePath: resolvedFilePath
-    };
-
-    // Save in Supabase
-    const isUserUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(order.userId);
-    if (isSupabaseConfigured && isUserUuid) {
-      try {
-        await supabase
-          .from('purchased_products')
-          .insert([{
-            user_id: order.userId,
-            product_id: newPurchasedProduct.productId,
-            product_name: newPurchasedProduct.productName,
-            category: newPurchasedProduct.category,
-            image: newPurchasedProduct.image,
-            format: newPurchasedProduct.format,
-            purchase_date: validatedAt,
-            order_id: order.id,
-            file_available: true,
-            file_path: newPurchasedProduct.filePath
-          }]);
-      } catch (err) {
-        console.error('Error inserting into purchased_products:', err);
-      }
-    }
-
-    // Save in local storage fallback
-    try {
-      const stored = localStorage.getItem(LOCAL_PURCHASED_PRODUCTS_KEY);
-      const list: Array<PurchasedProduct & { userId: string }> = stored ? JSON.parse(stored) : [];
-      // Prevent duplicates
-      const exists = list.some(p => p.userId === order.userId && p.productId === item.productId && p.orderId === order.id);
-      if (!exists) {
-        list.unshift({ ...newPurchasedProduct, userId: order.userId });
-        localStorage.setItem(LOCAL_PURCHASED_PRODUCTS_KEY, JSON.stringify(list));
-      }
-    } catch (e) {}
-  },
-
-  // 4. CAS B: ACTIVATE SUBSCRIPTION
-  async activateSubscription(userId: string, plan: SubscriptionPlan, validatedAt: string) {
-    // Calculate real expiry date based on plan billingCycle or id
-    let expiryDate: string | undefined = undefined;
-    const cycle = (plan.billingCycle || '').toLowerCase();
-    if (plan.id !== 'free' && !cycle.includes('vie')) {
-      let days = plan.id === 'premium' ? 365 : 30;
-      if (cycle.includes('annuel') || cycle.includes('an')) {
-        days = 365;
-      } else if (cycle.includes('trimest')) {
-        days = 90;
-      } else if (cycle.includes('semest')) {
-        days = 180;
-      } else if (cycle.includes('mens')) {
-        days = 30;
-      }
-      expiryDate = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
-    }
-
-    const subscriptionDetails: MemberSubscriptionDetails = {
-      id: `sub-${Date.now()}`,
-      planId: plan.id as any,
-      planName: plan.name,
-      price: plan.price,
-      status: 'active',
-      startDate: validatedAt,
-      expiryDate,
-      features: plan.features
-    };
-
-    // Save in Supabase
-    const isUserUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId);
-    if (isSupabaseConfigured && isUserUuid) {
-      try {
-        const { error: subUpsertError } = await supabase
-          .from('subscriptions')
-          .upsert(
+          .insert([
             {
-              user_id: userId,
-              plan_id: plan.id,
-              plan_name: plan.name,
-              price: plan.price,
-              status: 'active',
-              start_date: validatedAt,
-              expiry_date: expiryDate ?? null,
-              features: plan.features,
-              updated_at: validatedAt
+              order_number: orderNumber,
+              user_id: params.userId,
+              items: params.items,
+              total_amount: newOrder.totalAmount,
+              order_status: 'pending',
+              payment_status: 'pending_payment',
+              payment_method: params.paymentMethod || null,
+              created_at: now,
+              updated_at: now,
             },
-            { onConflict: 'user_id' }
-          );
-        if (subUpsertError) {
-          console.warn('Notice updating subscriptions table in Supabase:', subUpsertError.message);
+          ])
+          .select()
+          .single();
+
+        if (!error && data) {
+          newOrder.id = data.id;
         }
-      } catch (err) {
-        console.error('Error updating subscriptions table:', err);
+      } catch {
+        // fallback to local
       }
     }
 
-    // Save in local storage fallback
-    try {
-      const stored = localStorage.getItem(LOCAL_SUBSCRIPTIONS_KEY);
-      const map: Record<string, MemberSubscriptionDetails> = stored ? JSON.parse(stored) : {};
-      map[userId] = subscriptionDetails;
-      localStorage.setItem(LOCAL_SUBSCRIPTIONS_KEY, JSON.stringify(map));
-    } catch (e) {}
+    const list = readLocalList<Order>(LOCAL_ORDERS_KEY);
+    list.unshift(newOrder);
+    writeLocalList(LOCAL_ORDERS_KEY, list);
+
+    fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ order: newOrder }),
+    }).catch(() => {});
+
+    return newOrder;
   },
 
-  // 5. CREATE NOTIFICATION
-  async createNotification(notification: Omit<MemberNotification, 'id' | 'isRead'>) {
-    const newNotif: MemberNotification = {
-      ...notification,
-      id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      isRead: false
-    };
+  async submitPaymentDeclaration(params: {
+    order: Order;
+    paymentMethod: string;
+    senderPhone: string;
+    amountSent: number;
+    transactionRef?: string;
+    paymentDate: string;
+    receiptFile?: File | null;
+  }): Promise<PaymentDeclaration> {
+    const now = new Date().toISOString();
+    let receiptUrl: string | undefined;
 
-    // Save in Supabase
-    const isUserUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(notification.userId);
-    if (isSupabaseConfigured && isUserUuid) {
-      try {
-        await supabase
-          .from('member_notifications')
-          .insert([{
-            user_id: notification.userId,
-            order_id: notification.orderId,
-            type: notification.type,
-            title: notification.title,
-            message: notification.message,
-            created_at: notification.createdAt,
-            is_read: false
-          }]);
-      } catch (e) {}
+    if (params.receiptFile) {
+      if (isSupabaseAvailable() && isValidUuid(params.order.userId)) {
+        try {
+          const ext = params.receiptFile.name.split('.').pop() || 'png';
+          const path = `receipts/${params.order.userId}/${Date.now()}.${ext}`;
+          const { error: uploadErr } = await supabase.storage
+            .from('private_receipts')
+            .upload(path, params.receiptFile);
+          if (!uploadErr) {
+            receiptUrl = path;
+          }
+        } catch {
+          // ignore storage upload failure
+        }
+      } else {
+        receiptUrl = params.receiptFile.name;
+      }
     }
 
-    // Save in local storage fallback
-    try {
-      const stored = localStorage.getItem(LOCAL_NOTIFICATIONS_KEY);
-      const list: MemberNotification[] = stored ? JSON.parse(stored) : [];
-      list.unshift(newNotif);
-      localStorage.setItem(LOCAL_NOTIFICATIONS_KEY, JSON.stringify(list.slice(0, 50)));
-    } catch (e) {}
+    const declaration: PaymentDeclaration = {
+      id: `decl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      orderId: params.order.id,
+      orderNumber: params.order.orderNumber,
+      userId: params.order.userId,
+      userEmail: params.order.userEmail,
+      userName: params.order.userName,
+      paymentMethod: params.paymentMethod,
+      senderPhone: params.senderPhone.trim(),
+      amountSent: params.amountSent,
+      transactionRef: params.transactionRef?.trim() || undefined,
+      paymentDate: params.paymentDate,
+      receiptUrl,
+      status: 'payment_declared',
+      createdAt: now,
+    };
+
+    if (isSupabaseAvailable() && isValidUuid(params.order.userId)) {
+      try {
+        const { data, error } = await supabase
+          .from('payment_declarations')
+          .insert([
+            {
+              order_id: params.order.id,
+              order_number: params.order.orderNumber,
+              user_id: params.order.userId,
+              user_email: params.order.userEmail || null,
+              payment_method: params.paymentMethod,
+              sender_phone: declaration.senderPhone,
+              amount_sent: declaration.amountSent,
+              transaction_ref: declaration.transactionRef || null,
+              payment_date: params.paymentDate,
+              receipt_url: receiptUrl || null,
+              status: 'payment_declared',
+            },
+          ])
+          .select()
+          .single();
+
+        if (!error && data) {
+          declaration.id = data.id;
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
+    const declarations = readLocalList<PaymentDeclaration>(LOCAL_DECLARATIONS_KEY);
+    declarations.unshift(declaration);
+    writeLocalList(LOCAL_DECLARATIONS_KEY, declarations);
+
+    // Update local order status
+    const orders = readLocalList<Order>(LOCAL_ORDERS_KEY);
+    const updatedOrders = orders.map((o) =>
+      o.id === params.order.id || o.orderNumber === params.order.orderNumber
+        ? {
+            ...o,
+            paymentStatus: 'payment_declared' as const,
+            paymentMethod: params.paymentMethod,
+            paymentDetails: {
+              senderPhone: declaration.senderPhone,
+              transactionRef: declaration.transactionRef,
+              paymentDate: declaration.paymentDate,
+              receiptUrl,
+            },
+            updatedAt: now,
+          }
+        : o
+    );
+    writeLocalList(LOCAL_ORDERS_KEY, updatedOrders);
+
+    fetch('/api/payment-declarations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ declaration }),
+    }).catch(() => {});
+
+    await this.createNotification({
+      userId: params.order.userId,
+      orderId: params.order.id,
+      type: 'info',
+      title: `Paiement déclaré (${params.order.orderNumber})`,
+      message: `Votre déclaration ${params.paymentMethod} de ${params.amountSent.toLocaleString('fr-FR')} FCFA a bien été transmise pour validation.`,
+    });
+
+    return declaration;
   },
 
-  // 6. GET MEMBER COMPLETE DELIVERY DATA
-  async getMemberDeliveryData(userId: string) {
-    let purchasedProducts: PurchasedProduct[] = [];
-    let subscription: MemberSubscriptionDetails | null = null;
-    let orders: Order[] = [];
-    let notifications: MemberNotification[] = [];
+  async getMemberOrders(userId: string): Promise<Order[]> {
+    let list: Order[] = [];
 
-    // 1. Try Supabase
-    if (isSupabaseConfigured) {
+    try {
+      const res = await fetch(`/api/orders?userId=${encodeURIComponent(userId)}`, {
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.ok && Array.isArray(json.orders)) {
+          list = json.orders as Order[];
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    if (isSupabaseAvailable() && isValidUuid(userId)) {
       try {
-        // Orders
-        const { data: dbOrders } = await supabase
+        const { data, error } = await supabase
           .from('orders')
           .select('*')
           .eq('user_id', userId)
           .order('created_at', { ascending: false });
 
-        if (dbOrders && dbOrders.length > 0) {
-          orders = dbOrders.map((o: any) => ({
-            id: o.id,
-            orderNumber: o.order_number,
-            userId: o.user_id,
-            createdAt: o.created_at,
-            items: o.items || [],
-            totalAmount: o.total_amount || 0,
-            orderStatus: o.order_status || 'pending',
-            paymentStatus: o.payment_status || 'pending_payment',
-            paymentMethod: o.payment_method,
-            paymentDetails: o.payment_details
-          }));
+        if (!error && data) {
+          for (const o of data as any[]) {
+            if (!list.some((x) => x.orderNumber === o.order_number || x.id === o.id)) {
+              list.push({
+                id: o.id,
+                orderNumber: o.order_number,
+                userId: o.user_id,
+                items: Array.isArray(o.items) ? o.items : [],
+                totalAmount: Number(o.total_amount) || 0,
+                orderStatus: o.order_status || 'pending',
+                paymentStatus: o.payment_status || 'pending_payment',
+                paymentMethod: o.payment_method || undefined,
+                paymentDetails: o.payment_details || undefined,
+                createdAt: o.created_at,
+                updatedAt: o.updated_at,
+              });
+            }
+          }
         }
+      } catch {
+        // ignore
+      }
+    }
 
-        // Purchased products
-        const { data: dbProducts } = await supabase
+    const local = readLocalList<Order>(LOCAL_ORDERS_KEY).filter((o) => o.userId === userId);
+    for (const item of local) {
+      if (!list.some((o) => o.orderNumber === item.orderNumber || o.id === item.id)) {
+        list.push(item);
+      }
+    }
+
+    return list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  },
+
+  async deleteOrder(order: Order, userId: string): Promise<void> {
+    if (!userId || order.userId !== userId) {
+      throw new Error('Vous ne pouvez supprimer que vos propres commandes.');
+    }
+
+    const res = await fetch(
+      `/api/orders/${encodeURIComponent(order.id)}?userId=${encodeURIComponent(
+        userId
+      )}&orderNumber=${encodeURIComponent(order.orderNumber)}`,
+      { method: 'DELETE' }
+    );
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      throw new Error(json?.error || 'Impossible de supprimer cette commande.');
+    }
+
+    const nextOrders = readLocalList<Order>(LOCAL_ORDERS_KEY).filter(
+      (o) => o.id !== order.id && o.orderNumber !== order.orderNumber
+    );
+    writeLocalList(LOCAL_ORDERS_KEY, nextOrders);
+
+    const nextDecls = readLocalList<PaymentDeclaration>(LOCAL_DECLARATIONS_KEY).filter(
+      (d) => d.orderId !== order.id && d.orderNumber !== order.orderNumber
+    );
+    writeLocalList(LOCAL_DECLARATIONS_KEY, nextDecls);
+
+    if (isSupabaseAvailable() && isValidUuid(userId)) {
+      try {
+        await supabase
+          .from('payment_declarations')
+          .delete()
+          .eq('order_number', order.orderNumber)
+          .eq('user_id', userId);
+        await supabase
+          .from('orders')
+          .delete()
+          .eq('order_number', order.orderNumber)
+          .eq('user_id', userId);
+      } catch {
+        // non-fatal
+      }
+    }
+  },
+
+  async getPurchasedProducts(userId: string): Promise<PurchasedProduct[]> {
+    let list: PurchasedProduct[] = [];
+
+    if (isSupabaseAvailable() && isValidUuid(userId)) {
+      try {
+        const { data, error } = await supabase
           .from('purchased_products')
           .select('*')
           .eq('user_id', userId)
           .order('purchase_date', { ascending: false });
 
-        if (dbProducts && dbProducts.length > 0) {
-          purchasedProducts = dbProducts.map((p: any) => ({
+        if (!error && data) {
+          list = data.map((p: any) => ({
             id: p.id,
+            userId: p.user_id,
             productId: p.product_id,
             productName: p.product_name,
-            category: p.category || 'Guides pratiques',
-            image: p.image || '/src/assets/images/shop_banner_learning_resources_1794250357467.jpg',
-            format: p.format || 'PDF',
-            purchaseDate: p.purchase_date,
+            category: p.category,
+            image: p.image,
+            format: p.format,
             orderId: p.order_id,
             fileAvailable: Boolean(p.file_available),
-            filePath: p.file_path
+            filePath: p.file_path,
+            purchaseDate: p.purchase_date,
           }));
         }
+      } catch {
+        // ignore
+      }
+    }
 
-        // Subscriptions
-        const { data: dbSub } = await supabase
-          .from('subscriptions')
-          .select('*')
-          .eq('user_id', userId)
-          .single();
+    const local = readLocalList<PurchasedProduct>(LOCAL_PURCHASES_KEY).filter(
+      (p) => p.userId === userId
+    );
+    for (const item of local) {
+      if (!list.some((p) => p.productId === item.productId && p.orderId === item.orderId)) {
+        list.push(item);
+      }
+    }
 
-        if (dbSub) {
-          subscription = {
-            id: dbSub.id,
-            planId: dbSub.plan_id || 'free',
-            planName: dbSub.plan_name || 'Formule Gratuite',
-            price: dbSub.price || 0,
-            status: dbSub.status || 'active',
-            startDate: dbSub.start_date || dbSub.created_at,
-            expiryDate: dbSub.expiry_date,
-            features: dbSub.features || []
+    return list;
+  },
+
+  async unlockOrderItemsForMember(
+    order: Order,
+    adminEmail = ''
+  ): Promise<void> {
+    const now = new Date().toISOString();
+    const purchases = readLocalList<PurchasedProduct>(LOCAL_PURCHASES_KEY);
+
+    for (const item of order.items) {
+      if (item.type === 'product') {
+        const already = purchases.some(
+          (p) => p.userId === order.userId && p.productId === item.id && p.orderId === order.id
+        );
+        if (!already) {
+          let catalogMatch: { filePath?: string; fileUrl?: string; fileName?: string; category?: string } = {};
+          try {
+            const rawCatalog = localStorage.getItem('sandrino_products_catalog');
+            if (rawCatalog) {
+              const parsed = JSON.parse(rawCatalog);
+              if (Array.isArray(parsed)) {
+                const found = parsed.find((p: any) => p.id === item.id);
+                if (found) {
+                  catalogMatch = {
+                    filePath: found.filePath,
+                    fileUrl: found.fileUrl,
+                    fileName: found.fileName,
+                    category: found.category,
+                  };
+                }
+              }
+            }
+          } catch {
+            // ignore
+          }
+
+          const entry: PurchasedProduct = {
+            id: `pur-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            userId: order.userId,
+            productId: item.id,
+            productName: item.title,
+            category: catalogMatch.category || 'Ressource numérique',
+            image: item.image || 'shop_banner',
+            format: item.format || 'PDF',
+            orderId: order.id,
+            fileAvailable: true,
+            filePath: catalogMatch.filePath || `products/${item.id}.pdf`,
+            fileUrl: catalogMatch.fileUrl,
+            fileName: catalogMatch.fileName,
+            purchaseDate: now,
           };
-        }
+          purchases.unshift(entry);
 
-        // Notifications
-        const { data: dbNotifs } = await supabase
+          if (isSupabaseAvailable() && isValidUuid(order.userId)) {
+            try {
+              await supabase.from('purchased_products').insert([
+                {
+                  user_id: order.userId,
+                  product_id: item.id,
+                  product_name: item.title,
+                  category: entry.category,
+                  image: entry.image,
+                  format: entry.format,
+                  order_id: order.id,
+                  file_available: true,
+                  file_path: entry.filePath,
+                  purchase_date: now,
+                },
+              ]);
+            } catch {
+              // ignore
+            }
+          }
+        }
+      } else if (item.type === 'subscription') {
+        await subscriptionService.activateFromValidatedOrder({
+          adminEmail,
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          userId: order.userId,
+          userEmail: order.userEmail,
+          userName: order.userName,
+          planId: item.id,
+        });
+      }
+    }
+
+    writeLocalList(LOCAL_PURCHASES_KEY, purchases);
+  },
+
+  async downloadProductResource(product: PurchasedProduct): Promise<void> {
+    if (isSupabaseAvailable() && product.filePath) {
+      try {
+        const { data } = await supabase.storage
+          .from('digital-products')
+          .createSignedUrl(product.filePath, 120);
+        if (data?.signedUrl) {
+          const link = document.createElement('a');
+          link.href = data.signedUrl;
+          link.download = product.fileName || `${product.productName}.pdf`;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          return;
+        }
+      } catch {
+        // fallback to direct fileUrl or generated resource pack
+      }
+    }
+
+    if (product.fileUrl) {
+      const link = document.createElement('a');
+      link.href = product.fileUrl;
+      link.download = product.fileName || `${product.productName}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      return;
+    }
+
+    const content = [
+      '====================================================================',
+      'SANDRINO — RESSOURCE NUMÉRIQUE OFFICIELLE',
+      '====================================================================',
+      `Document : ${product.productName}`,
+      `Format   : ${product.format || 'Guide Numérique'}`,
+      `Date     : ${new Date(product.purchaseDate).toLocaleDateString('fr-FR')}`,
+      `Référence commande : ${product.orderId || 'Accès Membre'}`,
+      '',
+      'Merci pour votre confiance envers SANDRINO (Pétit SANDRINO).',
+      'Support & accompagnement : contact@sandrino.tg | +22892395727',
+      '====================================================================',
+    ].join('\n');
+
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${product.productName.toLowerCase().replace(/[^a-z0-9]+/gi, '-')}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  },
+
+  async createNotification(params: {
+    userId: string;
+    orderId?: string;
+    type: MemberNotification['type'];
+    title: string;
+    message: string;
+  }): Promise<void> {
+    if (!params.userId) return;
+    const now = new Date().toISOString();
+    const notif: MemberNotification = {
+      id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      userId: params.userId,
+      orderId: params.orderId,
+      type: params.type,
+      title: params.title,
+      message: params.message,
+      isRead: false,
+      createdAt: now,
+    };
+
+    const list = readLocalList<MemberNotification>(LOCAL_NOTIFS_KEY);
+    list.unshift(notif);
+    writeLocalList(LOCAL_NOTIFS_KEY, list.slice(0, 100));
+
+    if (isSupabaseAvailable() && isValidUuid(params.userId)) {
+      try {
+        await supabase.from('member_notifications').insert([
+          {
+            user_id: params.userId,
+            order_id: params.orderId || null,
+            type: params.type,
+            title: params.title,
+            message: params.message,
+            is_read: false,
+            created_at: now,
+          },
+        ]);
+      } catch {
+        // ignore
+      }
+    }
+  },
+
+  async getNotifications(userId: string): Promise<MemberNotification[]> {
+    let list: MemberNotification[] = [];
+
+    try {
+      const res = await fetch(
+        `/api/member-notifications?userId=${encodeURIComponent(userId)}`,
+        { cache: 'no-store' }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.ok && Array.isArray(json.items)) {
+          list = json.items as MemberNotification[];
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    if (isSupabaseAvailable() && isValidUuid(userId)) {
+      try {
+        const { data, error } = await supabase
           .from('member_notifications')
           .select('*')
           .eq('user_id', userId)
           .order('created_at', { ascending: false });
 
-        if (dbNotifs && dbNotifs.length > 0) {
-          notifications = dbNotifs.map((n: any) => ({
-            id: n.id,
-            userId: n.user_id,
-            orderId: n.order_id,
-            type: n.type,
-            title: n.title,
-            message: n.message,
-            createdAt: n.created_at,
-            isRead: Boolean(n.is_read)
-          }));
-        }
-      } catch (err) {
-        console.error('Error fetching Supabase delivery data:', err);
-      }
-    }
-
-    // 2. Merge local storage fallbacks (ensures pending-migration / local actions are never masked)
-    try {
-      const stored = localStorage.getItem(LOCAL_PURCHASED_PRODUCTS_KEY);
-      if (stored) {
-        const list: Array<PurchasedProduct & { userId: string }> = JSON.parse(stored);
-        list
-          .filter(p => p.userId === userId)
-          .forEach(localP => {
-            if (!purchasedProducts.some(p => p.productId === localP.productId && p.orderId === localP.orderId)) {
-              purchasedProducts.push(localP);
+        if (!error && data) {
+          for (const n of data as any[]) {
+            if (!list.some((x) => x.id === n.id || (x.title === n.title && x.createdAt === n.created_at))) {
+              list.push({
+                id: n.id,
+                userId: n.user_id,
+                orderId: n.order_id,
+                type: n.type,
+                title: n.title,
+                message: n.message,
+                isRead: Boolean(n.is_read),
+                createdAt: n.created_at,
+              });
             }
-          });
-      }
-    } catch (e) {}
-
-    try {
-      const stored = localStorage.getItem(LOCAL_SUBSCRIPTIONS_KEY);
-      if (stored) {
-        const map: Record<string, MemberSubscriptionDetails> = JSON.parse(stored);
-        const localSub = map[userId];
-        if (localSub) {
-          const localTs = localSub.startDate ? Date.parse(localSub.startDate) || 0 : 0;
-          const dbTs = subscription?.startDate ? Date.parse(subscription.startDate) || 0 : 0;
-          const dbIsFreeOnly = !subscription || subscription.planId === 'free';
-          if (!subscription || (dbIsFreeOnly && localSub.planId !== 'free') || localTs > dbTs) {
-            subscription = localSub;
           }
         }
+      } catch {
+        // ignore
       }
-    } catch (e) {}
-
-    try {
-      const stored = localStorage.getItem(LOCAL_ORDERS_KEY);
-      if (stored) {
-        const list: Order[] = JSON.parse(stored);
-        list
-          .filter(o => o.userId === userId)
-          .forEach(localO => {
-            if (!orders.some(o => o.id === localO.id || o.orderNumber === localO.orderNumber)) {
-              orders.unshift(localO);
-            }
-          });
-      }
-    } catch (e) {}
-
-    try {
-      const stored = localStorage.getItem(LOCAL_NOTIFICATIONS_KEY);
-      if (stored) {
-        const list: MemberNotification[] = JSON.parse(stored);
-        list
-          .filter(n => n.userId === userId)
-          .forEach(localN => {
-            if (!notifications.some(n => n.id === localN.id)) {
-              notifications.push(localN);
-            }
-          });
-      }
-    } catch (e) {}
-
-    // Default subscription if still null
-    if (!subscription) {
-      subscription = {
-        id: 'free-default',
-        planId: 'free',
-        planName: 'Formule Gratuite',
-        price: 0,
-        status: 'active',
-        startDate: new Date().toISOString(),
-        features: [
-          'Accès aux contenus gratuits',
-          'Fonctionnalités de base',
-          'Accès limité aux ressources gratuites'
-        ]
-      };
     }
 
-    // CHECK EXPIRY DATE FOR SUBSCRIPTIONS
-    if (subscription.expiryDate && new Date() > new Date(subscription.expiryDate)) {
-      subscription.status = 'expired';
+    const local = readLocalList<MemberNotification>(LOCAL_NOTIFS_KEY).filter(
+      (n) => n.userId === userId
+    );
+    for (const item of local) {
+      if (!list.some((n) => n.id === item.id || (n.title === item.title && n.createdAt === item.createdAt))) {
+        list.push(item);
+      }
     }
 
-    return {
-      purchasedProducts,
-      subscription,
-      orders,
-      notifications
-    };
+    return list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   },
 
-  // 7. SECURE SIGNED URL / PRIVATE DOWNLOAD
-  async getSecureDownloadUrl(product: PurchasedProduct, currentUserId: string): Promise<string> {
-    if (!product || !product.fileAvailable) {
-      throw new Error("Ce fichier n'est pas encore disponible au téléchargement.");
-    }
+  async markAllNotificationsRead(userId: string): Promise<void> {
+    const local = readLocalList<MemberNotification>(LOCAL_NOTIFS_KEY).map((n) =>
+      n.userId === userId ? { ...n, isRead: true } : n
+    );
+    writeLocalList(LOCAL_NOTIFS_KEY, local);
 
-    // 1. Try Supabase Storage signed URL (valid for 60 seconds)
-    if (isSupabaseConfigured && product.filePath) {
+    fetch('/api/member-notifications/read', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId }),
+    }).catch(() => {});
+
+    if (isSupabaseAvailable() && isValidUuid(userId)) {
       try {
-        const { data, error } = await supabase.storage
-          .from('digital-products')
-          .createSignedUrl(product.filePath, 60);
-
-        if (!error && data?.signedUrl) {
-          return data.signedUrl;
-        }
+        await supabase
+          .from('member_notifications')
+          .update({ is_read: true })
+          .eq('user_id', userId);
       } catch {
-        // Continue to server private download route
+        // ignore
       }
     }
+  },
 
-    // 2. Try Express protected download route if the admin uploaded a real file for this product
-    try {
-      let tokenParam = '';
-      if (isSupabaseConfigured) {
-        const { data: sessionData } = await supabase.auth.getSession();
-        const token = sessionData?.session?.access_token;
-        if (token) {
-          tokenParam = `?token=${encodeURIComponent(token)}`;
-        }
+  async toggleNotificationRead(
+    userId: string,
+    notificationId: string,
+    isRead?: boolean
+  ): Promise<boolean> {
+    const localList = readLocalList<MemberNotification>(LOCAL_NOTIFS_KEY);
+    let nextState = typeof isRead === 'boolean' ? isRead : true;
+    const localUpdated = localList.map((n) => {
+      if (n.id === notificationId && n.userId === userId) {
+        nextState = typeof isRead === 'boolean' ? isRead : !n.isRead;
+        return { ...n, isRead: nextState };
       }
+      return n;
+    });
+    writeLocalList(LOCAL_NOTIFS_KEY, localUpdated);
 
+    try {
       const res = await fetch(
-        `/api/products/${encodeURIComponent(product.productId)}/download${tokenParam}`,
-        { credentials: 'same-origin' }
+        `/api/member-notifications/${encodeURIComponent(notificationId)}/toggle`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId, isRead }),
+        }
       );
       if (res.ok) {
-        const blob = await res.blob();
-        return URL.createObjectURL(blob);
-      }
-    } catch {
-      // Fallback to secure client-side generated certificate blob
-    }
-
-    // 2.5 Check if admin attached an external direct file link (https://...)
-    const liveMatch = productService.getProductsSync().find(p => p.id === product.productId);
-    if (liveMatch?.fileUrl && /^https?:\/\//i.test(liveMatch.fileUrl)) {
-      return liveMatch.fileUrl;
-    }
-
-    // 3. Fallback blob when no physical file has been uploaded yet
-    return this.createSecureDocumentBlob(product, currentUserId);
-  },
-
-  createSecureDocumentBlob(product: PurchasedProduct, userId: string): string {
-    const content = `=====================================================
-SANDRINO - DOCUMENT NUMÉRIQUE SÉCURISÉ
-Plateforme d'apprentissage et d'entrepreneuriat
-Fondateur : Pétit SANDRINO
-=====================================================
-
-Titre : ${product.productName.toUpperCase()}
-Format : ${product.format}
-Identifiant du produit : ${product.productId}
-Numéro de commande : ${product.orderId}
-Date d'acquisition : ${new Date(product.purchaseDate).toLocaleString('fr-FR')}
-Bénéficiaire certifié : ID ${userId}
-Certificat d'accès : VALIDE & ACTIF
-
------------------------------------------------------
-SOMMAIRE & DIRECTIVES D'APPRENTISSAGE
------------------------------------------------------
-Ce support numérique officiel est mis à votre disposition
-suite à la validation manuelle de votre règlement Mobile Money.
-
-1. Synthèse des fondamentaux et méthodologies clés.
-2. Plan d'action par étapes pour structurer vos projets.
-3. Fiches outils et modèles d'application pratique.
-4. Conseils d'accompagnement et discipline personnelle.
-
-Pour toute question ou accompagnement personnalisé :
-Assistance WhatsApp SANDRINO : +228 92 39 57 27
-E-mail officiel : petitsandrino1@gmail.com
-=====================================================
-© SANDRINO. Tous droits réservés. Reproduction interdite.
-`;
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    return URL.createObjectURL(blob);
-  },
-
-  // Helper to sync local order update
-  updateLocalOrder(orderId: string, paymentStatus: any, orderStatus: any, paymentDetails: any) {
-    try {
-      const stored = localStorage.getItem(LOCAL_ORDERS_KEY);
-      if (stored) {
-        const list: Order[] = JSON.parse(stored);
-        const idx = list.findIndex(o => o.id === orderId);
-        if (idx !== -1) {
-          list[idx].paymentStatus = paymentStatus;
-          list[idx].orderStatus = orderStatus;
-          list[idx].paymentDetails = paymentDetails;
-          localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(list));
+        const json = await res.json().catch(() => null);
+        if (json?.notification && typeof json.notification.isRead === 'boolean') {
+          nextState = json.notification.isRead;
         }
       }
-    } catch (e) {}
-  }
+    } catch {
+      // ignore
+    }
+
+    if (isSupabaseAvailable() && isValidUuid(userId)) {
+      try {
+        await supabase
+          .from('member_notifications')
+          .update({ is_read: nextState })
+          .eq('id', notificationId)
+          .eq('user_id', userId);
+      } catch {
+        // ignore
+      }
+    }
+
+    return nextState;
+  },
+
+  async deleteReadNotifications(userId: string): Promise<number> {
+    const localList = readLocalList<MemberNotification>(LOCAL_NOTIFS_KEY);
+    const remaining = localList.filter((n) => !(n.userId === userId && n.isRead));
+    let deletedCount = localList.length - remaining.length;
+    writeLocalList(LOCAL_NOTIFS_KEY, remaining);
+
+    try {
+      const res = await fetch('/api/member-notifications/read', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId }),
+      });
+      if (res.ok) {
+        const json = await res.json().catch(() => null);
+        if (typeof json?.deletedCount === 'number') {
+          deletedCount = Math.max(deletedCount, json.deletedCount);
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    if (isSupabaseAvailable() && isValidUuid(userId)) {
+      try {
+        await supabase
+          .from('member_notifications')
+          .delete()
+          .eq('user_id', userId)
+          .eq('is_read', true);
+      } catch {
+        // ignore
+      }
+    }
+
+    return deletedCount;
+  },
+
+  async deleteReadNotificationById(userId: string, notificationId: string): Promise<void> {
+    const localList = readLocalList<MemberNotification>(LOCAL_NOTIFS_KEY);
+    const remaining = localList.filter(
+      (n) => !(n.id === notificationId && n.userId === userId && n.isRead)
+    );
+    writeLocalList(LOCAL_NOTIFS_KEY, remaining);
+
+    try {
+      const res = await fetch(
+        `/api/member-notifications/${encodeURIComponent(notificationId)}`,
+        {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId }),
+        }
+      );
+      if (!res.ok && res.status !== 404) {
+        const json = await res.json().catch(() => null);
+        if (json?.error) throw new Error(json.error);
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message) throw err;
+    }
+
+    if (isSupabaseAvailable() && isValidUuid(userId)) {
+      try {
+        await supabase
+          .from('member_notifications')
+          .delete()
+          .eq('id', notificationId)
+          .eq('user_id', userId)
+          .eq('is_read', true);
+      } catch {
+        // ignore
+      }
+    }
+  },
 };

@@ -13,7 +13,7 @@ export const Button = ({
   children,
   ...props
 }: ButtonProps) => {
-  const baseStyles = 'inline-flex items-center justify-center font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-green disabled:pointer-events-none disabled:opacity-50 rounded-lg';
+  const baseStyles = 'inline-flex items-center justify-center max-w-full min-w-0 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-green disabled:pointer-events-none disabled:opacity-50 rounded-lg text-center';
   
   const variants = {
     primary: 'bg-brand-navy text-white hover:bg-brand-navy/90 shadow-sm',
@@ -23,9 +23,9 @@ export const Button = ({
   };
   
   const sizes = {
-    sm: 'h-9 px-3 text-xs',
-    md: 'h-11 px-6 text-sm',
-    lg: 'h-14 px-8 text-base',
+    sm: 'min-h-9 py-1.5 px-3 text-xs',
+    md: 'min-h-11 py-2.5 px-5 text-sm',
+    lg: 'min-h-12 sm:min-h-14 py-3 px-6 sm:px-8 text-sm sm:text-base',
   };
 
   return (

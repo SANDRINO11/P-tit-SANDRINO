@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { ShieldCheck, FileText, Lock, Mail, ArrowLeft } from 'lucide-react';
 import { Button } from '../components/ui/Button';
+import { PageBanner } from '../components/ui/PageBanner';
 
 export const Legal = () => {
   const { hash } = useLocation();
@@ -17,31 +18,44 @@ export const Legal = () => {
   }, [hash]);
 
   return (
-    <div className="bg-brand-grey min-h-screen pt-28 pb-20 px-4 sm:px-6">
-      <div className="mx-auto max-w-4xl">
-        <Link
-          to="/"
-          className="inline-flex items-center gap-2 text-brand-navy/50 hover:text-brand-green font-bold text-xs uppercase tracking-widest mb-8 transition-colors"
-        >
-          <ArrowLeft size={16} />
-          Retour à l'accueil
-        </Link>
+    <>
+      <PageBanner
+        image="hero_studio"
+        imageAlt="Mentions légales et confidentialité SANDRINO"
+        compact
+        kicker="Informations Réglementaires"
+        title={
+          <>
+            MENTIONS LÉGALES &amp; <span className="text-emerald-400">CONFIDENTIALITÉ</span>
+          </>
+        }
+        subtitle="Transparence, protection des données et règles d'utilisation de la plateforme SANDRINO."
+      />
+      <div className="bg-brand-grey min-h-screen py-12 sm:py-16 px-4 sm:px-6">
+        <div className="mx-auto max-w-4xl">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2 text-brand-navy/60 hover:text-brand-green font-bold text-xs uppercase tracking-widest mb-6 transition-colors"
+          >
+            <ArrowLeft size={16} />
+            Retour à l&apos;accueil
+          </Link>
 
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-white rounded-[2.5rem] border border-brand-grey shadow-sm p-6 sm:p-10 md:p-12 space-y-12"
-        >
-          <div className="border-b border-brand-grey pb-8">
-            <span className="text-brand-green font-bold tracking-[0.25em] uppercase text-xs block mb-3">
-              Informations Réglementaires
-            </span>
-            <h1 className="text-2xl sm:text-4xl font-black text-brand-navy uppercase tracking-tight">
-              Mentions Légales, Confidentialité & Conditions
-            </h1>
-            <p className="text-sm text-brand-navy/60 mt-3 leading-relaxed">
-              Transparence, protection des données et règles d'utilisation de la plateforme SANDRINO.
-            </p>
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="bg-white rounded-[2.5rem] border border-brand-grey shadow-sm p-6 sm:p-10 md:p-12 space-y-12"
+          >
+            <div className="border-b border-brand-grey pb-8">
+              <span className="text-brand-green font-bold tracking-[0.25em] uppercase text-xs block mb-2">
+                Navigation rapide
+              </span>
+              <h2 className="text-xl sm:text-3xl font-black text-brand-navy uppercase tracking-tight">
+                Mentions Légales, Confidentialité &amp; Conditions
+              </h2>
+              <p className="text-sm text-brand-navy/60 mt-2 leading-relaxed">
+                Consultez nos engagements officiels concernant vos droits, vos paiements et la confidentialité de vos documents.
+              </p>
             <div className="flex flex-wrap gap-3 mt-6">
               <a
                 href="#mentions"
@@ -77,19 +91,19 @@ export const Legal = () => {
                 <strong>Éditeur de la plateforme :</strong> SANDRINO, dirigé par Pétit SANDRINO.
               </p>
               <p>
-                <strong>Activité :</strong> Plateforme d'apprentissage, d'entrepreneuriat, de développement personnel, de distribution de ressources numériques et d'accompagnement.
+                <strong>Activité :</strong> Plateforme dédiée au développement web, à l'entrepreneuriat, à l'apprentissage et au développement personnel.
               </p>
               <p>
                 <strong>Adresse e-mail officielle :</strong>{' '}
-                <a href="mailto:petitsandrino1@gmail.com" className="text-brand-green font-bold hover:underline">
-                  petitsandrino1@gmail.com
+                <a href="mailto:contact@sandrino.tg" className="text-brand-green font-bold hover:underline">
+                  contact@sandrino.tg
                 </a>
               </p>
               <p>
                 <strong>Contact WhatsApp officiel :</strong> +228 92 39 57 27 (Togo)
               </p>
               <p>
-                <strong>Propriété intellectuelle :</strong> L'ensemble des contenus (textes, guides numériques, formations, ressources visuelles et documents) proposés sur SANDRINO sont protégés et destinés à un usage strictement personnel par l'acheteur ou le membre abonné.
+                <strong>Propriété intellectuelle :</strong> L'ensemble des contenus (textes, visuels, présentations et marques) proposés sur SANDRINO sont protégés et destinés à un usage strictement personnel.
               </p>
             </div>
           </section>
@@ -106,15 +120,15 @@ export const Legal = () => {
             </div>
             <div className="text-sm text-brand-navy/75 leading-relaxed space-y-3 pl-0 sm:pl-13">
               <p>
-                <strong>Données collectées :</strong> Nous collectons uniquement les informations nécessaires à la création de votre compte membre, à la gestion de vos commandes, à la vérification de vos paiements Mobile Money (numéro d'expéditeur, référence de transaction, justificatif éventuel) et au traitement de vos demandes d'assistance.
+                <strong>Données collectées :</strong> Nous collectons uniquement les informations nécessaires à la création de votre compte membre unique, à la préparation de vos documents sur SANDRINO DOCS, au suivi de vos commandes, à la validation des paiements Mobile Money (Mixx by Yas Togo / Moov Money Flooz) et au traitement de vos demandes d&apos;assistance.
               </p>
               <p>
-                <strong>Confidentialité et accès :</strong> Vos justificatifs de paiement et vos fichiers numériques achetés sont stockés dans des espaces privés et sécurisés par des règles d'accès strictes (RLS). Seuls vous-même et l'administration autorisée de SANDRINO pouvez consulter vos justificatifs et commandes.
+                <strong>Confidentialité et protection des documents privés :</strong> Vos brouillons, documents générés, exports PDF/DOCX/TXT, justificatifs de paiement et échanges d&apos;assistance sont isolés par compte et protégés par des contrôles d&apos;accès stricts côté serveur. Seuls vous-même et l&apos;administration autorisée de SANDRINO pouvez y accéder dans le cadre du support ou de la validation.
               </p>
               <p>
-                <strong>Conservation et droits :</strong> Vos données ne sont jamais vendues ni partagées à des tiers commerciaux. Pour toute demande de modification ou de suppression de compte, contactez{' '}
-                <a href="mailto:petitsandrino1@gmail.com" className="text-brand-green font-bold hover:underline">
-                  petitsandrino1@gmail.com
+                <strong>Conservation et droits :</strong> Vos données ne sont jamais vendues ni partagées à des tiers commerciaux. Pour toute demande d&apos;accès, de rectification ou de suppression de compte, contactez{' '}
+                <a href="mailto:contact@sandrino.tg" className="text-brand-green font-bold hover:underline">
+                  contact@sandrino.tg
                 </a>
                 .
               </p>
@@ -129,17 +143,20 @@ export const Legal = () => {
               <div className="h-10 w-10 rounded-xl bg-brand-green/10 text-brand-green flex items-center justify-center shrink-0">
                 <ShieldCheck size={20} />
               </div>
-              <h2 className="text-xl font-black uppercase tracking-tight">3. Conditions d'utilisation & Paiements</h2>
+              <h2 className="text-xl font-black uppercase tracking-tight">3. Conditions d&apos;utilisation</h2>
             </div>
             <div className="text-sm text-brand-navy/75 leading-relaxed space-y-3 pl-0 sm:pl-13">
               <p>
-                <strong>Processus de commande et validation manuelle :</strong> Les paiements sur SANDRINO s'effectuent manuellement par Mobile Money (T-Money Togocom ou Moov Money Togo). Après avoir effectué votre transfert et déclaré votre paiement avec exactitude, l'administration vérifie personnellement la réception des fonds avant de valider votre commande.
+                <strong>Commandes et paiements Mobile Money :</strong> Toute commande de produit numérique, de service ou d&apos;abonnement SANDRINO DOCS fait l&apos;objet d&apos;un règlement manuel vérifié (Mixx by Yas Togo ou Moov Money Flooz). L&apos;envoi d&apos;une demande de paiement ne vaut pas confirmation : l&apos;abonnement, les crédits et le reçu PDF officiel ne sont activés qu&apos;après vérification et validation par l&apos;administration.
               </p>
               <p>
-                <strong>Livraison des produits et abonnements :</strong> L'accès aux produits numériques payants et l'activation des formules d'abonnement interviennent exclusivement après validation manuelle par un administrateur. Un e-mail de confirmation et une notification dans votre espace personnel vous informent dès l'activation.
+                <strong>Utilisation de SANDRINO DOCS &amp; Crédits :</strong> Chaque génération réussie consomme les crédits prévus selon le volume du document. Une génération échouée ne débite aucun crédit. Les documents à portée juridique, administrative ou financière peuvent nécessiter une relecture professionnelle avant usage officiel.
               </p>
               <p>
-                <strong>Usage personnel :</strong> Le partage non autorisé, la revente ou la redistribution publique des produits numériques acquis sur SANDRINO sont interdits et peuvent entraîner la suspension du compte membre.
+                <strong>Programme de parrainage et fidélité :</strong> Les crédits bonus de parrainage ne sont attribués qu&apos;après confirmation réelle d&apos;un abonnement payant du filleul. L&apos;auto-parrainage, la création de multiples comptes ou toute tentative de contournement entraînent l&apos;annulation des bonus et la suspension du programme de récompenses sur le compte concerné.
+              </p>
+              <p>
+                <strong>Usage personnel :</strong> Les ressources acquises sont réservées à votre usage personnel ou professionnel propre. Toute revente, redistribution non autorisée ou partage public des fichiers de la boutique est interdit.
               </p>
             </div>
           </section>
@@ -158,5 +175,6 @@ export const Legal = () => {
         </motion.div>
       </div>
     </div>
+    </>
   );
 };

@@ -1,52 +1,75 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Product } from '../../data/products';
+import { ArrowRight, ShoppingBag } from 'lucide-react';
+import { Product } from '../../types/sandrino';
+import { resolveMediaUrl } from '../../lib/mediaAssets';
 import { Button } from '../ui/Button';
-import { ArrowRight } from 'lucide-react';
 
 interface ProductCardProps {
   product: Product;
 }
 
-export const ProductCard = ({ product }: ProductCardProps) => {
+export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
+  const imageSrc = resolveMediaUrl(product.image);
+
   return (
-    <div className="group bg-white rounded-3xl overflow-hidden border border-brand-grey hover:border-brand-green/20 hover:shadow-2xl transition-all duration-300 flex flex-col h-full">
-      <div className="relative aspect-[4/3] overflow-hidden bg-brand-grey">
-        <img 
-          src={product.image} 
+    <article className="group flex flex-col h-full rounded-3xl bg-white border border-brand-grey overflow-hidden hover:border-brand-green/50 hover:shadow-lg transition-all duration-200">
+      <Link to={`/shop/${product.id}`} className="block relative aspect-[4/3] bg-brand-grey overflow-hidden">
+        <img
+          src={imageSrc}
           alt={product.name}
-          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+          referrerPolicy="no-referrer"
+          loading="lazy"
+          decoding="async"
+          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
         />
-        <div className="absolute top-4 left-4">
-          <span className="px-3 py-1 text-[10px] font-bold uppercase tracking-widest bg-brand-navy text-white rounded-full">
-            {product.category}
-          </span>
+      </Link>
+
+      <div className="p-6 flex flex-col flex-grow justify-between gap-5">
+        <div>
+          <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-brand-navy/50 mb-2">
+            <span className="text-brand-green">{product.category}</span>
+            <span aria-hidden="true">·</span>
+            <span>{product.format}</span>
+          </div>
+
+          <Link to={`/shop/${product.id}`} className="block">
+            <h3 className="text-base sm:text-lg font-extrabold text-brand-navy leading-snug group-hover:text-brand-green transition-colors mb-2.5">
+              {product.name}
+            </h3>
+          </Link>
+
+          <p className="text-xs sm:text-sm text-brand-navy/70 leading-relaxed line-clamp-3">
+            {product.shortDescription}
+          </p>
         </div>
-      </div>
-      
-      <div className="p-6 flex flex-col flex-grow">
-        <h3 className="text-xl font-bold text-brand-navy mb-2 group-hover:text-brand-green transition-colors">
-          {product.name}
-        </h3>
-        <p className="text-sm text-brand-navy/60 mb-6 line-clamp-2 leading-relaxed">
-          {product.shortDescription}
-        </p>
-        
-        <div className="mt-auto flex items-center justify-between gap-4">
-          <div className="flex flex-col">
-            <span className="text-xs font-bold text-brand-navy/30 uppercase">Prix</span>
-            <span className="text-lg font-extrabold text-brand-navy">
+
+        <div className="pt-4 border-t border-brand-grey flex items-center justify-between gap-3">
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-brand-navy/45 block">
+              Tarif unique
+            </span>
+            <span className="text-lg font-black text-brand-navy tabular-nums">
               {product.price.toLocaleString('fr-FR')} FCFA
             </span>
           </div>
-          <Link to={`/shop/${product.id}`}>
-            <Button variant="secondary" size="sm" className="rounded-xl px-4">
-              Voir le produit
-              <ArrowRight size={14} className="ml-2" />
-            </Button>
-          </Link>
+
+          <div className="flex items-center gap-2">
+            <Link to={`/shop/${product.id}`}>
+              <Button variant="outline" size="sm" className="rounded-xl text-xs whitespace-nowrap">
+                Détails
+              </Button>
+            </Link>
+            <Link to={`/checkout?type=product&id=${encodeURIComponent(product.id)}`}>
+              <Button variant="secondary" size="sm" className="rounded-xl text-xs whitespace-nowrap">
+                <ShoppingBag size={14} className="mr-1.5" />
+                Acheter
+                <ArrowRight size={13} className="ml-1" />
+              </Button>
+            </Link>
+          </div>
         </div>
       </div>
-    </div>
+    </article>
   );
 };

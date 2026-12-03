@@ -3,28 +3,37 @@ import { Link } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { Button } from '../components/ui/Button';
 import { FeatureCard } from '../components/ui/FeatureCard';
-import { BookOpen, TrendingUp, Zap, Share2, CheckCircle2 } from 'lucide-react';
+import { ArrowRight, BookOpen, CheckCircle2, Handshake, Share2, TrendingUp, Zap } from 'lucide-react';
+import missionImg from '../assets/images/hero_entrepreneurship_learning_1794242222891.jpg';
+import founderPortraitImg from '../assets/images/founder_professional_portrait_1796142024837.jpg';
 
 export const About = () => {
   return (
     <>
       {/* 1. SECTION PRINCIPALE — À PROPOS */}
-      <section className="relative pt-32 pb-20 bg-brand-navy overflow-hidden">
-        <div className="absolute top-0 right-0 w-1/3 h-full bg-brand-green/5 skew-x-12 transform translate-x-1/2"></div>
-        <div className="mx-auto max-w-7xl px-6 relative z-10">
+      <section className="relative pt-24 pb-20 sm:pt-28 sm:pb-24 bg-brand-navy overflow-hidden border-b border-white/10">
+        <div className="absolute inset-0 z-0 pointer-events-none select-none">
+          <img
+            src={missionImg}
+            alt="Apprentissage et Entrepreneuriat SANDRINO"
+            decoding="async"
+            className="h-full w-full object-cover opacity-30 scale-[1.02]"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#071024]/90 via-[#0B1730]/80 to-[#0B1730]/95" />
+        </div>
+        <div className="mx-auto max-w-4xl px-6 relative z-10 text-center">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6 }}
-            className="max-w-3xl"
           >
-            <span className="text-brand-green font-bold tracking-widest uppercase text-sm mb-4 block">
+            <span className="text-emerald-400 font-bold tracking-[0.24em] uppercase text-xs sm:text-sm mb-4 block">
               Notre histoire
             </span>
-            <h1 className="text-2xl sm:text-4xl md:text-6xl font-extrabold text-white mb-6 sm:mb-8 tracking-tight uppercase break-words max-w-2xl leading-tight">
-              À PROPOS DE <span className="text-brand-green">SANDRINO</span>
+            <h1 className="text-3xl sm:text-4xl md:text-6xl font-extrabold text-white mb-6 sm:mb-8 tracking-tight uppercase text-balance leading-tight">
+              À PROPOS DE <span className="text-emerald-400">SANDRINO</span>
             </h1>
-            <p className="text-base sm:text-xl text-brand-grey/90 leading-relaxed">
+            <p className="text-base sm:text-xl text-slate-200 leading-relaxed max-w-3xl mx-auto">
               « SANDRINO est une plateforme dédiée à l'apprentissage, à l'entrepreneuriat et au développement personnel. Elle a été créée avec la volonté d'aider chacun à découvrir de nouvelles connaissances, développer ses compétences et avancer vers ses objectifs. »
             </p>
           </motion.div>
@@ -38,8 +47,11 @@ export const About = () => {
             <div className="order-2 lg:order-1">
               <div className="relative rounded-3xl overflow-hidden shadow-2xl">
                 <img 
-                  src="/src/assets/images/hero_entrepreneurship_learning_1794242222891.jpg" 
+                  src={missionImg} 
                   alt="Mission SANDRINO"
+                  referrerPolicy="no-referrer"
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute inset-0 bg-brand-navy/10"></div>
@@ -158,9 +170,12 @@ export const About = () => {
               className="relative"
             >
               <div className="aspect-square max-w-md mx-auto relative z-10 rounded-[3rem] overflow-hidden shadow-2xl border-8 border-white">
-                <img 
-                  src="/assets/aistudio/dde54a32-a773-452f-9c54-792cc3c6a042_967bafe3.png" 
+                <img
+                  src={founderPortraitImg}
                   alt="Pétit SANDRINO - Fondateur"
+                  referrerPolicy="no-referrer"
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover"
                 />
               </div>
@@ -204,10 +219,43 @@ export const About = () => {
         </div>
       </section>
 
+      {/* 6.5. SECTION — PROGRAMME SANDRINO AFFILIATION */}
+      <section className="py-16 sm:py-20 bg-brand-grey border-b border-brand-grey">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6">
+          <div className="rounded-3xl bg-white border border-slate-200 p-6 sm:p-10 shadow-sm overflow-hidden flex flex-col lg:flex-row lg:items-center justify-between gap-6 sm:gap-8">
+            <div className="max-w-2xl space-y-2.5 min-w-0">
+              <p className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-brand-green">
+                <Handshake size={16} className="shrink-0" />
+                SANDRINO AFFILIATION
+              </p>
+              <h2 className="text-xl sm:text-3xl font-extrabold text-brand-navy uppercase tracking-tight text-balance">
+                Grandissez avec notre programme d&apos;affiliation officiel
+              </h2>
+              <p className="text-sm sm:text-base text-brand-navy/70 leading-relaxed">
+                Transformez vos recommandations en revenus vérifiés : chaque vente validée sur nos produits, services ou abonnements vous rapporte une commission en FCFA retirable via T-Money ou Flooz.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row flex-wrap gap-3 w-full lg:w-auto min-w-0">
+              <Link to="/affiliation" className="w-full sm:w-auto block min-w-0">
+                <Button variant="secondary" size="md" className="w-full sm:w-auto px-4 sm:px-6 text-xs sm:text-sm sm:whitespace-nowrap">
+                  Découvrir l&apos;affiliation
+                  <ArrowRight size={15} className="ml-2 shrink-0" />
+                </Button>
+              </Link>
+              <Link to="/dashboard?tab=affiliation" className="w-full sm:w-auto block min-w-0">
+                <Button variant="outline" size="md" className="w-full sm:w-auto px-4 sm:px-6 text-xs sm:text-sm sm:whitespace-nowrap">
+                  Mon espace affilié
+                </Button>
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* 7. APPEL À L'ACTION */}
       <section className="py-24 bg-white">
         <div className="mx-auto max-w-5xl px-4 sm:px-6">
-          <div className="rounded-3xl sm:rounded-[2.5rem] bg-brand-green p-5 sm:p-12 lg:p-20 text-center text-white relative overflow-hidden shadow-2xl">
+          <div className="rounded-3xl sm:rounded-[2.5rem] bg-brand-green p-6 sm:p-12 lg:p-20 text-center text-white relative overflow-hidden shadow-2xl">
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
@@ -218,18 +266,18 @@ export const About = () => {
               <h2 className="text-lg sm:text-2xl md:text-4xl lg:text-5xl font-extrabold mb-6 sm:mb-8 uppercase break-words max-w-3xl mx-auto leading-snug">
                 VOTRE ÉVOLUTION PEUT COMMENCER AUJOURD'HUI.
               </h2>
-              <p className="text-xl mb-12 text-white/90 max-w-2xl mx-auto leading-relaxed">
+              <p className="text-lg sm:text-xl mb-10 text-white/90 max-w-2xl mx-auto leading-relaxed">
                 « Découvrez les ressources et les opportunités proposées par SANDRINO et faites un premier pas vers vos objectifs. »
               </p>
-              <div className="flex flex-col sm:flex-row justify-center gap-6">
-                <Link to="/domains">
-                  <Button variant="primary" size="lg" className="bg-brand-navy hover:bg-brand-navy/90 border-none px-10">
+              <div className="flex flex-col sm:flex-row justify-center gap-4 sm:gap-6">
+                <Link to="/domains" className="w-full sm:w-auto block min-w-0">
+                  <Button variant="primary" size="lg" className="bg-brand-navy hover:bg-brand-navy/90 border-none px-6 sm:px-10 w-full sm:w-auto">
                     Découvrir nos domaines
                   </Button>
                 </Link>
-                <Link to="/domains">
-                  <Button variant="outline" size="lg" className="bg-white text-brand-navy border-white hover:bg-brand-grey px-10">
-                    Explorer nos offres
+                <Link to="/shop" className="w-full sm:w-auto block min-w-0">
+                  <Button variant="outline" size="lg" className="bg-white text-brand-navy border-white hover:bg-brand-grey px-6 sm:px-10 w-full sm:w-auto">
+                    Accéder à la boutique
                   </Button>
                 </Link>
               </div>

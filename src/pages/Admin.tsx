@@ -1,203 +1,230 @@
-import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { motion } from 'motion/react';
 import { useAuth } from '../context/AuthContext';
-import { 
-  adminService, 
-  AdminOrder, 
-  AdminDeclaration, 
-  MemberProfile, 
-  StoredPaymentSettings, 
-  AuditLog 
-} from '../lib/adminService';
-import { PRODUCTS, Product, Category } from '../data/products';
-import { SERVICES, Service, ServiceCategory } from '../data/services';
-import { SUBSCRIPTION_PLANS, SubscriptionPlan } from '../data/subscriptions';
-import { deliveryService } from '../lib/deliveryService';
-import { supportService } from '../lib/supportService';
+import { adminService, MemberProfile, AuditLog } from '../lib/adminService';
 import { productService } from '../lib/productService';
+import { serviceService } from '../lib/serviceService';
+import { supportService } from '../lib/supportService';
+import { deliveryService } from '../lib/deliveryService';
 import { subscriptionService } from '../lib/subscriptionService';
+import {
+  Product,
+  ProductPreviewPage,
+  Service,
+  DEFAULT_PAYMENT_SETTINGS,
+  PaymentSettings,
+  Order,
+  PaymentDeclaration,
+  UserSubscription,
+} from '../types/sandrino';
+import { resolveMediaUrl } from '../lib/mediaAssets';
 import { Button } from '../components/ui/Button';
-import { 
-  LayoutDashboard, 
-  ShoppingBag, 
-  Receipt, 
-  Package, 
-  Briefcase, 
-  CreditCard, 
-  Users, 
-  Settings, 
-  History, 
-  ShieldCheck, 
-  AlertCircle, 
-  CheckCircle2, 
-  Clock, 
-  X, 
-  Search, 
-  Filter, 
-  Eye, 
-  Check, 
-  Ban, 
-  Plus, 
-  Edit3, 
-  Trash2, 
-  Save, 
-  Menu, 
-  ChevronRight, 
-  Smartphone, 
-  DollarSign, 
-  FileText, 
-  Info, 
+import {
+  LayoutDashboard,
+  BarChart3,
+  CreditCard,
+  ShoppingBag,
+  Briefcase,
+  Crown,
+  Users,
+  MessageCircleQuestion,
+  Settings,
+  History,
+  LogOut,
+  ShieldCheck,
+  Search,
+  CheckCircle2,
+  AlertCircle,
   Loader2,
-  Database,
-  Copy,
-  MessageCircle,
-  BarChart2,
-  TrendingUp,
-  MessageSquare,
+  Menu,
+  X,
+  ArrowRight,
+  Ban,
+  Plus,
+  Trash2,
   Upload,
-  Image,
-  Paperclip
+  Image as ImageIcon,
+  FileText,
+  Edit3,
+  Database,
+  Phone,
+  Bell,
+  Eye,
+  Gift,
+  Server,
+  Handshake,
+  PlayCircle,
+  BookOpen,
 } from 'lucide-react';
-import { AnalyticsView } from '../components/admin/AnalyticsView';
 import { AdminSupportView } from '../components/admin/AdminSupportView';
+import { AnalyticsView } from '../components/admin/AnalyticsView';
+import { AdminDocsCatalogTab } from '../components/admin/AdminDocsCatalogTab';
+import { AdminDocsSubscriptionsTab } from '../components/admin/AdminDocsSubscriptionsTab';
+import { AdminDocsPaymentsTab } from '../components/admin/AdminDocsPaymentsTab';
+import { AdminNotificationsTab } from '../components/admin/AdminNotificationsTab';
+import { AdminMemberDetailModal } from '../components/admin/AdminMemberDetailModal';
+import { AdminReferralLoyaltyTab } from '../components/admin/AdminReferralLoyaltyTab';
+import { AdminSystemControlTab } from '../components/admin/AdminSystemControlTab';
+import { AdminAffiliationTab } from '../components/admin/AdminAffiliationTab';
 
-type AdminTab = 
-  | 'overview' 
+type AdminTab =
+  | 'overview'
   | 'analytics'
+  | 'notifications'
+  | 'orders'
+  | 'docsPayments'
+  | 'products'
+  | 'services'
+  | 'docsCatalog'
+  | 'subscriptions'
+  | 'affiliation'
+  | 'referrals'
+  | 'members'
   | 'support'
-  | 'orders' 
-  | 'declarations' 
-  | 'products' 
-  | 'services' 
-  | 'subscriptions' 
-  | 'members' 
-  | 'settings' 
-  | 'logs' 
-  | 'sql_guide';
+  | 'paymentSettings'
+  | 'systemControl'
+  | 'logs';
+
+const EMPTY_PREVIEW_PAGES: ProductPreviewPage[] = [
+  { pageNumber: 1, title: '', content: '', imageUrl: '' },
+  { pageNumber: 2, title: '', content: '', imageUrl: '' },
+  { pageNumber: 3, title: '', content: '', imageUrl: '' },
+];
+
+const EMPTY_PRODUCT_FORM = {
+  id: '',
+  name: '',
+  category: 'Développement Web',
+  price: 10000,
+  format: 'Guide PDF + Templates',
+  shortDescription: '',
+  fullDescription: '',
+  image: 'shop_banner',
+  whatWillYouLearnText: 'Méthode complète étape par étape\nExemples pratiques et modèles prêts à l’emploi',
+  advantagesText: 'Accès immédiat après validation\nFormat consultable sur téléphone et ordinateur',
+  filePath: '',
+  fileUrl: '',
+  fileName: '',
+  fileSize: 0,
+  explanationVideoUrl: '',
+  previewPages: EMPTY_PREVIEW_PAGES.map((p) => ({ ...p })),
+};
 
 export const AdminPage = () => {
-  const { user, profile, isConfigured } = useAuth();
+  const { user, profile, signOut, isConfigured } = useAuth();
+  const navigate = useNavigate();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
-  // Data states
-  const [overview, setOverview] = useState({
-    totalMembers: 0,
-    totalOrders: 0,
-    pendingOrders: 0,
-    paymentsToVerify: 0,
-    activeProducts: 0,
-    activeSubscriptions: 0,
-    totalValidatedRevenue: 0
-  });
-
-  const [orders, setOrders] = useState<AdminOrder[]>([]);
-  const [declarations, setDeclarations] = useState<AdminDeclaration[]>([]);
   const [members, setMembers] = useState<MemberProfile[]>([]);
-  const [paymentSettings, setPaymentSettings] = useState<StoredPaymentSettings>({
-    tmoney: { recipientNumber: '', recipientName: '', instructions: '', isEnabled: true },
-    moov: { recipientNumber: '', recipientName: '', instructions: '', isEnabled: true }
-  });
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [declarations, setDeclarations] = useState<PaymentDeclaration[]>([]);
+  const [products, setProducts] = useState<Product[]>(() =>
+    productService.getLocalProductsSync()
+  );
+  const [services, setServices] = useState<Service[]>(() =>
+    serviceService.getLocalServicesSync()
+  );
+  const [userSubscriptions, setUserSubscriptions] = useState<UserSubscription[]>([]);
+  const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(() =>
+    deliveryService.getLocalPaymentSettingsSync()
+  );
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [openSupportCount, setOpenSupportCount] = useState(0);
+  const [pendingDocsPaymentsCount, setPendingDocsPaymentsCount] = useState(0);
+  const [adminUnreadNotificationsCount, setAdminUnreadNotificationsCount] = useState(0);
+  const [selectedMemberDetailId, setSelectedMemberDetailId] = useState<string | null>(null);
 
-  // Products and Services in memory / admin state
-  const [productsList, setProductsList] = useState<Product[]>(() => productService.getProductsSync());
-  const [servicesList, setServicesList] = useState<Service[]>(SERVICES);
-  const [plansList, setPlansList] = useState<SubscriptionPlan[]>(() => subscriptionService.getPlansSync());
-
-  // Search and filter states
-  const [orderSearch, setOrderSearch] = useState('');
-  const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
   const [memberSearch, setMemberSearch] = useState('');
-
-  // Modals state
-  const [selectedOrder, setSelectedOrder] = useState<AdminOrder | null>(null);
-  const [validationModalOrder, setValidationModalOrder] = useState<AdminOrder | null>(null);
-  const [refusalModalOrder, setRefusalModalOrder] = useState<AdminOrder | null>(null);
-  const [refusalReason, setRefusalReason] = useState('');
-  const [isProcessingAction, setIsProcessingAction] = useState(false);
+  const [memberFilter, setMemberFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [declarationFilter, setDeclarationFilter] = useState<'all' | 'pending' | 'verified'>('all');
+  const [confirmClearInactiveMembers, setConfirmClearInactiveMembers] = useState(false);
+  const [confirmDeleteMemberId, setConfirmDeleteMemberId] = useState<string | null>(null);
+  const [confirmClearVerifiedPayments, setConfirmClearVerifiedPayments] = useState(false);
+  const [confirmDeleteOrderId, setConfirmDeleteOrderId] = useState<string | null>(null);
+  const [deletingOrderId, setDeletingOrderId] = useState<string | null>(null);
+  const [orderSearch, setOrderSearch] = useState('');
   const [actionSuccessMsg, setActionSuccessMsg] = useState<string | null>(null);
   const [actionErrorMsg, setActionErrorMsg] = useState<string | null>(null);
 
-  // Product edit/add modal
-  const [editingProduct, setEditingProduct] = useState<Partial<Product> | null>(null);
-  const [isNewProduct, setIsNewProduct] = useState(false);
-  const [productDeleteConfirmId, setProductDeleteConfirmId] = useState<string | null>(null);
-  const [isUploadingCover, setIsUploadingCover] = useState(false);
-  const [isUploadingProductFile, setIsUploadingProductFile] = useState(false);
-  const [fileUploadProgress, setFileUploadProgress] = useState<number | null>(null);
-  const [isSavingProduct, setIsSavingProduct] = useState(false);
+  // Product Modal State
+  const [productModalOpen, setProductModalOpen] = useState(false);
+  const [productForm, setProductForm] = useState(EMPTY_PRODUCT_FORM);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const [uploadingPreviewPage, setUploadingPreviewPage] = useState<1 | 2 | 3 | null>(null);
+  const [savingProduct, setSavingProduct] = useState(false);
   const [productModalError, setProductModalError] = useState<string | null>(null);
 
-  // Service edit/add modal
-  const [editingService, setEditingService] = useState<Partial<Service> | null>(null);
-  const [isNewService, setIsNewService] = useState(false);
+  // SQL Guide Modal State
+  const [sqlModalOpen, setSqlModalOpen] = useState(false);
 
-  // Subscription plan edit modal
-  const [editingPlan, setEditingPlan] = useState<SubscriptionPlan | null>(null);
-  const [editingPlanPrice, setEditingPlanPrice] = useState<string>('0');
-  const [editingPlanFeaturesText, setEditingPlanFeaturesText] = useState('');
-  const [isSavingPlan, setIsSavingPlan] = useState(false);
-  const [planModalError, setPlanModalError] = useState<string | null>(null);
+  // Service create/edit form (avec couverture du service)
+  const [serviceForm, setServiceForm] = useState({
+    id: '',
+    title: '',
+    category: 'Développement Web',
+    price: 50000,
+    duration: '7 jours',
+    deliveryMode: 'Prestation directe & suivi',
+    shortDescription: '',
+    fullDescription: '',
+    image: 'service_web_consulting',
+    includedFeaturesText: 'Analyse initiale\nRéalisation complète\nSuivi post-livraison',
+    idealFor: 'Entrepreneurs, porteurs de projets et professionnels.',
+    whatsappGroupLink: '',
+  });
+  const [uploadingServiceCover, setUploadingServiceCover] = useState(false);
+  const [savingService, setSavingService] = useState(false);
 
-  // Settings saving state
-  const [isSavingSettings, setIsSavingSettings] = useState(false);
-  const [settingsSavedMsg, setSettingsSavedMsg] = useState<string | null>(null);
-  const [copiedSql, setCopiedSql] = useState(false);
-  const [subscriptionsList, setSubscriptionsList] = useState<any[]>([]);
-  const [openSupportCount, setOpenSupportCount] = useState(0);
-
-  // Load all initial admin data
   const loadAdminData = async () => {
-    setLoading(true);
+    setRefreshing(true);
     try {
+      const adminEmail = user?.email || 'petitsandrino1@gmail.com';
       const [
-        overviewData,
-        ordersData,
-        declarationsData,
         membersData,
-        settingsData,
-        logsData,
+        ordersData,
+        declsData,
+        prodsData,
+        servsData,
         subsData,
+        paySettingsData,
+        logsData,
         ticketsData,
-        liveProducts,
-        livePlans
+        docsPaymentsOverview,
+        adminNotifsRes,
       ] = await Promise.all([
-        adminService.getOverview(),
-        adminService.getOrders(),
-        adminService.getDeclarations(),
-        adminService.getMembers(),
+        adminService.getMembers(adminEmail),
+        adminService.getAllOrders(),
+        adminService.getAllPaymentDeclarations(),
+        productService.getAllProducts(),
+        serviceService.getAllServices(),
+        adminService.getAllSubscriptions(),
         adminService.getPaymentSettings(),
         adminService.getAuditLogs(),
-        adminService.getSubscriptions(),
-        supportService.getAllTickets(),
-        productService.getProducts(),
-        subscriptionService.getPlans()
+        supportService.getAllTicketsAdmin(adminEmail).catch(() => ({ tickets: [], untreatedCount: 0, urgentCount: 0 })),
+        subscriptionService.getAdminDocsPayments(adminEmail),
+        adminService.getAdminNotifications(adminEmail).catch(() => ({ items: [], unreadCount: 0 })),
       ]);
 
-      setOverview({
-        ...overviewData,
-        activeProducts: liveProducts.length
-      });
-      setOrders(ordersData);
-      setDeclarations(declarationsData);
       setMembers(membersData);
-      setPaymentSettings(settingsData);
+      setOrders(ordersData);
+      setDeclarations(declsData);
+      setProducts(prodsData);
+      setServices(servsData);
+      setUserSubscriptions(subsData);
+      setPaymentSettings({ ...DEFAULT_PAYMENT_SETTINGS, ...paySettingsData });
       setAuditLogs(logsData);
-      setSubscriptionsList(subsData || []);
-      setProductsList(liveProducts);
-      if (livePlans.length > 0) {
-        setPlansList(livePlans);
-      }
-      setOpenSupportCount(
-        (ticketsData || []).filter(t => t.status === 'new' || t.status === 'in_progress').length
-      );
+      setOpenSupportCount(ticketsData?.untreatedCount ?? 0);
+      setPendingDocsPaymentsCount(docsPaymentsOverview?.pendingCount ?? 0);
+      setAdminUnreadNotificationsCount(adminNotifsRes?.unreadCount ?? 0);
     } catch (err) {
       console.error('Error loading admin data:', err);
     } finally {
-      setLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -205,1716 +232,1926 @@ export const AdminPage = () => {
     loadAdminData();
   }, [isConfigured]);
 
-  // Flash message auto-dismiss
   useEffect(() => {
     if (actionSuccessMsg) {
-      const timer = setTimeout(() => setActionSuccessMsg(null), 4000);
+      const timer = setTimeout(() => setActionSuccessMsg(null), 4500);
       return () => clearTimeout(timer);
     }
   }, [actionSuccessMsg]);
 
-  useEffect(() => {
-    if (actionErrorMsg) {
-      const timer = setTimeout(() => setActionErrorMsg(null), 6000);
-      return () => clearTimeout(timer);
-    }
-  }, [actionErrorMsg]);
-
-  useEffect(() => {
-    if (settingsSavedMsg) {
-      const timer = setTimeout(() => setSettingsSavedMsg(null), 4000);
-      return () => clearTimeout(timer);
-    }
-  }, [settingsSavedMsg]);
-
-  // Action: Validate Payment & Automated Delivery (Part 12 + Email Confirmation)
-  const handleConfirmValidation = async () => {
-    if (!validationModalOrder || !user) return;
-    setIsProcessingAction(true);
-    try {
-      const res = await deliveryService.validateAndDeliver(validationModalOrder, {
-        id: user.id,
-        email: user.email || 'petitsandrino1@gmail.com',
-        name: profile?.full_name
-      });
-
-      let successMsg = `Commande ${validationModalOrder.orderNumber} validée avec succès.`;
-      if (res.deliveredProducts && res.deliveredProducts.length > 0) {
-        successMsg += ` Accès délivré : ${res.deliveredProducts.join(', ')}.`;
-      }
-      if (res.activatedSubscription) {
-        successMsg += ` Formule ${res.activatedSubscription} activée.`;
-      }
-      if (res.emailResult?.sent) {
-        successMsg += ` E-mail de confirmation envoyé (${res.emailResult.provider === 'sendgrid' ? 'SendGrid' : 'Resend'}).`;
-      } else if (res.emailResult && !res.emailResult.configured) {
-        successMsg += ` Notification interne créée (e-mail externe non envoyé : clé RESEND_API_KEY ou SENDGRID_API_KEY non configurée).`;
-      } else if (res.emailResult?.error) {
-        successMsg += ` Notification interne créée (erreur d'envoi e-mail : ${res.emailResult.error}).`;
-      }
-
-      setActionSuccessMsg(successMsg);
-      setValidationModalOrder(null);
-      await loadAdminData();
-    } catch (err: any) {
-      setActionErrorMsg(`Erreur lors de la validation : ${err.message}`);
-    } finally {
-      setIsProcessingAction(false);
-    }
-  };
-
-  // Action: Refuse Payment with Clear Motif (Part 12)
-  const handleConfirmRefusal = async () => {
-    if (!refusalModalOrder || !user) return;
-    if (!refusalReason.trim()) {
-      setActionErrorMsg('Veuillez renseigner un motif de refus explicite pour le client.');
+  const handleToggleMemberStatus = async (member: MemberProfile) => {
+    if (!user) return;
+    if (member.email.toLowerCase() === 'petitsandrino1@gmail.com') {
+      setActionErrorMsg('Impossible de suspendre le compte propriétaire.');
       return;
     }
-    setIsProcessingAction(true);
-    try {
-      await deliveryService.rejectPayment(
-        refusalModalOrder,
-        {
-          id: user.id,
-          email: user.email || 'petitsandrino1@gmail.com'
-        },
-        refusalReason
-      );
-      setActionSuccessMsg(`Le paiement de la commande ${refusalModalOrder.orderNumber} a été refusé. Notification transmise au client.`);
-      setRefusalModalOrder(null);
-      setRefusalReason('');
-      await loadAdminData();
-    } catch (err: any) {
-      setActionErrorMsg(`Erreur lors du refus : ${err.message}`);
-    } finally {
-      setIsProcessingAction(false);
-    }
-  };
 
-  // Action: Save Payment Settings
-  const handleSavePaymentSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!user) return;
-    setIsSavingSettings(true);
-    try {
-      await adminService.updatePaymentSettings(paymentSettings, {
-        id: user.id,
-        email: user.email || 'petitsandrino1@gmail.com'
-      });
-      setSettingsSavedMsg('Les coordonnées et paramètres de paiement Mobile Money ont été enregistrés.');
-      await loadAdminData();
-    } catch (err: any) {
-      setActionErrorMsg(`Erreur d'enregistrement : ${err.message}`);
-    } finally {
-      setIsSavingSettings(false);
-    }
-  };
-
-  // Action: Toggle Member Status
-  const handleToggleMember = async (member: MemberProfile) => {
-    if (!user) return;
     const newStatus = member.status === 'active' ? 'suspended' : 'active';
-    const confirmChange = window.confirm(
-      `Confirmez-vous le changement de statut pour ${member.full_name || member.email} vers "${newStatus}" ?`
-    );
-    if (!confirmChange) return;
-
     try {
       await adminService.toggleMemberStatus(member.id, newStatus, {
         id: user.id,
-        email: user.email || 'petitsandrino1@gmail.com'
+        email: user.email || 'admin',
       });
-      setActionSuccessMsg(`Le statut du membre a été mis à jour : ${newStatus}`);
+      setActionSuccessMsg(
+        `Le compte de ${member.full_name} est désormais ${newStatus === 'active' ? 'actif' : 'inactif (suspendu)'}.`
+      );
       await loadAdminData();
     } catch (err: any) {
-      setActionErrorMsg(`Erreur : ${err.message}`);
+      setActionErrorMsg(err.message || 'Erreur lors de la mise à jour du statut membre.');
     }
   };
 
-  // Action: Upload Product Cover
-  const handleProductCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !editingProduct) return;
-    setProductModalError(null);
-    setIsUploadingCover(true);
+  const handleDeleteMember = async (member: MemberProfile) => {
+    if (!user) return;
     try {
-      const targetId = editingProduct.id || `prod-${Date.now()}`;
-      const result = await productService.uploadProductCover(file, targetId);
-      setEditingProduct(prev => (prev ? { ...prev, id: targetId, image: result.url } : prev));
-    } catch (err: any) {
-      setProductModalError(err?.message || "Erreur lors du téléversement de l'image de couverture.");
-    } finally {
-      setIsUploadingCover(false);
-      e.target.value = '';
-    }
-  };
-
-  // Action: Upload Product Digital File
-  const handleProductFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !editingProduct) return;
-    setProductModalError(null);
-    setIsUploadingProductFile(true);
-    setFileUploadProgress(0);
-    try {
-      const targetId = editingProduct.id || `prod-${Date.now()}`;
-      const result = await productService.uploadProductFile(file, targetId, (pct) => {
-        setFileUploadProgress(pct);
+      await adminService.deleteMember(member, {
+        id: user.id,
+        email: user.email || 'petitsandrino1@gmail.com',
       });
-      setEditingProduct(prev =>
-        prev
-          ? {
-              ...prev,
-              id: targetId,
-              filePath: result.filePath,
-              fileUrl: result.fileUrl,
-              fileName: result.fileName,
-              fileSize: result.size,
-              format: result.format || prev.format || 'PDF'
-            }
-          : prev
-      );
+      setConfirmDeleteMemberId(null);
+      setActionSuccessMsg(`Compte membre « ${member.full_name} » supprimé définitivement.`);
+      await loadAdminData();
     } catch (err: any) {
-      setProductModalError(err?.message || 'Erreur lors du téléversement du fichier du produit.');
-    } finally {
-      setIsUploadingProductFile(false);
-      setFileUploadProgress(null);
-      e.target.value = '';
+      setActionErrorMsg(err.message || 'Erreur lors de la suppression du compte membre.');
     }
   };
 
-  // Action: Save Product
-  const handleSaveProduct = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingProduct || !editingProduct.name) return;
-    setIsSavingProduct(true);
-    setProductModalError(null);
-
+  const handleDeleteAllInactiveMembers = async () => {
+    if (!user) return;
     try {
-      const productId = editingProduct.id || `prod-${Date.now()}`;
-      const finalProduct: Product = {
-        id: productId,
-        name: editingProduct.name || 'Nouveau Produit',
-        category: (editingProduct.category as Category) || 'Guides pratiques',
-        price: Number(editingProduct.price) || 0,
-        fullDescription: editingProduct.fullDescription || '',
-        shortDescription: editingProduct.shortDescription || '',
-        format: editingProduct.format || 'PDF',
-        image: editingProduct.image || '/src/assets/images/shop_banner_learning_resources_1794250357467.jpg',
-        whatWillYouLearn:
-          editingProduct.whatWillYouLearn && editingProduct.whatWillYouLearn.length > 0
-            ? editingProduct.whatWillYouLearn
-            : ['Compétences pratiques', 'Méthodologie clé'],
-        advantages:
-          editingProduct.advantages && editingProduct.advantages.length > 0
-            ? editingProduct.advantages
-            : ['Accès permanent', 'Support numérique'],
-        fileUrl: editingProduct.fileUrl,
-        filePath: editingProduct.filePath,
-        fileName: editingProduct.fileName,
-        fileSize: editingProduct.fileSize
+      const deletedCount = await adminService.deleteAllInactiveMembers(members, {
+        id: user.id,
+        email: user.email || 'petitsandrino1@gmail.com',
+      });
+      setConfirmClearInactiveMembers(false);
+      setActionSuccessMsg(`${deletedCount} compte(s) membre(s) inactif(s) supprimé(s).`);
+      await loadAdminData();
+    } catch (err: any) {
+      setActionErrorMsg(err.message || 'Erreur lors de la suppression groupée.');
+    }
+  };
+
+  const handleValidateDeclaration = async (decl: PaymentDeclaration) => {
+    if (!user) return;
+    try {
+      await adminService.validatePaymentDeclaration(decl, {
+        id: user.id,
+        email: user.email || 'petitsandrino1@gmail.com',
+      });
+      setActionSuccessMsg(`Paiement validé pour la commande ${decl.orderNumber}.`);
+      await loadAdminData();
+    } catch (err: any) {
+      setActionErrorMsg(err.message || 'Erreur lors de la validation.');
+    }
+  };
+
+  const handleRejectDeclaration = async (decl: PaymentDeclaration) => {
+    if (!user) return;
+    try {
+      await adminService.rejectPaymentDeclaration(
+        decl,
+        'Référence non trouvée ou montant non concordant.',
+        { id: user.id, email: user.email || 'petitsandrino1@gmail.com' }
+      );
+      setActionSuccessMsg(`Déclaration ${decl.orderNumber} marquée comme vérifiée (refusée).`);
+      await loadAdminData();
+    } catch (err: any) {
+      setActionErrorMsg(err.message || 'Erreur lors du refus.');
+    }
+  };
+
+  const handleDeleteVerifiedDeclaration = async (decl: PaymentDeclaration) => {
+    if (!user) return;
+    try {
+      await adminService.deleteVerifiedDeclaration(decl, {
+        id: user.id,
+        email: user.email || 'petitsandrino1@gmail.com',
+      });
+      setActionSuccessMsg(`Paiement déjà vérifié (${decl.orderNumber}) supprimé.`);
+      await loadAdminData();
+    } catch (err: any) {
+      setActionErrorMsg(err.message || 'Erreur lors de la suppression du paiement.');
+    }
+  };
+
+  const handleDeleteAllVerifiedDeclarations = async () => {
+    if (!user) return;
+    try {
+      const deletedCount = await adminService.deleteAllVerifiedDeclarations(declarations, {
+        id: user.id,
+        email: user.email || 'petitsandrino1@gmail.com',
+      });
+      setConfirmClearVerifiedPayments(false);
+      setActionSuccessMsg(`${deletedCount} paiement(s) déjà vérifié(s) supprimé(s).`);
+      await loadAdminData();
+    } catch (err: any) {
+      setActionErrorMsg(err.message || 'Erreur lors de la suppression des paiements.');
+    }
+  };
+
+  const handleDeleteOrder = async (ord: Order) => {
+    if (!user) return;
+    setDeletingOrderId(ord.id);
+    try {
+      await adminService.deleteOrder(ord, {
+        id: user.id,
+        email: user.email || 'petitsandrino1@gmail.com',
+      });
+      setConfirmDeleteOrderId(null);
+      setActionSuccessMsg(`Commande ${ord.orderNumber} supprimée définitivement.`);
+      await loadAdminData();
+    } catch (err: any) {
+      setActionErrorMsg(err?.message || 'Erreur lors de la suppression de la commande.');
+    } finally {
+      setDeletingOrderId(null);
+    }
+  };
+
+  // Product Modal Handlers
+  const openCreateProductModal = () => {
+    setProductForm({
+      ...EMPTY_PRODUCT_FORM,
+      id: `prod-${Date.now()}`,
+      previewPages: EMPTY_PREVIEW_PAGES.map((p) => ({ ...p })),
+    });
+    setProductModalError(null);
+    setProductModalOpen(true);
+  };
+
+  const openEditProductModal = (prod: Product) => {
+    const existingPages = Array.isArray(prod.previewPages) ? prod.previewPages : [];
+    const normalizedPages: ProductPreviewPage[] = ([1, 2, 3] as const).map((num) => {
+      const found = existingPages.find((p) => p.pageNumber === num);
+      return {
+        pageNumber: num,
+        title: found?.title || '',
+        content: found?.content || '',
+        imageUrl: found?.imageUrl || '',
       };
+    });
+    setProductForm({
+      id: prod.id,
+      name: prod.name,
+      category: prod.category,
+      price: prod.price,
+      format: prod.format,
+      shortDescription: prod.shortDescription,
+      fullDescription: prod.fullDescription,
+      image: prod.image || 'shop_banner',
+      whatWillYouLearnText: (prod.whatWillYouLearn || []).join('\n'),
+      advantagesText: (prod.advantages || []).join('\n'),
+      filePath: prod.filePath || '',
+      fileUrl: prod.fileUrl || '',
+      fileName: prod.fileName || '',
+      fileSize: prod.fileSize || 0,
+      explanationVideoUrl: prod.explanationVideoUrl || '',
+      previewPages: normalizedPages,
+    });
+    setProductModalError(null);
+    setProductModalOpen(true);
+  };
 
-      const updatedList = await productService.saveProduct(finalProduct, isNewProduct, productsList);
-      setProductsList(updatedList);
-      setOverview(prev => ({ ...prev, activeProducts: updatedList.length }));
+  const handleCoverFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setProductModalError(null);
+    setUploadingCover(true);
+    try {
+      const targetId = productForm.id || `prod-${Date.now()}`;
+      const uploadedUrl = await productService.uploadProductCover(file, targetId);
+      setProductForm((prev) => ({ ...prev, id: targetId, image: uploadedUrl }));
+    } catch (err: any) {
+      setProductModalError(err?.message || "Échec du téléversement de l'image de couverture.");
+    } finally {
+      setUploadingCover(false);
+    }
+  };
 
-      adminService.logAudit({
-        action: isNewProduct ? `Produit ajouté : ${finalProduct.name}` : `Produit modifié : ${finalProduct.name}`,
-        target_type: 'product',
-        target_id: finalProduct.id,
-        admin_id: user?.id || 'admin',
-        admin_email: user?.email || 'petitsandrino1@gmail.com',
-        details: {
-          name: finalProduct.name,
-          price: finalProduct.price,
-          hasFile: Boolean(finalProduct.filePath || finalProduct.fileUrl)
-        }
-      });
+  const handleDigitalFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setProductModalError(null);
+    setUploadingFile(true);
+    try {
+      const targetId = productForm.id || `prod-${Date.now()}`;
+      const result = await productService.uploadProductFile(file, targetId);
+      setProductForm((prev) => ({
+        ...prev,
+        id: targetId,
+        filePath: result.filePath,
+        fileUrl: result.fileUrl || '',
+        fileName: result.fileName,
+        fileSize: result.fileSize,
+      }));
+    } catch (err: any) {
+      setProductModalError(err?.message || 'Échec du téléversement du fichier du produit.');
+    } finally {
+      setUploadingFile(false);
+    }
+  };
 
-      setActionSuccessMsg(
-        isNewProduct
-          ? `Le produit "${finalProduct.name}" a été ajouté au catalogue.`
-          : `Le produit "${finalProduct.name}" a été mis à jour.`
+  const handlePreviewPageImageChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    pageNumber: 1 | 2 | 3
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setProductModalError(null);
+    setUploadingPreviewPage(pageNumber);
+    try {
+      const targetId = productForm.id || `prod-${Date.now()}`;
+      const uploadedUrl = await productService.uploadProductPreviewImage(
+        file,
+        targetId,
+        pageNumber
       );
-      setEditingProduct(null);
+      setProductForm((prev) => ({
+        ...prev,
+        id: targetId,
+        previewPages: prev.previewPages.map((p) =>
+          p.pageNumber === pageNumber ? { ...p, imageUrl: uploadedUrl } : p
+        ),
+      }));
+    } catch (err: any) {
+      setProductModalError(
+        err?.message || `Échec du téléversement de l'image de la page ${pageNumber}.`
+      );
+    } finally {
+      setUploadingPreviewPage(null);
+    }
+  };
+
+  const updatePreviewPageField = (
+    pageNumber: 1 | 2 | 3,
+    field: 'title' | 'content' | 'imageUrl',
+    value: string
+  ) => {
+    setProductForm((prev) => ({
+      ...prev,
+      previewPages: prev.previewPages.map((p) =>
+        p.pageNumber === pageNumber ? { ...p, [field]: value } : p
+      ),
+    }));
+  };
+
+  const handleSaveProductModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!productForm.name.trim()) {
+      setProductModalError('Veuillez saisir le titre du produit.');
+      return;
+    }
+
+    const rawVideo = productForm.explanationVideoUrl.trim();
+    if (rawVideo) {
+      try {
+        const parsed = new URL(rawVideo);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          setProductModalError('Le lien de la vidéo explicative doit commencer par http:// ou https://.');
+          return;
+        }
+      } catch {
+        setProductModalError("Le lien de la vidéo explicative n'est pas une URL valide.");
+        return;
+      }
+    }
+
+    setSavingProduct(true);
+    setProductModalError(null);
+    try {
+      const productId = productForm.id || `prod-${Date.now()}`;
+      const cleanedPreviewPages = productForm.previewPages
+        .map((p) => ({
+          pageNumber: p.pageNumber,
+          ...(p.title?.trim() ? { title: p.title.trim() } : {}),
+          ...(p.content?.trim() ? { content: p.content.trim() } : {}),
+          ...(p.imageUrl?.trim() ? { imageUrl: p.imageUrl.trim() } : {}),
+        }))
+        .filter((p) => p.title || p.content || p.imageUrl);
+
+      const item: Product = {
+        id: productId,
+        name: productForm.name.trim(),
+        category: productForm.category,
+        shortDescription:
+          productForm.shortDescription.trim() || 'Ressource pratique complète proposée par SANDRINO.',
+        fullDescription:
+          productForm.fullDescription.trim() ||
+          productForm.shortDescription.trim() ||
+          'Ressource pratique complète proposée par SANDRINO.',
+        price: Math.max(0, Number(productForm.price) || 0),
+        image: productForm.image || 'shop_banner',
+        format: productForm.format.trim() || 'PDF',
+        whatWillYouLearn: productForm.whatWillYouLearnText
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        advantages: productForm.advantagesText
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        filePath: productForm.filePath || undefined,
+        fileUrl: productForm.fileUrl || undefined,
+        fileName: productForm.fileName || undefined,
+        fileSize: productForm.fileSize || undefined,
+        explanationVideoUrl: rawVideo || undefined,
+        previewPages: cleanedPreviewPages.length > 0 ? cleanedPreviewPages : undefined,
+      };
+      await productService.saveProduct(item, user?.email || 'petitsandrino1@gmail.com');
+      setProductModalOpen(false);
+      setActionSuccessMsg(`Produit numérique « ${item.name} » enregistré dans la boutique.`);
+      await loadAdminData();
     } catch (err: any) {
       setProductModalError(err?.message || "Erreur lors de l'enregistrement du produit.");
     } finally {
-      setIsSavingProduct(false);
+      setSavingProduct(false);
     }
   };
 
-  // Action: Delete Product
   const handleDeleteProduct = async (id: string) => {
-    const prod = productsList.find(p => p.id === id);
-    const updatedList = await productService.deleteProduct(id, productsList);
-    setProductsList(updatedList);
-    setOverview(prev => ({ ...prev, activeProducts: updatedList.length }));
-    setProductDeleteConfirmId(null);
-    if (prod) {
-      adminService.logAudit({
-        action: `Produit supprimé : ${prod.name}`,
-        target_type: 'product',
-        target_id: id,
-        admin_id: user?.id || 'admin',
-        admin_email: user?.email || 'petitsandrino1@gmail.com',
-        details: { name: prod.name }
-      });
-      setActionSuccessMsg(`Le produit "${prod.name}" a été supprimé.`);
-    }
+    await productService.deleteProduct(id, user?.email || 'petitsandrino1@gmail.com');
+    setActionSuccessMsg('Produit supprimé du catalogue.');
+    await loadAdminData();
   };
 
-  // Action: Save Service
-  const handleSaveService = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingService || !editingService.name) return;
-
-    if (isNewService) {
-      const newSrv: Service = {
-        id: `service-${Date.now()}`,
-        name: editingService.name || 'Nouveau Service',
-        category: (editingService.category as ServiceCategory) || 'Accompagnement entrepreneurial',
-        shortDescription: editingService.shortDescription || '',
-        fullDescription: editingService.fullDescription || '',
-        targetAudience: editingService.targetAudience || 'Tous publics',
-        included: editingService.included || ['Conseil personnalisé', 'Suivi orienté résultats'],
-        objectives: editingService.objectives || ['Développement de compétences'],
-        advantages: editingService.advantages || ['Accompagnement pratique'],
-        duration: editingService.duration || 'Sur mesure',
-        format: editingService.format || 'Séance individuelle'
-      };
-      setServicesList([...servicesList, newSrv]);
-      adminService.logAudit({
-        action: `Service ajouté : ${newSrv.name}`,
-        target_type: 'service',
-        target_id: newSrv.id,
-        admin_id: user?.id || 'admin',
-        admin_email: user?.email || 'admin',
-        details: { name: newSrv.name }
-      });
-      setActionSuccessMsg(`Le service "${newSrv.name}" a été ajouté.`);
-    } else {
-      setServicesList(servicesList.map(s => s.id === editingService.id ? { ...s, ...editingService } as Service : s));
-      adminService.logAudit({
-        action: `Service modifié : ${editingService.name}`,
-        target_type: 'service',
-        target_id: editingService.id || '',
-        admin_id: user?.id || 'admin',
-        admin_email: user?.email || 'admin',
-        details: { name: editingService.name }
-      });
-      setActionSuccessMsg(`Le service "${editingService.name}" a été modifié.`);
-    }
-    setEditingService(null);
+  const resetServiceForm = () => {
+    setServiceForm({
+      id: '',
+      title: '',
+      category: 'Développement Web',
+      price: 50000,
+      duration: '7 jours',
+      deliveryMode: 'Prestation directe & suivi',
+      shortDescription: '',
+      fullDescription: '',
+      image: 'service_web_consulting',
+      includedFeaturesText: 'Analyse initiale\nRéalisation complète\nSuivi post-livraison',
+      idealFor: 'Entrepreneurs, porteurs de projets et professionnels.',
+      whatsappGroupLink: '',
+    });
   };
 
-  // Action: Save Subscription Plan (Tarif, Cycle & Avantages)
-  const handleSavePlan = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingPlan) return;
-    setPlanModalError(null);
-    setIsSavingPlan(true);
+  const handleEditService = (serv: Service) => {
+    setServiceForm({
+      id: serv.id,
+      title: serv.title,
+      category: serv.category,
+      price: serv.price,
+      duration: serv.duration,
+      deliveryMode: serv.deliveryMode || 'Prestation directe & suivi',
+      shortDescription: serv.shortDescription,
+      fullDescription: serv.fullDescription,
+      image: serv.image || 'service_web_consulting',
+      includedFeaturesText: (serv.includedFeatures || []).join('\n'),
+      idealFor: serv.idealFor || '',
+      whatsappGroupLink: serv.whatsappGroupLink || '',
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleServiceCoverChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setActionErrorMsg(null);
+    setUploadingServiceCover(true);
     try {
-      const normalizedPriceStr = String(editingPlanPrice || '0')
-        .replace(/\s+/g, '')
-        .replace(',', '.');
-      const numericPrice = Number(normalizedPriceStr);
-      if (!Number.isFinite(numericPrice) || numericPrice < 0) {
-        setPlanModalError('Veuillez saisir un montant valide en FCFA (0 ou supérieur).');
-        setIsSavingPlan(false);
-        return;
-      }
-
-      const features = editingPlanFeaturesText
-        .split('\n')
-        .map(f => f.trim())
-        .filter(Boolean);
-      const updatedPlan: SubscriptionPlan = {
-        ...editingPlan,
-        name: editingPlan.name.trim() || 'Formule',
-        price: Math.round(numericPrice),
-        billingCycle: editingPlan.billingCycle?.trim() || 'Mensuel',
-        features: features.length > 0 ? features : editingPlan.features
-      };
-
-      const updatedList = await subscriptionService.savePlan(updatedPlan, plansList);
-      setPlansList(updatedList);
-      setOverview(prev => ({ ...prev, activeSubscriptions: updatedList.length }));
-
-      adminService.logAudit({
-        action: `Formule d'abonnement modifiée : ${updatedPlan.name} (${updatedPlan.price.toLocaleString('fr-FR')} FCFA)`,
-        target_type: 'subscription',
-        target_id: updatedPlan.id,
-        admin_id: user?.id || 'admin',
-        admin_email: user?.email || 'petitsandrino1@gmail.com',
-        details: {
-          price: updatedPlan.price,
-          billingCycle: updatedPlan.billingCycle,
-          featuresCount: updatedPlan.features.length
-        }
-      });
-
-      setActionSuccessMsg(
-        `La formule "${updatedPlan.name}" (${updatedPlan.price.toLocaleString('fr-FR')} FCFA) a été enregistrée.`
-      );
-      setEditingPlan(null);
+      const targetId = serviceForm.id || `serv-${Date.now()}`;
+      const uploadedUrl = await serviceService.uploadServiceCover(file, targetId);
+      setServiceForm((prev) => ({ ...prev, id: targetId, image: uploadedUrl }));
+      setActionSuccessMsg('Couverture du service importée avec succès.');
     } catch (err: any) {
-      setPlanModalError(`Erreur lors de l'enregistrement de la formule : ${err?.message || 'Erreur inconnue'}`);
+      setActionErrorMsg(err?.message || "Échec du téléversement de la couverture du service.");
     } finally {
-      setIsSavingPlan(false);
+      setUploadingServiceCover(false);
     }
   };
 
-  // Navigation Items
-  const navTabs = [
-    { id: 'overview', label: 'Vue d’ensemble', icon: <LayoutDashboard size={18} /> },
-    { id: 'analytics', label: 'Statistiques & Performance', icon: <BarChart2 size={18} /> },
-    { 
-      id: 'support', 
-      label: 'Messages & Assistance', 
-      icon: <MessageSquare size={18} />,
-      badge: openSupportCount > 0 ? openSupportCount : undefined
-    },
-    { 
-      id: 'declarations', 
-      label: 'Paiements à vérifier', 
-      icon: <Receipt size={18} />, 
-      badge: overview.paymentsToVerify > 0 ? overview.paymentsToVerify : undefined 
-    },
-    { 
-      id: 'orders', 
-      label: 'Commandes', 
-      icon: <ShoppingBag size={18} />,
-      badge: overview.pendingOrders > 0 ? overview.pendingOrders : undefined
-    },
-    { id: 'products', label: 'Produits numériques', icon: <Package size={18} /> },
-    { id: 'services', label: 'Services', icon: <Briefcase size={18} /> },
-    { id: 'subscriptions', label: 'Abonnements', icon: <CreditCard size={18} /> },
-    { id: 'members', label: 'Membres', icon: <Users size={18} /> },
-    { id: 'settings', label: 'Paramètres Mobile Money', icon: <Settings size={18} /> },
-    { id: 'logs', label: 'Journal d’audit', icon: <History size={18} /> },
-    { id: 'sql_guide', label: 'Configuration Supabase', icon: <Database size={18} /> }
-  ];
-
-  // Helper status badge
-  const renderStatusBadge = (status: string) => {
-    switch (status) {
-      case 'paid_validated':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-            <CheckCircle2 size={12} />
-            Payée et validée
-          </span>
-        );
-      case 'payment_declared':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-300">
-            <Clock size={12} />
-            Paiement déclaré
-          </span>
-        );
-      case 'payment_verification':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-            <Clock size={12} />
-            En vérification
-          </span>
-        );
-      case 'pending_payment':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-            <Clock size={12} />
-            Attente paiement
-          </span>
-        );
-      case 'failed_cancelled':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-red-50 text-red-700 border border-red-200">
-            <Ban size={12} />
-            Refusée / Annulée
-          </span>
-        );
-      default:
-        return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">
-            {status}
-          </span>
-        );
+  const handleSaveService = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!serviceForm.title.trim()) return;
+    setSavingService(true);
+    try {
+      const isEditing = Boolean(serviceForm.id && services.some((s) => s.id === serviceForm.id));
+      const serviceId = serviceForm.id || `serv-${Date.now()}`;
+      const item: Service = {
+        id: serviceId,
+        title: serviceForm.title.trim(),
+        category: serviceForm.category.trim() || 'Développement Web',
+        shortDescription:
+          serviceForm.shortDescription.trim() || 'Accompagnement professionnel sur mesure par SANDRINO.',
+        fullDescription:
+          serviceForm.fullDescription.trim() ||
+          serviceForm.shortDescription.trim() ||
+          'Accompagnement professionnel sur mesure par SANDRINO.',
+        price: Math.max(0, Number(serviceForm.price) || 0),
+        duration: serviceForm.duration.trim() || '7 jours',
+        deliveryMode: serviceForm.deliveryMode.trim() || 'Prestation directe & suivi',
+        image: serviceForm.image || 'service_web_consulting',
+        includedFeatures: serviceForm.includedFeaturesText
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        idealFor: serviceForm.idealFor.trim() || 'Entrepreneurs, porteurs de projets et professionnels.',
+        whatsappGroupLink: serviceForm.whatsappGroupLink.trim() || undefined,
+      };
+      await serviceService.saveService(item, user?.email || 'admin');
+      resetServiceForm();
+      setActionSuccessMsg(
+        isEditing ? `Service « ${item.title} » mis à jour.` : `Service « ${item.title} » ajouté.`
+      );
+      await loadAdminData();
+    } finally {
+      setSavingService(false);
     }
   };
 
-  // Filtered Orders
-  const filteredOrders = orders.filter(o => {
-    const matchesSearch = 
-      o.orderNumber.toLowerCase().includes(orderSearch.toLowerCase()) ||
-      (o.userName && o.userName.toLowerCase().includes(orderSearch.toLowerCase())) ||
-      (o.userEmail && o.userEmail.toLowerCase().includes(orderSearch.toLowerCase()));
+  const handleDeleteService = async (id: string) => {
+    await serviceService.deleteService(id, user?.email || 'admin');
+    if (serviceForm.id === id) {
+      resetServiceForm();
+    }
+    setActionSuccessMsg('Service supprimé.');
+    await loadAdminData();
+  };
 
-    const matchesStatus = 
-      orderStatusFilter === 'all' || o.paymentStatus === orderStatusFilter;
+  const handleSavePaymentSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setActionErrorMsg(null);
+    try {
+      await adminService.updatePaymentSettings(paymentSettings, {
+        id: user.id,
+        email: user.email || 'petitsandrino1@gmail.com',
+      });
+      setActionSuccessMsg(
+        'Configuration Mobile Money (Mixx by Yas Togo, Flooz Togo et alertes) enregistrée.'
+      );
+    } catch (err: any) {
+      setActionErrorMsg(
+        err?.message || "Impossible d'enregistrer les paramètres Mobile Money."
+      );
+    }
+  };
 
-    return matchesSearch && matchesStatus;
-  });
+  const handleSignOut = async () => {
+    await signOut();
+    navigate('/');
+  };
 
-  // Filtered Members
-  const filteredMembers = members.filter(m => 
-    m.full_name.toLowerCase().includes(memberSearch.toLowerCase()) ||
-    m.email.toLowerCase().includes(memberSearch.toLowerCase()) ||
-    m.phone.toLowerCase().includes(memberSearch.toLowerCase())
+  const inactiveMembers = useMemo(
+    () =>
+      members.filter(
+        (m) => m.status !== 'active' && m.email.toLowerCase() !== 'petitsandrino1@gmail.com'
+      ),
+    [members]
   );
 
+  const filteredMembers = useMemo(() => {
+    return members.filter((m) => {
+      const matchesStatus =
+        memberFilter === 'all'
+          ? true
+          : memberFilter === 'active'
+          ? m.status === 'active'
+          : m.status !== 'active';
+      const q = memberSearch.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        m.id.toLowerCase().includes(q) ||
+        m.full_name.toLowerCase().includes(q) ||
+        m.email.toLowerCase().includes(q) ||
+        m.phone.toLowerCase().includes(q);
+      return matchesStatus && matchesSearch;
+    });
+  }, [members, memberSearch, memberFilter]);
+
+  const verifiedDeclarations = useMemo(
+    () => declarations.filter((d) => d.status === 'paid' || d.status === 'rejected'),
+    [declarations]
+  );
+
+  const filteredDeclarations = useMemo(() => {
+    if (declarationFilter === 'pending') {
+      return declarations.filter((d) => d.status === 'payment_declared');
+    }
+    if (declarationFilter === 'verified') {
+      return verifiedDeclarations;
+    }
+    return declarations;
+  }, [declarations, declarationFilter, verifiedDeclarations]);
+
+  const pendingDeclsCount = declarations.filter((d) => d.status === 'payment_declared').length;
+  const totalValidatedRevenue = orders
+    .filter((o) => o.paymentStatus === 'paid')
+    .reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
+
+  const navItems: Array<{ id: AdminTab; label: string; icon: React.ReactNode; badge?: number }> = [
+    { id: 'overview', label: "Vue d'ensemble", icon: <LayoutDashboard size={18} /> },
+    { id: 'analytics', label: 'Analytique', icon: <BarChart3 size={18} /> },
+    { id: 'notifications', label: 'Notifications Admin', icon: <Bell size={18} />, badge: adminUnreadNotificationsCount },
+    { id: 'orders', label: 'Commandes & Paiements', icon: <CreditCard size={18} />, badge: pendingDeclsCount },
+    { id: 'docsPayments', label: 'Gestion paiements DOCS', icon: <CreditCard size={18} />, badge: pendingDocsPaymentsCount },
+    { id: 'products', label: 'Boutique (Produits)', icon: <ShoppingBag size={18} />, badge: products.length },
+    { id: 'services', label: 'Services', icon: <Briefcase size={18} />, badge: services.length },
+    { id: 'docsCatalog', label: 'SANDRINO DOCS', icon: <FileText size={18} /> },
+    { id: 'subscriptions', label: 'Abonnements', icon: <Crown size={18} /> },
+    { id: 'affiliation', label: 'SANDRINO AFFILIATION', icon: <Handshake size={18} /> },
+    { id: 'referrals', label: 'Parrainage & Fidélité', icon: <Gift size={18} /> },
+    { id: 'members', label: 'Membres', icon: <Users size={18} />, badge: members.length },
+    { id: 'support', label: 'Support DOCS', icon: <MessageCircleQuestion size={18} />, badge: openSupportCount },
+    { id: 'paymentSettings', label: 'Config. Mobile Money', icon: <Settings size={18} /> },
+    { id: 'systemControl', label: 'Contrôle & Sauvegardes', icon: <Server size={18} /> },
+    { id: 'logs', label: "Journal d'Audit", icon: <History size={18} /> },
+  ];
+
+  const activeNavLabel = navItems.find((i) => i.id === activeTab)?.label || "Vue d'ensemble";
+
   return (
-    <div className="min-h-screen bg-brand-grey pt-20 pb-20">
-      {/* Top Admin Bar */}
-      <div className="bg-brand-navy text-white py-6 px-4 sm:px-6 border-b border-brand-navy/30">
-        <div className="mx-auto max-w-7xl flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-2xl bg-brand-green/20 border border-brand-green/40 flex items-center justify-center text-brand-green">
-              <ShieldCheck size={22} />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl sm:text-2xl font-black uppercase tracking-tight text-white">
-                  Administration SANDRINO
-                </h1>
-                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-brand-green text-white">
-                  Privé
-                </span>
-              </div>
-              <p className="text-xs text-brand-grey/60 mt-0.5">
-                Connecté en tant que <strong className="text-white">{profile?.full_name || user?.email}</strong> (Rôle Administrateur)
-              </p>
-            </div>
+    <div className="min-h-screen bg-brand-grey pb-20">
+      {/* HEADER */}
+      <div className="relative overflow-hidden bg-brand-navy text-white pt-10 pb-10 sm:pb-12 px-4 sm:px-6 border-b border-white/10">
+        <div className="absolute inset-0 z-0 pointer-events-none select-none">
+          <img
+            src={resolveMediaUrl('domain_web_dev')}
+            alt="Administration SANDRINO"
+            referrerPolicy="no-referrer"
+            decoding="async"
+            className="h-full w-full object-cover opacity-20 scale-[1.02]"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#071024]/92 via-[#0B1730]/82 to-[#0B1730]/96" />
+        </div>
+        <div className="relative z-10 mx-auto max-w-7xl flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div>
+            <span className="inline-flex items-center gap-2 text-emerald-400 font-bold uppercase tracking-[0.2em] text-xs mb-2">
+              <ShieldCheck size={14} />
+              Administration SANDRINO
+              {refreshing && <Loader2 size={12} className="animate-spin text-emerald-400 ml-1" />}
+            </span>
+            <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight uppercase">
+              ESPACE <span className="text-emerald-400">ADMINISTRATION</span>
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-200 mt-1">
+              Connecté en tant que <strong>{profile?.full_name || 'Administrateur SANDRINO'}</strong> · Session administrateur protégée
+            </p>
           </div>
 
-          <div className="flex items-center gap-3">
-            <button
-              onClick={loadAdminData}
-              disabled={loading}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white/80 bg-white/10 hover:bg-white/20 transition-colors"
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              onClick={() => setActiveTab('notifications')}
+              variant="outline"
+              size="sm"
+              className="rounded-xl border-white/25 text-white hover:bg-white/10 text-xs whitespace-nowrap shrink-0 tabular-nums"
             >
-              {loading ? <Loader2 size={14} className="animate-spin" /> : <History size={14} />}
-              Actualiser les données
-            </button>
+              <Bell size={15} className="mr-1.5 shrink-0 text-brand-green" />
+              Alertes ({adminUnreadNotificationsCount})
+            </Button>
+            <Button
+              type="button"
+              onClick={() => setSqlModalOpen(true)}
+              variant="outline"
+              size="sm"
+              className="rounded-xl border-white/25 text-white hover:bg-white/10 text-xs whitespace-nowrap shrink-0"
+            >
+              <Database size={15} className="mr-1.5 shrink-0 text-brand-green" />
+              Voir le script SQL
+            </Button>
+            <Link to="/dashboard" className="shrink-0">
+              <Button variant="secondary" size="sm" className="rounded-xl text-xs font-bold whitespace-nowrap shrink-0">
+                Espace Membre
+              </Button>
+            </Link>
+            <Button
+              onClick={handleSignOut}
+              variant="outline"
+              size="sm"
+              className="rounded-xl border-white/20 text-white hover:bg-white/10 text-xs whitespace-nowrap shrink-0"
+            >
+              <LogOut size={16} className="mr-2 shrink-0" />
+              Déconnexion
+            </Button>
           </div>
         </div>
       </div>
 
-      {/* Action Toast Feedback */}
-      <AnimatePresence>
-        {actionSuccessMsg && (
-          <motion.div
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            className="fixed top-24 right-4 z-50 p-4 bg-emerald-600 text-white rounded-2xl shadow-xl flex items-center gap-3 text-xs font-bold max-w-md"
-          >
-            <CheckCircle2 size={18} className="shrink-0" />
-            <span>{actionSuccessMsg}</span>
-          </motion.div>
-        )}
-        {actionErrorMsg && (
-          <motion.div
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            className="fixed top-24 right-4 z-50 p-4 bg-red-600 text-white rounded-2xl shadow-xl flex items-center gap-3 text-xs font-bold max-w-md"
-          >
-            <AlertCircle size={18} className="shrink-0" />
-            <span>{actionErrorMsg}</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
+      {/* MAIN CONTENT */}
       <div className="mx-auto max-w-7xl px-4 sm:px-6 mt-8">
-        {/* Supabase Schema Setup Reminder Banner */}
-        <div className="mb-8 p-5 bg-blue-50 border border-blue-200 rounded-3xl flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <div className="p-2.5 rounded-2xl bg-blue-600 text-white shrink-0 mt-0.5 shadow-sm">
-              <Database size={20} />
-            </div>
-            <div>
-              <h4 className="text-xs font-black uppercase text-blue-950 tracking-wider">
-                Configuration des Tables Supabase (Script SQL disponible)
-              </h4>
-              <p className="text-xs text-blue-900/80 mt-1 leading-relaxed">
-                Si vous venez de connecter un projet Supabase, copiez le script SQL prêt à l'emploi (<code>public.profiles</code>, <code>public.orders</code>, <code>public.subscriptions</code>, etc.) et exécutez-le dans l'éditeur SQL de votre tableau de bord Supabase. En attendant, le site fonctionne de façon sécurisée en mode local.
-              </p>
-            </div>
+        {actionSuccessMsg && (
+          <div className="mb-6 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center gap-3">
+            <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
+            <span>{actionSuccessMsg}</span>
           </div>
-          <button
-            onClick={() => setActiveTab('sql_guide')}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors shrink-0 shadow-sm"
-          >
-            <Database size={14} />
-            Voir le script SQL
-          </button>
-        </div>
+        )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-          {/* Mobile Drawer Trigger */}
-          <div className="lg:hidden">
-            <button
-              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="w-full flex items-center justify-between p-4 bg-white rounded-2xl border border-brand-grey shadow-sm text-brand-navy font-bold text-sm"
-            >
-              <div className="flex items-center gap-3">
-                <Menu size={18} className="text-brand-green" />
-                <span>Rubrique : {navTabs.find(t => t.id === activeTab)?.label}</span>
-              </div>
-              {mobileMenuOpen ? <X size={18} /> : <ChevronRight size={18} />}
+        {actionErrorMsg && (
+          <div className="mb-6 p-4 rounded-2xl bg-red-50 border border-red-200 text-red-800 text-xs font-medium flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <AlertCircle size={18} className="text-red-600 shrink-0" />
+              <span>{actionErrorMsg}</span>
+            </div>
+            <button onClick={() => setActionErrorMsg(null)} className="text-red-500 hover:text-red-700">
+              <X size={16} />
             </button>
           </div>
+        )}
 
-          {/* SIDEBAR NAVIGATION (Desktop & Mobile) */}
-          <aside className={`lg:col-span-1 ${mobileMenuOpen ? 'block' : 'hidden lg:block'}`}>
-            <div className="bg-white rounded-3xl p-4 border border-brand-grey shadow-sm sticky top-28 space-y-1">
-              <div className="px-4 py-3 text-[11px] font-black uppercase tracking-widest text-brand-navy/40 border-b border-brand-grey mb-2">
-                Gestion & Contrôle
-              </div>
+        {/* Mobile Tab Switcher */}
+        <div className="lg:hidden mb-6">
+          <button
+            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            className="w-full p-4 bg-white rounded-2xl border border-brand-grey flex items-center justify-between text-brand-navy font-bold text-sm shadow-sm"
+          >
+            <span className="flex items-center gap-3">
+              <Menu size={18} className="text-brand-green" />
+              Rubrique : {activeNavLabel}
+            </span>
+            {mobileMenuOpen ? <X size={18} /> : <ArrowRight size={18} />}
+          </button>
 
-              {navTabs.map((tab) => (
+          {mobileMenuOpen && (
+            <div className="mt-2 p-3 bg-white rounded-2xl border border-brand-grey shadow-lg space-y-1">
+              {navItems.map((item) => (
                 <button
-                  key={tab.id}
+                  key={item.id}
                   onClick={() => {
-                    setActiveTab(tab.id as AdminTab);
+                    setActiveTab(item.id);
                     setMobileMenuOpen(false);
                   }}
-                  className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl text-xs font-bold transition-all ${
-                    activeTab === tab.id
-                      ? 'bg-brand-navy text-white shadow-sm'
-                      : 'text-brand-navy/70 hover:bg-brand-grey hover:text-brand-navy'
+                  className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-xs font-bold transition-all ${
+                    activeTab === item.id
+                      ? 'bg-brand-green text-white'
+                      : 'text-brand-navy hover:bg-brand-grey'
                   }`}
                 >
-                  <div className="flex items-center gap-3">
-                    <span className={activeTab === tab.id ? 'text-brand-green' : 'text-brand-navy/40'}>
-                      {tab.icon}
-                    </span>
-                    <span>{tab.label}</span>
-                  </div>
-
-                  {tab.badge !== undefined && (
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                      activeTab === tab.id
-                        ? 'bg-brand-green text-white'
-                        : 'bg-amber-100 text-amber-800'
-                    }`}>
-                      {tab.badge}
+                  <span className="flex items-center gap-3">
+                    {item.icon}
+                    {item.label}
+                  </span>
+                  {typeof item.badge === 'number' && item.badge > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-brand-navy/10 text-[10px] font-black">
+                      {item.badge}
                     </span>
                   )}
                 </button>
               ))}
+            </div>
+          )}
+        </div>
 
-              <div className="pt-4 mt-4 border-t border-brand-grey">
-                <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 text-[11px] text-slate-600 space-y-1">
-                  <div className="font-bold text-brand-navy flex items-center gap-1.5">
-                    <ShieldCheck size={14} className="text-brand-green" />
-                    Sécurité Active
-                  </div>
-                  <p>Protection RLS Supabase activée. Rôle certifié administrateur.</p>
-                </div>
-              </div>
+        <div className="flex flex-col lg:flex-row gap-8">
+          {/* Desktop Sidebar */}
+          <aside className="hidden lg:block w-72 shrink-0">
+            <div className="bg-white rounded-3xl p-4 border border-brand-grey shadow-sm sticky top-24 space-y-1">
+              {navItems.map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => setActiveTab(item.id)}
+                  className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl text-xs font-bold transition-all ${
+                    activeTab === item.id
+                      ? 'bg-brand-navy text-white shadow-md'
+                      : 'text-brand-navy/70 hover:bg-brand-grey hover:text-brand-navy'
+                  }`}
+                >
+                  <span className="flex items-center gap-3">
+                    <span className={activeTab === item.id ? 'text-brand-green' : 'text-brand-navy/40'}>
+                      {item.icon}
+                    </span>
+                    {item.label}
+                  </span>
+                  {typeof item.badge === 'number' && item.badge > 0 && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                        activeTab === item.id
+                          ? 'bg-brand-green text-white'
+                          : 'bg-brand-grey text-brand-navy'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              ))}
             </div>
           </aside>
 
-          {/* MAIN TAB CONTENT */}
-          <main className="lg:col-span-3 space-y-8">
-            {/* 1. VUE D'ENSEMBLE (OVERVIEW) */}
+          {/* Main Content */}
+          <main className="flex-grow min-w-0">
             {activeTab === 'overview' && (
-              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-8">
-                {/* Metric Cards Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                  {/* Total Membres */}
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
                   <div className="bg-white p-6 rounded-3xl border border-brand-grey shadow-sm">
-                    <div className="flex items-center justify-between mb-3">
-                      <span className="text-[11px] font-bold text-brand-navy/40 uppercase tracking-wider">
-                        Total Membres
-                      </span>
-                      <Users size={18} className="text-brand-navy/40" />
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-brand-navy/50 block mb-2">
+                      Revenus validés
+                    </span>
+                    <div className="text-2xl font-black text-brand-green tabular-nums">
+                      {totalValidatedRevenue.toLocaleString('fr-FR')} FCFA
                     </div>
-                    <div className="text-3xl font-black text-brand-navy tabular-nums">
-                      {overview.totalMembers}
-                    </div>
-                    <p className="text-[11px] text-brand-navy/50 mt-1">Comptes enregistrés</p>
-                  </div>
-
-                  {/* Commandes Totales */}
-                  <div className="bg-white p-6 rounded-3xl border border-brand-grey shadow-sm">
-                    <div className="flex items-center justify-between mb-3">
-                      <span className="text-[11px] font-bold text-brand-navy/40 uppercase tracking-wider">
-                        Commandes
-                      </span>
-                      <ShoppingBag size={18} className="text-brand-navy/40" />
-                    </div>
-                    <div className="text-3xl font-black text-brand-navy tabular-nums">
-                      {overview.totalOrders}
-                    </div>
-                    <p className="text-[11px] text-brand-navy/50 mt-1">
-                      {overview.pendingOrders} en attente de paiement
-                    </p>
-                  </div>
-
-                  {/* Paiements à vérifier */}
-                  <div className="bg-white p-6 rounded-3xl border border-amber-200 bg-amber-50/20 shadow-sm">
-                    <div className="flex items-center justify-between mb-3">
-                      <span className="text-[11px] font-bold text-amber-800 uppercase tracking-wider">
-                        Paiements à vérifier
-                      </span>
-                      <Receipt size={18} className="text-amber-600" />
-                    </div>
-                    <div className="text-3xl font-black text-amber-900 tabular-nums">
-                      {overview.paymentsToVerify}
-                    </div>
-                    <p className="text-[11px] text-amber-700 mt-1">Déclarations Mobile Money</p>
-                  </div>
-
-                  {/* Revenus validés */}
-                  <div className="bg-white p-6 rounded-3xl border border-emerald-200 bg-emerald-50/20 shadow-sm">
-                    <div className="flex items-center justify-between mb-3">
-                      <span className="text-[11px] font-bold text-emerald-800 uppercase tracking-wider">
-                        Revenus Validés
-                      </span>
-                      <DollarSign size={18} className="text-emerald-600" />
-                    </div>
-                    <div className="text-2xl font-black text-emerald-950 tabular-nums">
-                      {overview.totalValidatedRevenue.toLocaleString('fr-FR')} <span className="text-xs">FCFA</span>
-                    </div>
-                    <p className="text-[11px] text-emerald-700 mt-1">Paiements certifiés réels</p>
-                  </div>
-                </div>
-
-                {/* Secondary counts */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="bg-white p-6 rounded-3xl border border-brand-grey flex items-center justify-between">
-                    <div>
-                      <span className="text-[11px] font-bold text-brand-navy/40 uppercase tracking-wider block">
-                        Produits Numériques Actifs
-                      </span>
-                      <div className="text-2xl font-extrabold text-brand-navy mt-1">
-                        {productsList.length} articles
-                      </div>
-                    </div>
-                    <Package size={28} className="text-brand-green/60" />
-                  </div>
-
-                  <div className="bg-white p-6 rounded-3xl border border-brand-grey flex items-center justify-between">
-                    <div>
-                      <span className="text-[11px] font-bold text-brand-navy/40 uppercase tracking-wider block">
-                        Formules d'Abonnement
-                      </span>
-                      <div className="text-2xl font-extrabold text-brand-navy mt-1">
-                        {plansList.length} formules
-                      </div>
-                    </div>
-                    <CreditCard size={28} className="text-brand-green/60" />
-                  </div>
-                </div>
-
-                {/* Actionable Notice for Pending Payments */}
-                {overview.paymentsToVerify > 0 && (
-                  <div className="p-6 bg-amber-50 rounded-3xl border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                    <div className="flex items-start gap-3">
-                      <Clock size={20} className="text-amber-600 shrink-0 mt-0.5" />
-                      <div>
-                        <h4 className="text-sm font-bold text-amber-950">
-                          {overview.paymentsToVerify} transfert(s) Mobile Money en attente de vérification
-                        </h4>
-                        <p className="text-xs text-amber-800 mt-0.5 leading-relaxed">
-                          Des membres ont déclaré avoir envoyé des fonds via T-Money ou Moov Money. Vérifiez la réception sur votre téléphone avant de valider.
-                        </p>
-                      </div>
-                    </div>
-                    <Button
-                      onClick={() => setActiveTab('declarations')}
-                      variant="secondary"
-                      size="sm"
-                      className="rounded-xl text-xs font-bold whitespace-nowrap"
-                    >
-                      Consulter les déclarations
-                    </Button>
-                  </div>
-                )}
-
-                {/* Quick Link to Analytics & Real Revenue Tracking (Part 13) */}
-                <div className="p-6 bg-brand-navy rounded-3xl text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border border-brand-green/20 shadow-sm">
-                  <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-2xl bg-brand-green/20 border border-brand-green/40 flex items-center justify-center text-brand-green shrink-0">
-                      <BarChart2 size={24} />
-                    </div>
-                    <div>
-                      <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                        Statistiques & Performance en temps réel
-                        <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-brand-green text-white">
-                          Partie 13
-                        </span>
-                      </h4>
-                      <p className="text-xs text-brand-grey/70 mt-0.5">
-                        Filtres par période, calcul strict des revenus validés, graphiques d'évolution et classement des ventes.
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    onClick={() => setActiveTab('analytics')}
-                    variant="primary"
-                    size="sm"
-                    className="rounded-xl text-xs font-bold whitespace-nowrap shadow-sm"
-                  >
-                    Ouvrir les statistiques complètes
-                  </Button>
-                </div>
-
-                {/* Quick Link to Messages & Assistance (Part 14) */}
-                <div className="p-6 bg-white rounded-3xl border border-brand-grey shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                  <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
-                      <MessageSquare size={22} />
-                    </div>
-                    <div>
-                      <h4 className="text-sm font-bold text-brand-navy flex items-center gap-2">
-                        Messages et Assistance Membres & Visiteurs
-                        <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-blue-100 text-blue-800">
-                          Partie 14
-                        </span>
-                      </h4>
-                      <p className="text-xs text-brand-navy/60 mt-0.5">
-                        Consultez les demandes reçues, répondez aux messages et configurez le numéro WhatsApp direct.
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    onClick={() => setActiveTab('support')}
-                    variant="outline"
-                    size="sm"
-                    className="rounded-xl text-xs font-bold whitespace-nowrap"
-                  >
-                    Gérer l'assistance
-                  </Button>
-                </div>
-
-                {/* Empty State when no real database records exist */}
-                {overview.totalOrders === 0 && overview.totalMembers === 0 && (
-                  <div className="text-center py-16 px-4 bg-white rounded-3xl border border-dashed border-brand-grey">
-                    <Info size={32} className="text-brand-navy/30 mx-auto mb-3" />
-                    <h3 className="text-base font-bold text-brand-navy mb-1">
-                      Aucune donnée disponible pour le moment
-                    </h3>
-                    <p className="text-xs text-brand-navy/50 max-w-md mx-auto mb-6">
-                      Les indicateurs se mettront à jour dès que des membres créeront des comptes et passeront des commandes dans la boutique SANDRINO.
-                    </p>
                     <button
-                      onClick={() => setActiveTab('sql_guide')}
-                      className="inline-flex items-center gap-2 px-4 py-2 bg-brand-navy text-white rounded-xl text-xs font-bold hover:bg-brand-navy/90"
+                      onClick={() => setActiveTab('analytics')}
+                      className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-brand-navy hover:text-brand-green"
                     >
-                      <Database size={14} />
-                      Vérifier la configuration des tables Supabase
+                      Voir l&apos;analytique <ArrowRight size={13} />
                     </button>
                   </div>
-                )}
+
+                  <div className="bg-white p-6 rounded-3xl border border-brand-grey shadow-sm">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-brand-navy/50 block mb-2">
+                      Paiements à valider
+                    </span>
+                    <div className="text-2xl font-black text-brand-navy tabular-nums">
+                      {pendingDeclsCount}
+                    </div>
+                    <button
+                      onClick={() => setActiveTab('orders')}
+                      className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-brand-green hover:underline"
+                    >
+                      Vérifier maintenant <ArrowRight size={13} />
+                    </button>
+                  </div>
+
+                  <div className="bg-white p-6 rounded-3xl border border-brand-grey shadow-sm">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-brand-navy/50 block mb-2">
+                      Membres inscrits
+                    </span>
+                    <div className="text-2xl font-black text-brand-navy tabular-nums">
+                      {members.length}
+                    </div>
+                    <button
+                      onClick={() => setActiveTab('members')}
+                      className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-brand-green hover:underline"
+                    >
+                      Gérer les membres <ArrowRight size={13} />
+                    </button>
+                  </div>
+
+                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-brand-navy/50 block mb-2">
+                      Assistance ouverte
+                    </span>
+                    <div className="text-2xl font-black text-brand-navy tabular-nums">
+                      {openSupportCount}
+                    </div>
+                    <button
+                      onClick={() => setActiveTab('support')}
+                      className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-brand-green hover:underline"
+                    >
+                      Répondre aux tickets <ArrowRight size={13} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* NETTOYAGE & SUPPRESSION ADMIN */}
+                <div className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm space-y-4">
+                  <div>
+                    <h2 className="text-lg font-black text-brand-navy uppercase tracking-tight">
+                      Nettoyage &amp; Suppression Admin
+                    </h2>
+                    <p className="text-xs text-brand-navy/60 mt-1">
+                      Supprimez rapidement les comptes membres inactifs et les paiements déjà vérifiés pour garder votre espace propre.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                    <div className="p-5 rounded-2xl bg-brand-grey/40 border border-brand-grey flex items-center justify-between gap-4">
+                      <div>
+                        <div className="font-extrabold text-brand-navy text-sm">
+                          Comptes membres inactifs ({inactiveMembers.length})
+                        </div>
+                        <p className="text-brand-navy/60 mt-0.5">
+                          Comptes suspendus ou inactifs prêts à être supprimés.
+                        </p>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setMemberFilter('inactive');
+                          setActiveTab('members');
+                        }}
+                        className="rounded-xl text-xs shrink-0"
+                      >
+                        Gérer / Supprimer
+                      </Button>
+                    </div>
+
+                    <div className="p-5 rounded-2xl bg-brand-grey/40 border border-brand-grey flex items-center justify-between gap-4">
+                      <div>
+                        <div className="font-extrabold text-brand-navy text-sm">
+                          Paiements déjà vérifiés ({verifiedDeclarations.length})
+                        </div>
+                        <p className="text-brand-navy/60 mt-0.5">
+                          Déclarations déjà validées ou refusées à nettoyer.
+                        </p>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setDeclarationFilter('verified');
+                          setActiveTab('orders');
+                        }}
+                        className="rounded-xl text-xs shrink-0"
+                      >
+                        Gérer / Supprimer
+                      </Button>
+                    </div>
+                  </div>
+                </div>
               </motion.div>
             )}
 
-            {/* STATISTIQUES ET PERFORMANCE (PARTIE 13) */}
             {activeTab === 'analytics' && (
               <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
                 <AnalyticsView
                   orders={orders}
-                  members={members}
                   declarations={declarations}
-                  products={productsList}
-                  plans={plansList}
-                  subscriptions={subscriptionsList}
+                  members={members}
+                  subscriptions={userSubscriptions}
                 />
               </motion.div>
             )}
 
-            {/* MESSAGES ET ASSISTANCE (PARTIE 14) */}
-            {activeTab === 'support' && (
-              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-                <AdminSupportView />
-              </motion.div>
-            )}
-
-            {/* 2. GESTION DES COMMANDES (ORDERS) */}
             {activeTab === 'orders' && (
               <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
                 <div className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
                     <div>
-                      <h2 className="text-xl sm:text-2xl font-black text-brand-navy uppercase tracking-tight">
-                        Gestion des Commandes
+                      <h2 className="text-xl font-black text-brand-navy uppercase tracking-tight mb-1">
+                        Déclarations de Paiement Mobile Money ({declarations.length})
                       </h2>
                       <p className="text-xs text-brand-navy/60">
-                        Consultez et suivez toutes les commandes passées sur la plateforme.
+                        Validez les déclarations T-Money et Moov Money ou supprimez les paiements déjà vérifiés.
                       </p>
                     </div>
 
-                    <div className="text-xs text-brand-navy/50 font-bold">
-                      {filteredOrders.length} commande(s) affichée(s)
+                    <div className="flex flex-wrap items-center gap-2">
+                      {verifiedDeclarations.length > 0 &&
+                        (confirmClearVerifiedPayments ? (
+                          <div className="flex items-center gap-2 bg-red-50 border border-red-200 px-3 py-1.5 rounded-xl text-xs">
+                            <span className="font-bold text-red-700">
+                              Supprimer {verifiedDeclarations.length} paiement(s) ?
+                            </span>
+                            <button
+                              type="button"
+                              onClick={handleDeleteAllVerifiedDeclarations}
+                              className="px-2.5 py-1 rounded-lg bg-red-600 text-white font-bold hover:bg-red-700"
+                            >
+                              Confirmer
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmClearVerifiedPayments(false)}
+                              className="px-2.5 py-1 rounded-lg bg-white text-brand-navy font-bold border border-brand-grey"
+                            >
+                              Annuler
+                            </button>
+                          </div>
+                        ) : (
+                          <Button
+                            type="button"
+                            onClick={() => setConfirmClearVerifiedPayments(true)}
+                            variant="outline"
+                            size="sm"
+                            className="rounded-xl text-xs text-red-600 border-red-200 hover:bg-red-50"
+                          >
+                            <Trash2 size={14} className="mr-1.5" />
+                            Supprimer les paiements déjà vérifiés ({verifiedDeclarations.length})
+                          </Button>
+                        ))}
                     </div>
                   </div>
 
-                  {/* Search and Filters */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
-                    <div className="relative">
-                      <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-brand-navy/30" size={16} />
+                  {/* Filter tabs */}
+                  <div className="flex flex-wrap items-center gap-2 mb-6">
+                    {[
+                      { id: 'all' as const, label: `Tous (${declarations.length})` },
+                      { id: 'pending' as const, label: `À vérifier (${pendingDeclsCount})` },
+                      { id: 'verified' as const, label: `Déjà vérifiés (${verifiedDeclarations.length})` },
+                    ].map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setDeclarationFilter(f.id)}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
+                          declarationFilter === f.id
+                            ? 'bg-brand-navy text-white'
+                            : 'bg-brand-grey text-brand-navy/70 hover:text-brand-navy'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {filteredDeclarations.length === 0 ? (
+                    <p className="text-xs text-brand-navy/50 py-8 text-center">
+                      Aucune déclaration de paiement dans cette catégorie.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {filteredDeclarations.map((decl) => (
+                        <div
+                          key={decl.id}
+                          className="p-5 rounded-2xl bg-brand-grey/40 border border-brand-grey flex flex-col lg:flex-row lg:items-center justify-between gap-4 text-xs"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono font-black text-brand-navy">
+                                {decl.orderNumber}
+                              </span>
+                              <span className="font-bold text-brand-green">{decl.paymentMethod}</span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                  decl.status === 'paid'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : decl.status === 'rejected'
+                                    ? 'bg-red-100 text-red-800'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
+                                {decl.status === 'paid'
+                                  ? 'Validé'
+                                  : decl.status === 'rejected'
+                                  ? 'Refusé'
+                                  : 'À vérifier'}
+                              </span>
+                            </div>
+                            <div className="text-brand-navy/80">
+                              Expéditeur : <strong className="font-mono">{decl.senderPhone}</strong> · Montant :{' '}
+                              <strong className="tabular-nums">
+                                {decl.amountSent.toLocaleString('fr-FR')} FCFA
+                              </strong>
+                              {decl.transactionRef && ` · Réf: ${decl.transactionRef}`}
+                            </div>
+                            <div className="text-brand-navy/50">
+                              {decl.userEmail || 'Membre'} · {decl.paymentDate}
+                            </div>
+                          </div>
+
+                          {decl.status === 'payment_declared' ? (
+                            <div className="flex items-center gap-2 shrink-0">
+                              <Button
+                                onClick={() => handleValidateDeclaration(decl)}
+                                variant="secondary"
+                                size="sm"
+                                className="rounded-xl text-xs"
+                              >
+                                <CheckCircle2 size={14} className="mr-1.5" />
+                                Valider &amp; Livrer
+                              </Button>
+                              <Button
+                                onClick={() => handleRejectDeclaration(decl)}
+                                variant="outline"
+                                size="sm"
+                                className="rounded-xl text-xs text-red-600 border-red-200 hover:bg-red-50"
+                              >
+                                Refuser
+                              </Button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2 shrink-0">
+                              <Button
+                                onClick={() => handleDeleteVerifiedDeclaration(decl)}
+                                variant="outline"
+                                size="sm"
+                                className="rounded-xl text-xs text-red-600 border-red-200 hover:bg-red-50"
+                              >
+                                <Trash2 size={14} className="mr-1.5" />
+                                Supprimer
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Gestion complète et suppression des commandes membres */}
+                <div className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm space-y-6">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                      <h3 className="text-lg font-black text-brand-navy uppercase tracking-tight">
+                        Toutes les commandes membres ({orders.length})
+                      </h3>
+                      <p className="text-xs text-brand-navy/60 mt-1">
+                        Consultez l&apos;ensemble des commandes passées et supprimez les commandes obsolètes ou annulées.
+                      </p>
+                    </div>
+                    <div className="relative w-full sm:w-72">
+                      <Search
+                        size={15}
+                        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-brand-navy/40"
+                      />
                       <input
                         type="text"
                         value={orderSearch}
                         onChange={(e) => setOrderSearch(e.target.value)}
-                        placeholder="Rechercher par N° commande, nom ou email..."
-                        className="w-full pl-11 pr-4 py-3 bg-brand-grey border border-brand-grey rounded-2xl text-xs font-medium text-brand-navy focus:outline-none focus:border-brand-green"
+                        placeholder="Rechercher n° commande, produit..."
+                        className="w-full pl-9 pr-3 py-2 rounded-xl bg-brand-grey/60 border border-brand-grey text-xs text-brand-navy focus:bg-white focus:border-brand-green focus:outline-none"
                       />
-                    </div>
-
-                    <div className="relative">
-                      <Filter className="absolute left-4 top-1/2 -translate-y-1/2 text-brand-navy/30" size={16} />
-                      <select
-                        value={orderStatusFilter}
-                        onChange={(e) => setOrderStatusFilter(e.target.value)}
-                        className="w-full pl-11 pr-4 py-3 bg-brand-grey border border-brand-grey rounded-2xl text-xs font-bold text-brand-navy focus:outline-none focus:border-brand-green uppercase"
-                      >
-                        <option value="all">Tous les statuts</option>
-                        <option value="payment_declared">Paiement déclaré (à vérifier)</option>
-                        <option value="pending_payment">En attente de paiement</option>
-                        <option value="paid_validated">Payée et validée</option>
-                        <option value="failed_cancelled">Refusée / Annulée</option>
-                      </select>
                     </div>
                   </div>
 
-                  {/* Orders Table */}
-                  {filteredOrders.length > 0 ? (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs">
-                        <thead className="bg-brand-grey text-brand-navy/50 uppercase font-black tracking-wider text-[10px]">
-                          <tr>
-                            <th className="py-3 px-4 rounded-l-xl">N° Commande</th>
-                            <th className="py-3 px-4">Client</th>
-                            <th className="py-3 px-4">Article</th>
-                            <th className="py-3 px-4">Montant</th>
-                            <th className="py-3 px-4">Moyen</th>
-                            <th className="py-3 px-4">Statut</th>
-                            <th className="py-3 px-4 rounded-r-xl text-right">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-brand-grey">
-                          {filteredOrders.map((order) => (
-                            <tr key={order.id} className="hover:bg-brand-grey/40 transition-colors">
-                              <td className="py-4 px-4 font-mono font-bold text-brand-navy">
-                                {order.orderNumber}
-                                <span className="block text-[10px] font-sans text-brand-navy/40 font-normal">
-                                  {new Date(order.createdAt).toLocaleDateString('fr-FR')}
-                                </span>
-                              </td>
-                              <td className="py-4 px-4">
-                                <strong className="text-brand-navy block">{order.userName || 'Membre'}</strong>
-                                <span className="text-[11px] text-brand-navy/60">{order.userEmail || order.userId.slice(0, 8)}</span>
-                              </td>
-                              <td className="py-4 px-4 text-brand-navy font-medium max-w-xs truncate">
-                                {order.items.length > 0 ? order.items.map(i => i.productName).join(', ') : 'Ressource'}
-                              </td>
-                              <td className="py-4 px-4 font-black text-brand-navy tabular-nums">
-                                {order.totalAmount.toLocaleString('fr-FR')} FCFA
-                              </td>
-                              <td className="py-4 px-4 uppercase font-bold text-[10px] text-brand-navy/70">
-                                {order.paymentMethod === 'tmoney' ? 'T-Money' : order.paymentMethod === 'moov' ? 'Moov Money' : (order.paymentMethod || 'Non défini')}
-                              </td>
-                              <td className="py-4 px-4">
-                                {renderStatusBadge(order.paymentStatus)}
-                              </td>
-                              <td className="py-4 px-4 text-right space-x-2 whitespace-nowrap">
-                                <button
-                                  onClick={() => setSelectedOrder(order)}
-                                  className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-brand-navy transition-colors inline-block"
-                                  title="Voir les détails"
-                                >
-                                  <Eye size={14} />
-                                </button>
+                  {(() => {
+                    const q = orderSearch.trim().toLowerCase();
+                    const filteredOrders = orders.filter((ord) => {
+                      if (!q) return true;
+                      const titles = ord.items.map((i) => i.title).join(' ').toLowerCase();
+                      return (
+                        ord.orderNumber.toLowerCase().includes(q) ||
+                        titles.includes(q) ||
+                        (ord.userName || '').toLowerCase().includes(q) ||
+                        (ord.paymentMethod || '').toLowerCase().includes(q)
+                      );
+                    });
 
-                                {(order.paymentStatus === 'payment_declared' || order.paymentStatus === 'payment_verification') && (
-                                  <>
-                                    <button
-                                      onClick={() => setValidationModalOrder(order)}
-                                      className="p-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 transition-colors inline-block"
-                                      title="Valider le paiement"
-                                    >
-                                      <Check size={14} />
-                                    </button>
-                                    <button
-                                      onClick={() => setRefusalModalOrder(order)}
-                                      className="p-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 transition-colors inline-block"
-                                      title="Refuser le paiement"
-                                    >
-                                      <Ban size={14} />
-                                    </button>
-                                  </>
+                    if (filteredOrders.length === 0) {
+                      return (
+                        <p className="text-xs text-brand-navy/50 py-8 text-center">
+                          Aucune commande enregistrée pour le moment.
+                        </p>
+                      );
+                    }
+
+                    return (
+                      <div className="space-y-3">
+                        {filteredOrders.map((ord) => (
+                          <div
+                            key={ord.id}
+                            className="p-4 sm:p-5 rounded-2xl bg-brand-grey/40 border border-brand-grey flex flex-col lg:flex-row lg:items-center justify-between gap-4 text-xs"
+                          >
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-mono font-black text-brand-navy">
+                                  {ord.orderNumber}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase ${
+                                    ord.paymentStatus === 'paid'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : ord.paymentStatus === 'rejected'
+                                      ? 'bg-red-100 text-red-800'
+                                      : ord.paymentStatus === 'payment_declared'
+                                      ? 'bg-amber-100 text-amber-800'
+                                      : 'bg-slate-200 text-slate-700'
+                                  }`}
+                                >
+                                  {ord.paymentStatus === 'paid'
+                                    ? 'Payé'
+                                    : ord.paymentStatus === 'rejected'
+                                    ? 'Refusé'
+                                    : ord.paymentStatus === 'payment_declared'
+                                    ? 'Déclaré'
+                                    : 'En attente'}
+                                </span>
+                                {ord.paymentMethod && (
+                                  <span className="font-semibold text-brand-navy/70">
+                                    {ord.paymentMethod}
+                                  </span>
                                 )}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : (
-                    <div className="text-center py-16 px-4 bg-slate-50/50 rounded-2xl border border-dashed border-brand-grey">
-                      <ShoppingBag size={32} className="text-brand-navy/30 mx-auto mb-3" />
-                      <h4 className="text-sm font-bold text-brand-navy mb-1">Aucune commande trouvée</h4>
-                      <p className="text-xs text-brand-navy/50">
-                        {orderSearch || orderStatusFilter !== 'all' 
-                          ? 'Modifiez vos critères de recherche ou réinitialisez le filtre.' 
-                          : 'Aucune commande enregistrée pour le moment.'}
-                      </p>
-                    </div>
-                  )}
+                              </div>
+                              <p className="font-bold text-brand-navy truncate">
+                                {ord.items.map((i) => i.title).join(', ')}
+                              </p>
+                              <p className="text-brand-navy/60">
+                                {ord.userName || 'Membre SANDRINO'} ·{' '}
+                                {new Date(ord.createdAt).toLocaleString('fr-FR')} ·{' '}
+                                <strong className="tabular-nums text-brand-navy">
+                                  {ord.totalAmount.toLocaleString('fr-FR')} FCFA
+                                </strong>
+                              </p>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              {confirmDeleteOrderId === ord.id ? (
+                                <div className="flex items-center gap-1.5 bg-red-50 border border-red-200 px-2.5 py-1 rounded-xl">
+                                  <button
+                                    type="button"
+                                    disabled={deletingOrderId === ord.id}
+                                    onClick={() => handleDeleteOrder(ord)}
+                                    className="px-2.5 py-1 rounded-lg bg-red-600 text-white font-bold hover:bg-red-700 disabled:opacity-60"
+                                  >
+                                    {deletingOrderId === ord.id ? 'Suppression...' : 'Confirmer'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteOrderId(null)}
+                                    className="px-2 py-1 rounded-lg bg-white text-brand-navy font-bold border border-brand-grey"
+                                  >
+                                    Annuler
+                                  </button>
+                                </div>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => setConfirmDeleteOrderId(ord.id)}
+                                  className="rounded-xl text-xs text-red-600 border-red-200 hover:bg-red-50 whitespace-nowrap"
+                                >
+                                  <Trash2 size={14} className="mr-1.5" />
+                                  Supprimer la commande
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
               </motion.div>
             )}
 
-            {/* 3. DÉCLARATIONS DE PAIEMENT MOBILE MONEY */}
-            {activeTab === 'declarations' && (
+            {activeTab === 'products' && (
               <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
                 <div className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm">
-                  <div className="mb-6">
-                    <h2 className="text-xl sm:text-2xl font-black text-brand-navy uppercase tracking-tight mb-2">
-                      Déclarations de Paiement Mobile Money
-                    </h2>
-                    <p className="text-xs text-brand-navy/60 leading-relaxed">
-                      Vérifiez les transferts déclarés par les membres. <strong>Important :</strong> Comparez la référence SMS et le montant avec les notifications reçues sur votre téléphone avant toute validation.
-                    </p>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                    <div>
+                      <h2 className="text-xl font-black text-brand-navy uppercase tracking-tight">
+                        Produits numériques ({products.length})
+                      </h2>
+                      <p className="text-xs text-brand-navy/60 mt-1">
+                        Gérez les couvertures, fichiers numériques téléchargeables et fiches de la boutique.
+                      </p>
+                    </div>
+                    <Button
+                      onClick={openCreateProductModal}
+                      variant="secondary"
+                      size="sm"
+                      className="rounded-xl text-xs font-bold shrink-0"
+                    >
+                      <Plus size={15} className="mr-1.5" />
+                      Ajouter un produit numérique
+                    </Button>
                   </div>
 
-                  {/* Security Notice */}
-                  <div className="p-4 bg-blue-50 border border-blue-200 rounded-2xl flex items-start gap-3 mb-6 text-xs text-blue-900 leading-relaxed">
-                    <Info size={18} className="text-blue-600 shrink-0 mt-0.5" />
+                  <div className="space-y-3">
+                    {products.map((prod) => (
+                      <div
+                        key={prod.id}
+                        className="p-4 rounded-2xl bg-brand-grey/40 border border-brand-grey flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs"
+                      >
+                        <div className="flex items-center gap-4 min-w-0">
+                          <img
+                            src={resolveMediaUrl(prod.image)}
+                            alt={prod.name}
+                            referrerPolicy="no-referrer"
+                            className="w-16 h-16 rounded-xl object-cover bg-white shrink-0 border border-brand-grey"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-extrabold text-brand-navy text-sm truncate">
+                              {prod.name}
+                            </div>
+                            <div className="text-brand-navy/60 mt-0.5">
+                              {prod.category} · {prod.format} ·{' '}
+                              <strong className="tabular-nums text-brand-green">
+                                {prod.price.toLocaleString('fr-FR')} FCFA
+                              </strong>
+                            </div>
+                            {prod.fileName && (
+                              <div className="text-[11px] text-emerald-700 font-medium mt-0.5 flex items-center gap-1">
+                                <FileText size={12} />
+                                Fichier attaché : {prod.fileName}
+                              </div>
+                            )}
+                            {(prod.explanationVideoUrl || (prod.previewPages && prod.previewPages.length > 0)) && (
+                              <div className="text-[11px] text-brand-navy/60 font-medium mt-0.5 flex flex-wrap items-center gap-2">
+                                {prod.explanationVideoUrl && (
+                                  <span className="inline-flex items-center gap-1 text-brand-green">
+                                    <PlayCircle size={12} />
+                                    Vidéo explicative configurée
+                                  </span>
+                                )}
+                                {prod.previewPages && prod.previewPages.length > 0 && (
+                                  <span className="inline-flex items-center gap-1 text-brand-navy/75">
+                                    <BookOpen size={12} />
+                                    Aperçu {prod.previewPages.length}/3 page(s) configuré
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <Button
+                            onClick={() => openEditProductModal(prod)}
+                            variant="outline"
+                            size="sm"
+                            className="rounded-xl text-xs"
+                          >
+                            <Edit3 size={14} className="mr-1" />
+                            Modifier
+                          </Button>
+                          <button
+                            onClick={() => handleDeleteProduct(prod.id)}
+                            className="p-2 text-red-500 hover:bg-red-50 rounded-xl"
+                            title="Supprimer"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </motion.div>
+            )}
+
+            {activeTab === 'services' && (
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+                <div className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm">
+                  <div className="flex items-center justify-between gap-4 mb-5">
+                    <h2 className="text-xl font-black text-brand-navy uppercase tracking-tight">
+                      {serviceForm.id && services.some((s) => s.id === serviceForm.id)
+                        ? 'Modifier le service sur mesure'
+                        : 'Ajouter un service sur mesure'}
+                    </h2>
+                    {serviceForm.id && services.some((s) => s.id === serviceForm.id) && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={resetServiceForm}
+                        className="rounded-xl text-xs"
+                      >
+                        Annuler la modification
+                      </Button>
+                    )}
+                  </div>
+
+                  <form onSubmit={handleSaveService} className="space-y-5 text-xs">
+                    {/* Couverture du service */}
+                    <div className="p-4 rounded-2xl bg-brand-grey/40 border border-brand-grey space-y-3">
+                      <div className="flex items-center gap-2 font-black uppercase tracking-wider text-brand-navy">
+                        <ImageIcon size={15} className="text-brand-green" />
+                        Couverture du service
+                      </div>
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                        <img
+                          src={resolveMediaUrl(serviceForm.image)}
+                          alt="Aperçu couverture du service"
+                          referrerPolicy="no-referrer"
+                          className="w-32 h-24 rounded-xl object-cover bg-white border border-brand-grey shrink-0"
+                        />
+                        <div className="space-y-2 flex-grow">
+                          <label className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-brand-navy text-white font-bold cursor-pointer hover:bg-brand-navy/90 transition-colors w-full sm:w-auto">
+                            {uploadingServiceCover ? (
+                              <Loader2 size={15} className="animate-spin" />
+                            ) : (
+                              <Upload size={15} />
+                            )}
+                            <span>Ajouter / Changer la couverture du service</span>
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              className="sr-only"
+                              onChange={handleServiceCoverChange}
+                            />
+                          </label>
+                          <p className="text-[11px] text-brand-navy/55">
+                            Formats acceptés : PNG, JPG, WEBP (max 10 Mo). Cette image s&apos;affiche sur la page Services.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="font-bold text-brand-navy/70 block mb-1">Nom du service *</label>
+                        <input
+                          required
+                          type="text"
+                          value={serviceForm.title}
+                          onChange={(e) => setServiceForm({ ...serviceForm, title: e.target.value })}
+                          placeholder="Ex: Création de Site Web Vitrine"
+                          className="w-full px-4 py-3 rounded-2xl bg-brand-grey font-medium text-brand-navy"
+                        />
+                      </div>
+                      <div>
+                        <label className="font-bold text-brand-navy/70 block mb-1">Catégorie</label>
+                        <input
+                          type="text"
+                          value={serviceForm.category}
+                          onChange={(e) => setServiceForm({ ...serviceForm, category: e.target.value })}
+                          placeholder="Développement Web"
+                          className="w-full px-4 py-3 rounded-2xl bg-brand-grey font-medium text-brand-navy"
+                        />
+                      </div>
+                      <div>
+                        <label className="font-bold text-brand-navy/70 block mb-1">Tarif (FCFA) *</label>
+                        <input
+                          required
+                          type="number"
+                          min={0}
+                          value={serviceForm.price}
+                          onChange={(e) => setServiceForm({ ...serviceForm, price: Number(e.target.value) })}
+                          placeholder="Tarif (FCFA)"
+                          className="w-full px-4 py-3 rounded-2xl bg-brand-grey font-medium text-brand-navy font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="font-bold text-brand-navy/70 block mb-1">Délai / Durée</label>
+                        <input
+                          type="text"
+                          value={serviceForm.duration}
+                          onChange={(e) => setServiceForm({ ...serviceForm, duration: e.target.value })}
+                          placeholder="Ex: 7 à 14 jours"
+                          className="w-full px-4 py-3 rounded-2xl bg-brand-grey font-medium text-brand-navy"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="font-bold text-brand-navy/70 block mb-1">Description courte</label>
+                        <input
+                          type="text"
+                          value={serviceForm.shortDescription}
+                          onChange={(e) =>
+                            setServiceForm({ ...serviceForm, shortDescription: e.target.value })
+                          }
+                          placeholder="Résumé du service..."
+                          className="w-full px-4 py-3 rounded-2xl bg-brand-grey font-medium text-brand-navy"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="font-bold text-brand-navy/70 block mb-1">Description complète</label>
+                        <textarea
+                          rows={2}
+                          value={serviceForm.fullDescription}
+                          onChange={(e) =>
+                            setServiceForm({ ...serviceForm, fullDescription: e.target.value })
+                          }
+                          placeholder="Présentation détaillée de la prestation..."
+                          className="w-full px-4 py-3 rounded-2xl bg-brand-grey font-medium text-brand-navy"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="font-bold text-brand-navy/70 block mb-1">
+                          Lien du groupe WhatsApp (suivi d&apos;accompagnement du membre)
+                        </label>
+                        <input
+                          type="url"
+                          value={serviceForm.whatsappGroupLink}
+                          onChange={(e) =>
+                            setServiceForm({ ...serviceForm, whatsappGroupLink: e.target.value })
+                          }
+                          placeholder="https://chat.whatsapp.com/..."
+                          className="w-full px-4 py-3 rounded-2xl bg-brand-grey font-medium text-brand-navy"
+                        />
+                        <p className="text-[11px] text-brand-navy/55 mt-1">
+                          Collez ici le lien d&apos;invitation vers votre groupe WhatsApp. Il sera communiqué au membre ayant commandé ce service pour suivre son accompagnement.
+                        </p>
+                      </div>
+                    </div>
+
                     <div>
-                      <strong>Principe de vérification manuelle :</strong> Aucune validation automatique n'est effectuée. Vous devez confirmer vous-même la bonne réception des fonds en FCFA sur le compte T-Money ou Moov Money officiel de SANDRINO.
+                      <Button
+                        type="submit"
+                        disabled={savingService}
+                        variant="secondary"
+                        size="sm"
+                        className="rounded-xl text-xs font-bold"
+                      >
+                        {savingService ? (
+                          <Loader2 size={14} className="animate-spin mr-1.5" />
+                        ) : (
+                          <Plus size={14} className="mr-1.5" />
+                        )}
+                        {serviceForm.id && services.some((s) => s.id === serviceForm.id)
+                          ? 'Enregistrer les modifications'
+                          : 'Ajouter le service'}
+                      </Button>
+                    </div>
+                  </form>
+                </div>
+
+                <div className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm space-y-3">
+                  <h3 className="text-base font-black text-brand-navy uppercase mb-4">
+                    Services disponibles ({services.length})
+                  </h3>
+                  {services.map((serv) => (
+                    <div
+                      key={serv.id}
+                      className="p-4 rounded-2xl bg-brand-grey/40 border border-brand-grey flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs"
+                    >
+                      <div className="flex items-center gap-4 min-w-0">
+                        <img
+                          src={resolveMediaUrl(serv.image)}
+                          alt={serv.title}
+                          referrerPolicy="no-referrer"
+                          className="w-20 h-16 rounded-xl object-cover bg-white shrink-0 border border-brand-grey"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-extrabold text-brand-navy text-sm truncate">{serv.title}</div>
+                          <div className="text-brand-navy/60 mt-0.5">
+                            {serv.category} · {serv.duration} ·{' '}
+                            <strong className="tabular-nums text-brand-green">
+                              {serv.price.toLocaleString('fr-FR')} FCFA
+                            </strong>
+                            {serv.whatsappGroupLink ? ' · Groupe WhatsApp configuré' : ''}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <Button
+                          onClick={() => handleEditService(serv)}
+                          variant="outline"
+                          size="sm"
+                          className="rounded-xl text-xs"
+                        >
+                          <Edit3 size={14} className="mr-1" />
+                          Modifier / Couverture
+                        </Button>
+                        <button
+                          onClick={() => handleDeleteService(serv.id)}
+                          className="p-2 text-red-500 hover:bg-red-50 rounded-xl"
+                          title="Supprimer"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+
+            {activeTab === 'docsCatalog' && (
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+                <AdminDocsCatalogTab
+                  adminEmail={user?.email || 'petitsandrino1@gmail.com'}
+                  adminUser={{
+                    id: user?.id || 'owner-admin-id',
+                    email: user?.email || 'petitsandrino1@gmail.com',
+                  }}
+                  members={members}
+                  orders={orders}
+                  declarations={declarations}
+                  onReloadAdminData={loadAdminData}
+                  onNotifySuccess={(msg) => setActionSuccessMsg(msg)}
+                  onNotifyError={(msg) => setActionErrorMsg(msg)}
+                />
+              </motion.div>
+            )}
+
+            {activeTab === 'docsPayments' && (
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+                <AdminDocsPaymentsTab
+                  adminEmail={user?.email || 'petitsandrino1@gmail.com'}
+                  onNotifySuccess={(msg) => setActionSuccessMsg(msg)}
+                  onNotifyError={(msg) => setActionErrorMsg(msg)}
+                  onDataChanged={loadAdminData}
+                  onOpenPaymentSettings={() => setActiveTab('paymentSettings')}
+                  onOpenSubscriptions={() => setActiveTab('subscriptions')}
+                />
+              </motion.div>
+            )}
+
+            {activeTab === 'subscriptions' && (
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+                <AdminDocsSubscriptionsTab
+                  adminUser={{
+                    id: user?.id || 'owner-admin-id',
+                    email: user?.email || 'petitsandrino1@gmail.com',
+                  }}
+                  members={members}
+                  onNotifySuccess={(msg) => {
+                    setActionSuccessMsg(msg);
+                    loadAdminData();
+                  }}
+                  onNotifyError={(msg) => setActionErrorMsg(msg)}
+                />
+              </motion.div>
+            )}
+
+            {activeTab === 'members' && (
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+                <div className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-5">
+                    <div>
+                      <h2 className="text-xl sm:text-2xl font-black text-brand-navy uppercase tracking-tight">
+                        Gestion des Membres ({members.length})
+                      </h2>
+                      <p className="text-xs text-brand-navy/60 mt-1">
+                        Gérez les utilisateurs, activez, suspendez ou supprimez des comptes membres.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                      {inactiveMembers.length > 0 &&
+                        (confirmClearInactiveMembers ? (
+                          <div className="flex items-center gap-2 bg-red-50 border border-red-200 px-3 py-1.5 rounded-xl text-xs">
+                            <span className="font-bold text-red-700">
+                              Supprimer {inactiveMembers.length} compte(s) inactif(s) ?
+                            </span>
+                            <button
+                              type="button"
+                              onClick={handleDeleteAllInactiveMembers}
+                              className="px-2.5 py-1 rounded-lg bg-red-600 text-white font-bold hover:bg-red-700"
+                            >
+                              Confirmer
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmClearInactiveMembers(false)}
+                              className="px-2.5 py-1 rounded-lg bg-white text-brand-navy font-bold border border-brand-grey"
+                            >
+                              Annuler
+                            </button>
+                          </div>
+                        ) : (
+                          <Button
+                            type="button"
+                            onClick={() => setConfirmClearInactiveMembers(true)}
+                            variant="outline"
+                            size="sm"
+                            className="rounded-xl text-xs text-red-600 border-red-200 hover:bg-red-50 shrink-0"
+                          >
+                            <Trash2 size={14} className="mr-1.5" />
+                            Supprimer les comptes inactifs ({inactiveMembers.length})
+                          </Button>
+                        ))}
+
+                      <div className="relative w-full sm:w-72">
+                        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-brand-navy/30" size={16} />
+                        <input
+                          type="text"
+                          value={memberSearch}
+                          onChange={(e) => setMemberSearch(e.target.value)}
+                          placeholder="Nom, e-mail, téléphone ou ID..."
+                          className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-brand-grey border border-brand-grey text-xs font-medium text-brand-navy focus:bg-white focus:border-brand-green focus:outline-none"
+                        />
+                      </div>
                     </div>
                   </div>
 
-                  {declarations.length > 0 ? (
-                    <div className="space-y-4">
-                      {declarations.map((decl) => (
+                  {/* Filter pills */}
+                  <div className="flex flex-wrap items-center gap-2 mb-6">
+                    {[
+                      { id: 'all' as const, label: `Tous (${members.length})` },
+                      {
+                        id: 'active' as const,
+                        label: `Actifs (${members.filter((m) => m.status === 'active').length})`,
+                      },
+                      { id: 'inactive' as const, label: `Inactifs (${inactiveMembers.length})` },
+                    ].map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setMemberFilter(f.id)}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
+                          memberFilter === f.id
+                            ? 'bg-brand-navy text-white'
+                            : 'bg-brand-grey text-brand-navy/70 hover:text-brand-navy'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {filteredMembers.length === 0 ? (
+                    <p className="text-xs text-brand-navy/50 py-8 text-center">
+                      Aucun compte membre dans cette catégorie.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {filteredMembers.map((member) => (
                         <div
-                          key={decl.id}
-                          className="p-6 rounded-2xl border border-brand-grey bg-brand-grey/30 hover:border-brand-navy/20 transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-6"
+                          key={member.id}
+                          className="p-4 rounded-2xl bg-brand-grey/40 border border-brand-grey flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs"
                         >
-                          <div className="space-y-2">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono font-black text-sm text-brand-navy">
-                                {decl.orderNumber}
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-extrabold text-brand-navy text-sm">{member.full_name}</span>
+                              <span className="text-[11px] font-semibold text-brand-navy/70">
+                                {member.role === 'admin' ? 'Admin' : 'Membre'}
                               </span>
-                              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-brand-navy/10 text-brand-navy">
-                                {decl.paymentMethod === 'tmoney' ? 'T-Money (Togocom)' : 'Moov Money (Togo)'}
+                              <span aria-hidden="true" className="text-brand-navy/30">·</span>
+                              <span
+                                className={`text-[11px] font-bold ${
+                                  member.status === 'active' ? 'text-emerald-700' : 'text-red-700'
+                                }`}
+                              >
+                                {member.status === 'active' ? 'Actif' : 'Inactif'}
                               </span>
-                              {renderStatusBadge(decl.status)}
                             </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 pt-2 text-xs">
-                              <div>
-                                <span className="text-brand-navy/40 uppercase text-[10px] font-bold block">Client</span>
-                                <strong className="text-brand-navy">{decl.userName || 'Membre'}</strong>
-                                <span className="text-[11px] text-brand-navy/60 block">{decl.userEmail}</span>
-                              </div>
-                              <div>
-                                <span className="text-brand-navy/40 uppercase text-[10px] font-bold block">N° Expéditeur</span>
-                                <strong className="text-brand-navy font-mono text-sm">{decl.senderPhone}</strong>
-                              </div>
-                              <div>
-                                <span className="text-brand-navy/40 uppercase text-[10px] font-bold block">Montant Déclaré</span>
-                                <strong className="text-brand-green font-black text-sm tabular-nums">
-                                  {decl.amountSent.toLocaleString('fr-FR')} FCFA
-                                </strong>
-                              </div>
-                              <div>
-                                <span className="text-brand-navy/40 uppercase text-[10px] font-bold block">Réf. SMS / Transaction</span>
-                                <strong className="text-brand-navy font-mono text-xs">
-                                  {decl.transactionRef || 'Non renseignée'}
-                                </strong>
-                              </div>
-                            </div>
-
-                            <div className="text-[11px] text-brand-navy/50">
-                              Date déclarée : {new Date(decl.paymentDate).toLocaleDateString('fr-FR')}
-                              {decl.receiptUrl && (
-                                <a
-                                  href={decl.receiptUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="ml-3 text-brand-green font-bold hover:underline"
-                                >
-                                  Voir le reçu téléversé
-                                </a>
-                              )}
-                            </div>
+                            <p className="text-brand-navy/70">
+                              {member.email.toLowerCase() === 'petitsandrino1@gmail.com'
+                                ? 'Compte Administrateur protégé'
+                                : member.email}
+                              {member.phone ? ` · ${member.phone}` : ''}
+                            </p>
+                            <p className="text-[11px] font-mono tabular-nums text-brand-navy/55">
+                              ID : {member.id} · Inscrit le {new Date(member.created_at).toLocaleDateString('fr-FR')}
+                              {member.last_access_at
+                                ? ` · Dernier accès : ${new Date(member.last_access_at).toLocaleString('fr-FR')}`
+                                : ''}
+                            </p>
                           </div>
 
-                          {/* Actions */}
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            {(decl.status === 'payment_declared' || decl.status === 'payment_verification') && (
+                            <Button
+                              type="button"
+                              onClick={() => setSelectedMemberDetailId(member.id)}
+                              variant="outline"
+                              size="sm"
+                              className="rounded-xl text-xs whitespace-nowrap shrink-0"
+                            >
+                              <Eye size={14} className="mr-1.5 text-brand-green" />
+                              Suivi 360°
+                            </Button>
+
+                            {member.email.toLowerCase() !== 'petitsandrino1@gmail.com' && (
                               <>
                                 <Button
-                                  onClick={() => {
-                                    const matchOrder = orders.find(o => o.id === decl.orderId || o.orderNumber === decl.orderNumber);
-                                    if (matchOrder) {
-                                      setValidationModalOrder(matchOrder);
-                                    } else {
-                                      setValidationModalOrder({
-                                        id: decl.orderId,
-                                        orderNumber: decl.orderNumber,
-                                        userId: decl.userId,
-                                        createdAt: decl.createdAt,
-                                        items: [],
-                                        totalAmount: decl.amountSent,
-                                        orderStatus: 'pending',
-                                        paymentStatus: decl.status,
-                                        paymentMethod: decl.paymentMethod,
-                                        paymentDetails: {
-                                          senderPhone: decl.senderPhone,
-                                          transactionRef: decl.transactionRef,
-                                          paymentDate: decl.paymentDate
-                                        }
-                                      });
-                                    }
-                                  }}
-                                  variant="secondary"
-                                  size="sm"
-                                  className="rounded-xl text-xs font-bold"
-                                >
-                                  <Check size={14} className="mr-1.5" />
-                                  Valider
-                                </Button>
-
-                                <Button
-                                  onClick={() => {
-                                    const matchOrder = orders.find(o => o.id === decl.orderId || o.orderNumber === decl.orderNumber);
-                                    if (matchOrder) {
-                                      setRefusalModalOrder(matchOrder);
-                                    } else {
-                                      setRefusalModalOrder({
-                                        id: decl.orderId,
-                                        orderNumber: decl.orderNumber,
-                                        userId: decl.userId,
-                                        createdAt: decl.createdAt,
-                                        items: [],
-                                        totalAmount: decl.amountSent,
-                                        orderStatus: 'pending',
-                                        paymentStatus: decl.status,
-                                        paymentMethod: decl.paymentMethod
-                                      });
-                                    }
-                                  }}
+                                  onClick={() => handleToggleMemberStatus(member)}
                                   variant="outline"
                                   size="sm"
-                                  className="rounded-xl text-xs font-bold text-red-600 border-red-200 hover:bg-red-50"
+                                  className="rounded-xl text-xs whitespace-nowrap shrink-0"
                                 >
                                   <Ban size={14} className="mr-1.5" />
-                                  Refuser
+                                  {member.status === 'active' ? 'Désactiver' : 'Réactiver'}
                                 </Button>
+                                {confirmDeleteMemberId === member.id ? (
+                                  <div className="flex items-center gap-1.5 bg-red-50 border border-red-200 px-2.5 py-1 rounded-xl">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteMember(member)}
+                                      className="px-2.5 py-1 rounded-lg bg-red-600 text-white font-bold hover:bg-red-700"
+                                    >
+                                      Confirmer
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteMemberId(null)}
+                                      className="px-2 py-1 rounded-lg bg-white text-brand-navy font-bold border border-brand-grey"
+                                    >
+                                      Annuler
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <Button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteMemberId(member.id)}
+                                    variant="outline"
+                                    size="sm"
+                                    className="rounded-xl text-xs text-red-600 border-red-200 hover:bg-red-50 whitespace-nowrap shrink-0"
+                                  >
+                                    <Trash2 size={14} className="mr-1.5" />
+                                    Supprimer
+                                  </Button>
+                                )}
                               </>
                             )}
                           </div>
                         </div>
                       ))}
                     </div>
-                  ) : (
-                    <div className="text-center py-16 px-4 bg-slate-50/50 rounded-2xl border border-dashed border-brand-grey">
-                      <Receipt size={32} className="text-brand-navy/30 mx-auto mb-3" />
-                      <h4 className="text-sm font-bold text-brand-navy mb-1">
-                        Aucune déclaration de paiement pour le moment
-                      </h4>
-                      <p className="text-xs text-brand-navy/50 max-w-sm mx-auto">
-                        Dès qu'un client aura déclaré son transfert T-Money ou Moov Money à l'étape 3 du checkout, son signalement apparaîtra ici.
-                      </p>
-                    </div>
                   )}
                 </div>
               </motion.div>
             )}
 
-            {/* 4. GESTION DES PRODUITS NUMÉRIQUES */}
-            {activeTab === 'products' && (
-              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-                <div className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-                    <div>
-                      <h2 className="text-xl sm:text-2xl font-black text-brand-navy uppercase tracking-tight">
-                        Gestion des Produits Numériques
-                      </h2>
-                      <p className="text-xs text-brand-navy/60">
-                        Ajoutez, modifiez ou désactivez les guides, e-books et supports de formation de la boutique.
-                      </p>
-                    </div>
-
-                    <Button
-                      onClick={() => {
-                        setIsNewProduct(true);
-                        setProductModalError(null);
-                        setEditingProduct({
-                          id: `prod-${Date.now()}`,
-                          name: '',
-                          category: 'Guides pratiques',
-                          price: 5000,
-                          format: 'PDF',
-                          shortDescription: '',
-                          fullDescription: '',
-                          image: '/src/assets/images/shop_banner_learning_resources_1794250357467.jpg',
-                          advantages: ['Téléchargement permanent', 'Explications pas à pas'],
-                          whatWillYouLearn: ['Compétence clé 1', 'Compétence clé 2']
-                        });
-                      }}
-                      variant="secondary"
-                      size="sm"
-                      className="rounded-xl text-xs font-bold"
-                    >
-                      <Plus size={16} className="mr-1.5" />
-                      Ajouter un produit
-                    </Button>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    {productsList.map((prod) => (
-                      <div key={prod.id} className="p-6 rounded-3xl bg-brand-grey/40 border border-brand-grey flex flex-col justify-between">
-                        <div>
-                          <div className="flex gap-4 mb-4">
-                            <div className="w-16 h-20 bg-white rounded-xl overflow-hidden shrink-0 shadow-sm border border-brand-grey">
-                              <img src={prod.image} alt={prod.name} className="w-full h-full object-cover" />
-                            </div>
-                            <div className="flex-grow min-w-0">
-                              <span className="text-[10px] font-bold uppercase tracking-wider text-brand-green bg-brand-green/10 px-2 py-0.5 rounded-md">
-                                {prod.category} · {prod.format}
-                              </span>
-                              <h4 className="text-sm font-extrabold text-brand-navy mt-1 leading-snug break-words">
-                                {prod.name}
-                              </h4>
-                              <p className="text-xs font-black mt-1 text-brand-green">
-                                {prod.price.toLocaleString('fr-FR')} FCFA
-                              </p>
-                            </div>
-                          </div>
-                          <p className="text-xs text-brand-navy/60 line-clamp-2 mb-4 leading-relaxed">
-                            {prod.shortDescription}
-                          </p>
-                        </div>
-
-                        <div className="pt-4 border-t border-brand-navy/10 flex items-center justify-between gap-2">
-                          {prod.fileName || prod.filePath ? (
-                            <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-700 font-bold truncate">
-                              <Paperclip size={13} className="shrink-0" />
-                              <span className="truncate">{prod.fileName || prod.filePath}</span>
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 text-[11px] text-amber-700 font-medium">
-                              <AlertCircle size={13} className="shrink-0" />
-                              <span>Aucun fichier joint</span>
-                            </span>
-                          )}
-                          <div className="flex gap-2 shrink-0">
-                            <button
-                              onClick={() => {
-                                setIsNewProduct(false);
-                                setProductModalError(null);
-                                setEditingProduct(prod);
-                              }}
-                              className="p-2 bg-white rounded-xl text-brand-navy hover:text-brand-green border border-brand-grey transition-colors"
-                              title="Modifier (couverture, fichier, infos)"
-                            >
-                              <Edit3 size={14} />
-                            </button>
-                            <button
-                              onClick={() => setProductDeleteConfirmId(prod.id)}
-                              className="p-2 bg-white rounded-xl text-red-600 hover:bg-red-50 border border-brand-grey transition-colors"
-                              title="Supprimer"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+            {activeTab === 'affiliation' && (
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+                <AdminAffiliationTab
+                  adminEmail={user?.email || 'petitsandrino1@gmail.com'}
+                  adminId={user?.id}
+                />
               </motion.div>
             )}
 
-            {/* 5. GESTION DES SERVICES */}
-            {activeTab === 'services' && (
-              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-                <div className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-                    <div>
-                      <h2 className="text-xl sm:text-2xl font-black text-brand-navy uppercase tracking-tight">
-                        Gestion des Services & Accompagnements
-                      </h2>
-                      <p className="text-xs text-brand-navy/60">
-                        Configurez les offres d'accompagnement proposées aux visiteurs.
-                      </p>
-                    </div>
-
-                    <Button
-                      onClick={() => {
-                        setIsNewService(true);
-                        setEditingService({
-                          name: '',
-                          category: 'Accompagnement entrepreneurial',
-                          shortDescription: '',
-                          fullDescription: '',
-                          included: ['Point fort 1', 'Point fort 2'],
-                          objectives: ['Objectif principal'],
-                          advantages: ['Avantage clé'],
-                          duration: 'Sur mesure',
-                          format: 'En ligne ou présentiel'
-                        });
-                      }}
-                      variant="secondary"
-                      size="sm"
-                      className="rounded-xl text-xs font-bold"
-                    >
-                      <Plus size={16} className="mr-1.5" />
-                      Ajouter un service
-                    </Button>
-                  </div>
-
-                  <div className="space-y-4">
-                    {servicesList.map((srv) => (
-                      <div key={srv.id} className="p-6 rounded-2xl border border-brand-grey bg-brand-grey/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div>
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-brand-green">
-                            {srv.category}
-                          </span>
-                          <h4 className="text-base font-bold text-brand-navy mt-0.5">
-                            {srv.name}
-                          </h4>
-                          <p className="text-xs text-brand-navy/60 mt-1 max-w-xl leading-relaxed">
-                            {srv.shortDescription}
-                          </p>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            onClick={() => {
-                              setIsNewService(false);
-                              setEditingService(srv);
-                            }}
-                            className="px-4 py-2 bg-white rounded-xl text-xs font-bold text-brand-navy border border-brand-grey hover:bg-slate-50 transition-colors"
-                          >
-                            Modifier
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+            {activeTab === 'referrals' && (
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+                <AdminReferralLoyaltyTab adminEmail={user?.email || 'petitsandrino1@gmail.com'} />
               </motion.div>
             )}
 
-            {/* 6. GESTION DES FORMULES D'ABONNEMENT */}
-            {activeTab === 'subscriptions' && (
-              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-                <div className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm">
-                  <div className="mb-6">
-                    <h2 className="text-xl sm:text-2xl font-black text-brand-navy uppercase tracking-tight mb-2">
-                      Gestion des Formules d'Abonnement
-                    </h2>
-                    <p className="text-xs text-brand-navy/60 leading-relaxed">
-                      Définissez le prix en FCFA, la périodicité (Mensuel, Trimestriel, Annuel...) et les avantages de chaque formule. Les modifications sont immédiatement visibles sur la page Abonnements et au paiement.
-                    </p>
-                  </div>
+            {activeTab === 'support' && (
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+                <AdminSupportView />
+              </motion.div>
+            )}
 
-                  {plansList.some(p => p.id !== 'free' && p.price <= 0) && (
-                    <div className="mb-6 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex items-start gap-3 text-xs text-amber-900">
-                      <AlertCircle size={18} className="text-amber-600 shrink-0 mt-0.5" />
+            {activeTab === 'systemControl' && (
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+                <AdminSystemControlTab adminEmail={user?.email || 'petitsandrino1@gmail.com'} />
+              </motion.div>
+            )}
+
+            {activeTab === 'paymentSettings' && (
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+                <form onSubmit={handleSavePaymentSettings} className="space-y-6 text-xs">
+                  {/* SECTION 1 : MIXX BY YAS TOGO */}
+                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-amber-200 shadow-sm space-y-5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-brand-grey">
                       <div>
-                        <strong>Tarifs payants à définir :</strong> Certaines formules (Standard ou Premium) ont actuellement un prix à <strong>0 FCFA</strong>. Cliquez sur <strong>« Définir le prix / Modifier »</strong> ci-dessous pour fixer vos tarifs en FCFA.
+                        <span className="inline-block px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 font-black uppercase tracking-wider text-[10px] mb-1.5">
+                          Opérateur 1 · Togo
+                        </span>
+                        <h2 className="text-xl font-black text-brand-navy uppercase tracking-tight">
+                          Mixx by Yas Togo
+                        </h2>
+                      </div>
+                      <label className="inline-flex items-center gap-2.5 px-4 py-2 rounded-xl bg-brand-grey cursor-pointer font-bold text-brand-navy shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={paymentSettings.tmoneyEnabled}
+                          onChange={(e) =>
+                            setPaymentSettings({ ...paymentSettings, tmoneyEnabled: e.target.checked })
+                          }
+                          className="h-4 w-4 rounded text-brand-green focus:ring-brand-green"
+                        />
+                        <span>Activer Mixx by Yas Togo</span>
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="font-bold text-brand-navy/70 block mb-1.5">Numéro Mixx by Yas Togo</label>
+                        <input
+                          type="text"
+                          value={paymentSettings.tmoneyNumber}
+                          onChange={(e) =>
+                            setPaymentSettings({ ...paymentSettings, tmoneyNumber: e.target.value })
+                          }
+                          placeholder="Ex: +22892395727"
+                          className="w-full px-4 py-3 rounded-2xl bg-brand-grey font-mono text-brand-navy"
+                        />
+                      </div>
+                      <div>
+                        <label className="font-bold text-brand-navy/70 block mb-1.5">Nom du bénéficiaire Mixx by Yas Togo</label>
+                        <input
+                          type="text"
+                          value={paymentSettings.tmoneyName}
+                          onChange={(e) =>
+                            setPaymentSettings({ ...paymentSettings, tmoneyName: e.target.value })
+                          }
+                          placeholder="Ex: Pétit SANDRINO"
+                          className="w-full px-4 py-3 rounded-2xl bg-brand-grey text-brand-navy"
+                        />
                       </div>
                     </div>
-                  )}
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                    {plansList.map((plan) => (
-                      <div key={plan.id} className={`p-6 rounded-3xl border flex flex-col justify-between ${plan.isHighlighted ? 'border-brand-green bg-emerald-50/20' : 'border-brand-grey bg-brand-grey/20'}`}>
-                        <div>
-                          <div className="flex items-center justify-between gap-2 mb-1">
-                            <span className="text-[10px] font-bold uppercase tracking-widest text-brand-green">
-                              {plan.id.toUpperCase()}
-                            </span>
-                            {plan.isHighlighted && (
-                              <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-brand-green text-white">
-                                Recommandé
-                              </span>
-                            )}
-                          </div>
-                          <h4 className="text-lg font-extrabold text-brand-navy mb-2">
-                            {plan.name}
-                          </h4>
-                          <div className="text-2xl font-black text-brand-navy mb-1">
-                            {plan.id !== 'free' && plan.price <= 0 ? (
-                              <span className="text-sm font-bold text-amber-700 bg-amber-100 px-2.5 py-1 rounded-lg inline-block">
-                                Prix non défini (0 FCFA)
-                              </span>
-                            ) : (
-                              `${plan.price.toLocaleString('fr-FR')} FCFA`
-                            )}
-                          </div>
-                          <div className="text-[11px] font-bold uppercase tracking-wider text-brand-navy/50 mb-4">
-                            Cycle : {plan.billingCycle}
-                          </div>
-                          <ul className="space-y-2 mb-6">
-                            {plan.features.map((feat, i) => (
-                              <li key={i} className="text-xs text-brand-navy/70 flex items-start gap-2">
-                                <Check size={14} className="text-brand-green shrink-0 mt-0.5" />
-                                <span>{feat}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-
-                        <div className="pt-4 border-t border-brand-navy/10">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingPlan({ ...plan });
-                              setEditingPlanPrice(String(plan.price ?? 0));
-                              setEditingPlanFeaturesText((plan.features || []).join('\n'));
-                              setPlanModalError(null);
-                            }}
-                            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-brand-navy hover:bg-brand-navy/90 text-white text-xs font-bold transition-colors"
-                          >
-                            <Edit3 size={14} />
-                            <span>{plan.id !== 'free' && plan.price <= 0 ? 'Définir le prix / Modifier' : 'Modifier tarif & avantages'}</span>
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </motion.div>
-            )}
-
-            {/* 7. GESTION DES MEMBRES */}
-            {activeTab === 'members' && (
-              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-                <div className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
                     <div>
-                      <h2 className="text-xl sm:text-2xl font-black text-brand-navy uppercase tracking-tight">
-                        Gestion des Membres
-                      </h2>
-                      <p className="text-xs text-brand-navy/60">
-                        Consultez la liste des comptes enregistrés. Les mots de passe ne sont jamais consultables ni modifiables.
-                      </p>
-                    </div>
-
-                    <div className="relative w-full sm:w-64">
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-brand-navy/30" size={14} />
-                      <input
-                        type="text"
-                        value={memberSearch}
-                        onChange={(e) => setMemberSearch(e.target.value)}
-                        placeholder="Rechercher membre..."
-                        className="w-full pl-9 pr-3 py-2 bg-brand-grey border border-brand-grey rounded-xl text-xs font-medium text-brand-navy focus:outline-none focus:border-brand-green"
+                      <label className="font-bold text-brand-navy/70 block mb-1.5">
+                        Instructions spécifiques pour les paiements Mixx by Yas Togo
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={paymentSettings.tmoneyInstructions}
+                        onChange={(e) =>
+                          setPaymentSettings({ ...paymentSettings, tmoneyInstructions: e.target.value })
+                        }
+                        placeholder="Ex: Composez *145*1*montant*92395727# puis indiquez la référence reçue par SMS."
+                        className="w-full px-4 py-3 rounded-2xl bg-brand-grey text-brand-navy leading-relaxed"
                       />
                     </div>
                   </div>
 
-                  {filteredMembers.length > 0 ? (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs">
-                        <thead className="bg-brand-grey text-brand-navy/50 uppercase font-black tracking-wider text-[10px]">
-                          <tr>
-                            <th className="py-3 px-4 rounded-l-xl">Nom & Prénom</th>
-                            <th className="py-3 px-4">Adresse E-mail</th>
-                            <th className="py-3 px-4">Téléphone</th>
-                            <th className="py-3 px-4">Rôle</th>
-                            <th className="py-3 px-4">Statut</th>
-                            <th className="py-3 px-4 rounded-r-xl text-right">Action</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-brand-grey">
-                          {filteredMembers.map((m) => (
-                            <tr key={m.id} className="hover:bg-brand-grey/40 transition-colors">
-                              <td className="py-3.5 px-4 font-bold text-brand-navy">
-                                {m.full_name || 'Non renseigné'}
-                              </td>
-                              <td className="py-3.5 px-4 font-mono text-brand-navy/70">
-                                {m.email}
-                              </td>
-                              <td className="py-3.5 px-4 font-medium text-brand-navy/70">
-                                {m.phone || 'Non renseigné'}
-                              </td>
-                              <td className="py-3.5 px-4 uppercase text-[10px] font-bold">
-                                <span className={m.role === 'admin' ? 'text-brand-green' : 'text-brand-navy/60'}>
-                                  {m.role}
-                                </span>
-                              </td>
-                              <td className="py-3.5 px-4">
-                                <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                                  m.status === 'active' 
-                                    ? 'bg-emerald-50 text-emerald-700' 
-                                    : 'bg-red-50 text-red-700'
-                                }`}>
-                                  {m.status === 'active' ? 'Actif' : 'Suspendu'}
-                                </span>
-                              </td>
-                              <td className="py-3.5 px-4 text-right">
-                                {m.role !== 'admin' && (
-                                  <button
-                                    onClick={() => handleToggleMember(m)}
-                                    className="text-[11px] font-bold text-brand-navy/60 hover:text-brand-navy underline"
-                                  >
-                                    {m.status === 'active' ? 'Suspendre' : 'Réactiver'}
-                                  </button>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                  {/* SECTION 2 : FLOOZ TOGO */}
+                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-blue-200 shadow-sm space-y-5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-brand-grey">
+                      <div>
+                        <span className="inline-block px-2.5 py-1 rounded-lg bg-blue-100 text-blue-900 font-black uppercase tracking-wider text-[10px] mb-1.5">
+                          Opérateur 2 · Moov Africa Togo
+                        </span>
+                        <h2 className="text-xl font-black text-brand-navy uppercase tracking-tight">
+                          Flooz Togo
+                        </h2>
+                      </div>
+                      <label className="inline-flex items-center gap-2.5 px-4 py-2 rounded-xl bg-brand-grey cursor-pointer font-bold text-brand-navy shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={paymentSettings.moovEnabled}
+                          onChange={(e) =>
+                            setPaymentSettings({ ...paymentSettings, moovEnabled: e.target.checked })
+                          }
+                          className="h-4 w-4 rounded text-brand-green focus:ring-brand-green"
+                        />
+                        <span>Activer Flooz Togo</span>
+                      </label>
                     </div>
-                  ) : (
-                    <div className="text-center py-16 px-4 bg-slate-50/50 rounded-2xl border border-dashed border-brand-grey">
-                      <Users size={32} className="text-brand-navy/30 mx-auto mb-3" />
-                      <h4 className="text-sm font-bold text-brand-navy mb-1">Aucun membre répertorié</h4>
-                      <p className="text-xs text-brand-navy/50">
-                        Les utilisateurs s'inscrivant sur le site apparaîtront directement ici.
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </motion.div>
-            )}
 
-            {/* 8. PARAMÈTRES DE PAIEMENT MOBILE MONEY */}
-            {activeTab === 'settings' && (
-              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-                <div className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm">
-                  <div className="mb-6">
-                    <h2 className="text-xl sm:text-2xl font-black text-brand-navy uppercase tracking-tight mb-2">
-                      Paramètres des Coordonnées Mobile Money
-                    </h2>
-                    <p className="text-xs text-brand-navy/60 leading-relaxed">
-                      Configurez les numéros réels de réception T-Money et Moov Money ainsi que le nom du bénéficiaire. Ces coordonnées sont immédiatement répercutées sur la page de paiement public.
-                    </p>
-                  </div>
-
-                  {/* WhatsApp Quick Link for Owner */}
-                  <div className="mb-6 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <div className="h-10 w-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-                        <MessageCircle size={20} />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="font-bold text-brand-navy/70 block mb-1.5">Numéro Flooz Togo</label>
+                        <input
+                          type="text"
+                          value={paymentSettings.moovNumber}
+                          onChange={(e) =>
+                            setPaymentSettings({ ...paymentSettings, moovNumber: e.target.value })
+                          }
+                          placeholder="Ex: +22892395727"
+                          className="w-full px-4 py-3 rounded-2xl bg-brand-grey font-mono text-brand-navy"
+                        />
                       </div>
                       <div>
-                        <h4 className="text-xs font-bold text-emerald-950 uppercase">
-                          Contact Propriétaire & Support WhatsApp (+228 92 39 57 27)
-                        </h4>
-                        <p className="text-[11px] text-emerald-800">
-                          Numéro WhatsApp officiel de Pétit SANDRINO pour l'assistance et les tests directs.
-                        </p>
+                        <label className="font-bold text-brand-navy/70 block mb-1.5">Nom du bénéficiaire Flooz Togo</label>
+                        <input
+                          type="text"
+                          value={paymentSettings.moovName}
+                          onChange={(e) =>
+                            setPaymentSettings({ ...paymentSettings, moovName: e.target.value })
+                          }
+                          placeholder="Ex: Pétit SANDRINO"
+                          className="w-full px-4 py-3 rounded-2xl bg-brand-grey text-brand-navy"
+                        />
                       </div>
                     </div>
-                    <a
-                      href="https://wa.me/22892395727"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors shrink-0"
-                    >
-                      <MessageCircle size={14} />
-                      Ouvrir WhatsApp
-                    </a>
+
+                    <div>
+                      <label className="font-bold text-brand-navy/70 block mb-1.5">
+                        Instructions spécifiques pour les paiements Flooz Togo
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={paymentSettings.moovInstructions}
+                        onChange={(e) =>
+                          setPaymentSettings({ ...paymentSettings, moovInstructions: e.target.value })
+                        }
+                        placeholder="Ex: Composez *155*1*1*92395727*montant# puis indiquez la référence de transaction."
+                        className="w-full px-4 py-3 rounded-2xl bg-brand-grey text-brand-navy leading-relaxed"
+                      />
+                    </div>
                   </div>
 
-                  {settingsSavedMsg && (
-                    <div className="mb-6 p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center gap-3 text-emerald-800 text-xs font-bold">
-                      <CheckCircle2 size={18} className="shrink-0 text-emerald-600" />
-                      {settingsSavedMsg}
+                  {/* SECTION 3 : COMMUNICATION & ALERTES */}
+                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm space-y-5">
+                    <div className="flex items-center gap-2.5 pb-4 border-b border-brand-grey">
+                      <Phone size={18} className="text-brand-green" />
+                      <h2 className="text-xl font-black text-brand-navy uppercase tracking-tight">
+                        Alertes Paiement &amp; Support Client
+                      </h2>
                     </div>
-                  )}
 
-                  <form onSubmit={handleSavePaymentSettings} className="space-y-8">
-                    {/* SECTION T-MONEY */}
-                    <div className="p-6 rounded-2xl border border-brand-grey bg-brand-grey/20 space-y-4">
-                      <div className="flex items-center justify-between pb-3 border-b border-brand-grey">
-                        <div className="flex items-center gap-3">
-                          <Smartphone className="text-brand-navy" size={20} />
-                          <h3 className="text-base font-extrabold text-brand-navy uppercase">
-                            Configuration T-Money (Togocom)
-                          </h3>
-                        </div>
-                        <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-brand-navy">
-                          <input
-                            type="checkbox"
-                            checked={paymentSettings.tmoney.isEnabled}
-                            onChange={(e) => setPaymentSettings({
-                              ...paymentSettings,
-                              tmoney: { ...paymentSettings.tmoney, isEnabled: e.target.checked }
-                            })}
-                            className="rounded text-brand-green focus:ring-brand-green h-4 w-4"
-                          />
-                          Activer T-Money
-                        </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div>
+                        <label className="font-bold text-brand-navy/70 block mb-1.5">Numéro WhatsApp officiel</label>
+                        <input
+                          type="text"
+                          value={paymentSettings.whatsappNumber}
+                          onChange={(e) =>
+                            setPaymentSettings({ ...paymentSettings, whatsappNumber: e.target.value })
+                          }
+                          placeholder="+22892395727"
+                          className="w-full px-4 py-3 rounded-2xl bg-brand-grey font-mono text-brand-navy"
+                        />
                       </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div className="space-y-1.5">
-                          <label className="text-xs font-bold uppercase tracking-wider text-brand-navy/60">
-                            Numéro T-Money de réception
-                          </label>
-                          <input
-                            type="text"
-                            value={paymentSettings.tmoney.recipientNumber}
-                            onChange={(e) => setPaymentSettings({
-                              ...paymentSettings,
-                              tmoney: { ...paymentSettings.tmoney, recipientNumber: e.target.value }
-                            })}
-                            placeholder="Ex: +228 90 00 00 00"
-                            className="w-full px-4 py-3 bg-white border border-brand-grey rounded-xl text-sm font-bold text-brand-navy focus:outline-none focus:border-brand-green"
-                          />
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <label className="text-xs font-bold uppercase tracking-wider text-brand-navy/60">
-                            Nom affiché du bénéficiaire
-                          </label>
-                          <input
-                            type="text"
-                            value={paymentSettings.tmoney.recipientName}
-                            onChange={(e) => setPaymentSettings({
-                              ...paymentSettings,
-                              tmoney: { ...paymentSettings.tmoney, recipientName: e.target.value }
-                            })}
-                            placeholder="Ex: SANDRINO / Pétit Sandrino"
-                            className="w-full px-4 py-3 bg-white border border-brand-grey rounded-xl text-sm font-bold text-brand-navy focus:outline-none focus:border-brand-green"
-                          />
-                        </div>
+                      <div>
+                        <label className="font-bold text-brand-navy/70 block mb-1.5">Numéro SMS d&apos;alerte rapide</label>
+                        <input
+                          type="text"
+                          value={paymentSettings.smsAlertNumber}
+                          onChange={(e) =>
+                            setPaymentSettings({ ...paymentSettings, smsAlertNumber: e.target.value })
+                          }
+                          placeholder="+22873278696"
+                          className="w-full px-4 py-3 rounded-2xl bg-brand-grey font-mono text-brand-navy"
+                        />
                       </div>
-
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-bold uppercase tracking-wider text-brand-navy/60">
-                          Instructions affichées au client
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={paymentSettings.tmoney.instructions}
-                          onChange={(e) => setPaymentSettings({
-                            ...paymentSettings,
-                            tmoney: { ...paymentSettings.tmoney, instructions: e.target.value }
-                          })}
-                          className="w-full px-4 py-3 bg-white border border-brand-grey rounded-xl text-xs font-medium text-brand-navy focus:outline-none focus:border-brand-green"
+                      <div>
+                        <label className="font-bold text-brand-navy/70 block mb-1.5">E-mail de support</label>
+                        <input
+                          type="email"
+                          value={paymentSettings.supportEmail}
+                          onChange={(e) =>
+                            setPaymentSettings({ ...paymentSettings, supportEmail: e.target.value })
+                          }
+                          placeholder="contact@sandrino.tg"
+                          className="w-full px-4 py-3 rounded-2xl bg-brand-grey text-brand-navy"
                         />
                       </div>
                     </div>
 
-                    {/* SECTION MOOV MONEY */}
-                    <div className="p-6 rounded-2xl border border-brand-grey bg-brand-grey/20 space-y-4">
-                      <div className="flex items-center justify-between pb-3 border-b border-brand-grey">
-                        <div className="flex items-center gap-3">
-                          <Smartphone className="text-brand-navy" size={20} />
-                          <h3 className="text-base font-extrabold text-brand-navy uppercase">
-                            Configuration Moov Money (Togo)
-                          </h3>
-                        </div>
-                        <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-brand-navy">
-                          <input
-                            type="checkbox"
-                            checked={paymentSettings.moov.isEnabled}
-                            onChange={(e) => setPaymentSettings({
-                              ...paymentSettings,
-                              moov: { ...paymentSettings.moov, isEnabled: e.target.checked }
-                            })}
-                            className="rounded text-brand-green focus:ring-brand-green h-4 w-4"
-                          />
-                          Activer Moov Money
-                        </label>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div className="space-y-1.5">
-                          <label className="text-xs font-bold uppercase tracking-wider text-brand-navy/60">
-                            Numéro Moov Money de réception
-                          </label>
-                          <input
-                            type="text"
-                            value={paymentSettings.moov.recipientNumber}
-                            onChange={(e) => setPaymentSettings({
-                              ...paymentSettings,
-                              moov: { ...paymentSettings.moov, recipientNumber: e.target.value }
-                            })}
-                            placeholder="Ex: +228 99 00 00 00"
-                            className="w-full px-4 py-3 bg-white border border-brand-grey rounded-xl text-sm font-bold text-brand-navy focus:outline-none focus:border-brand-green"
-                          />
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <label className="text-xs font-bold uppercase tracking-wider text-brand-navy/60">
-                            Nom affiché du bénéficiaire
-                          </label>
-                          <input
-                            type="text"
-                            value={paymentSettings.moov.recipientName}
-                            onChange={(e) => setPaymentSettings({
-                              ...paymentSettings,
-                              moov: { ...paymentSettings.moov, recipientName: e.target.value }
-                            })}
-                            placeholder="Ex: SANDRINO / Pétit Sandrino"
-                            className="w-full px-4 py-3 bg-white border border-brand-grey rounded-xl text-sm font-bold text-brand-navy focus:outline-none focus:border-brand-green"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-bold uppercase tracking-wider text-brand-navy/60">
-                          Instructions affichées au client
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={paymentSettings.moov.instructions}
-                          onChange={(e) => setPaymentSettings({
-                            ...paymentSettings,
-                            moov: { ...paymentSettings.moov, instructions: e.target.value }
-                          })}
-                          className="w-full px-4 py-3 bg-white border border-brand-grey rounded-xl text-xs font-medium text-brand-navy focus:outline-none focus:border-brand-green"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex justify-end pt-2">
-                      <Button
-                        type="submit"
-                        disabled={isSavingSettings}
-                        variant="secondary"
-                        size="md"
-                        className="rounded-2xl px-8"
-                      >
-                        {isSavingSettings ? (
-                          <>
-                            <Loader2 className="animate-spin mr-2" size={16} />
-                            Enregistrement...
-                          </>
-                        ) : (
-                          <>
-                            <Save size={16} className="mr-2" />
-                            Enregistrer les coordonnées de paiement
-                          </>
-                        )}
+                    <div className="pt-2">
+                      <Button type="submit" variant="secondary" size="md" className="rounded-xl text-xs font-bold">
+                        Enregistrer tous les paramètres de paiement
                       </Button>
                     </div>
-                  </form>
-                </div>
+                  </div>
+                </form>
               </motion.div>
             )}
 
-            {/* 9. JOURNAL D'AUDIT ET TRAÇABILITÉ */}
+            {activeTab === 'notifications' && (
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+                <AdminNotificationsTab
+                  adminEmail={user?.email || 'petitsandrino1@gmail.com'}
+                  onUnreadCountChange={setAdminUnreadNotificationsCount}
+                />
+              </motion.div>
+            )}
+
             {activeTab === 'logs' && (
-              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
                 <div className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm">
-                  <div className="mb-6">
-                    <h2 className="text-xl sm:text-2xl font-black text-brand-navy uppercase tracking-tight mb-2">
-                      Journal d’Audit et Traçabilité
-                    </h2>
-                    <p className="text-xs text-brand-navy/60 leading-relaxed">
-                      Historique chronologique et immuable des actions sensibles réalisées par les administrateurs (validations, refus, modifications de tarifs et de coordonnées).
-                    </p>
-                  </div>
+                  <h2 className="text-xl sm:text-2xl font-black text-brand-navy uppercase tracking-tight mb-2">
+                    Journal d’Audit
+                  </h2>
+                  <p className="text-xs text-brand-navy/60 mb-6">
+                    Historique complet des validations et actions d&apos;administration.
+                  </p>
 
                   {auditLogs.length > 0 ? (
                     <div className="space-y-3">
@@ -1924,22 +2161,11 @@ export const AdminPage = () => {
                           className="p-4 rounded-2xl bg-brand-grey/30 border border-brand-grey flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                         >
                           <div className="space-y-1">
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-brand-navy">{log.action}</span>
-                              <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-brand-navy/10 text-brand-navy/70">
-                                {log.target_type}
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-brand-navy/60">
-                              Par <strong className="text-brand-navy">{log.admin_email}</strong> · Cible : {log.target_id}
-                            </div>
-                            {log.details && (
-                              <pre className="text-[10px] font-mono text-brand-navy/50 bg-white/60 p-2 rounded-lg mt-1 overflow-x-auto">
-                                {JSON.stringify(log.details, null, 2)}
-                              </pre>
-                            )}
+                            <span className="font-bold text-brand-navy block">{log.action}</span>
+                            <span className="text-[11px] text-brand-navy/60">
+                              Par <strong>{log.admin_email}</strong> · Cible : {log.target_id}
+                            </span>
                           </div>
-
                           <div className="text-[10px] font-mono text-brand-navy/40 shrink-0">
                             {new Date(log.created_at).toLocaleString('fr-FR')}
                           </div>
@@ -1947,389 +2173,11 @@ export const AdminPage = () => {
                       ))}
                     </div>
                   ) : (
-                    <div className="text-center py-16 px-4 bg-slate-50/50 rounded-2xl border border-dashed border-brand-grey">
-                      <History size={32} className="text-brand-navy/30 mx-auto mb-3" />
-                      <h4 className="text-sm font-bold text-brand-navy mb-1">Aucune action enregistrée</h4>
-                      <p className="text-xs text-brand-navy/50">
-                        Les futures validations, refus ou modifications de paramètres généreront automatiquement des entrées de journal ici.
-                      </p>
+                    <div className="text-center py-14 px-4 bg-slate-50/50 rounded-2xl border border-dashed border-brand-grey">
+                      <History size={30} className="text-brand-navy/30 mx-auto mb-3" />
+                      <p className="text-xs text-brand-navy/55">Aucune action enregistrée pour le moment.</p>
                     </div>
                   )}
-                </div>
-              </motion.div>
-            )}
-
-            {/* 10. GUIDE DE CONFIGURATION SUPABASE */}
-            {activeTab === 'sql_guide' && (
-              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-                <div className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-                    <div>
-                      <h2 className="text-xl sm:text-2xl font-black text-brand-navy uppercase tracking-tight mb-1">
-                        Schéma de Base de Données Supabase & RLS
-                      </h2>
-                      <p className="text-xs text-brand-navy/60 leading-relaxed">
-                        Ce script SQL complet initialise toutes les tables (profiles, orders, subscriptions, purchased_products, payment_declarations, etc.) dans votre projet Supabase.
-                      </p>
-                    </div>
-
-                    <button
-                      onClick={() => {
-                        const sqlCode = `-- Utilisez le fichier complet supabase-schema.sql à la racine du projet.
--- Extrait principal sécurisé (RLS + is_admin() + Triggers + Storage + Support) :
-
-create or replace function public.is_admin()
-returns boolean language sql security definer set search_path = public set row_security = off stable as $$
-  select (lower(coalesce(auth.jwt() ->> 'email', '')) = 'petitsandrino1@gmail.com')
-    or exists (select 1 from public.profiles where id = auth.uid() and role = 'admin');
-$$;
-
--- Nettoyage des anciennes politiques RLS récursives éventuelles :
-do $$
-declare pol record;
-begin
-  for pol in select tablename, policyname from pg_policies where schemaname = 'public'
-    and tablename in ('profiles','orders','payment_declarations','purchased_products','subscriptions','member_notifications','payment_settings','admin_audit_logs','support_tickets','support_messages','products','subscription_plans')
-  loop
-    execute format('drop policy if exists %I on public.%I', pol.policyname, pol.tablename);
-  end loop;
-end $$;
-
--- 1. PROFILES & ROLES
-create table if not exists public.profiles (
-  id uuid references auth.users(id) on delete cascade primary key,
-  full_name text,
-  email text unique,
-  phone text,
-  role text not null default 'member' check (role in ('member', 'admin')),
-  status text not null default 'active' check (status in ('active', 'suspended')),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
--- 2. ORDERS & DECLARATIONS
-create table if not exists public.orders (
-  id uuid primary key default gen_random_uuid(),
-  order_number text unique not null,
-  user_id uuid references auth.users(id) on delete cascade not null,
-  items jsonb not null default '[]'::jsonb,
-  total_amount numeric not null check (total_amount >= 0),
-  order_status text not null default 'pending',
-  payment_status text not null default 'pending_payment',
-  payment_method text,
-  payment_details jsonb,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table if not exists public.payment_declarations (
-  id uuid primary key default gen_random_uuid(),
-  order_id text not null,
-  order_number text not null,
-  user_id uuid references auth.users(id) on delete cascade not null,
-  user_email text,
-  payment_method text not null,
-  sender_phone text not null,
-  amount_sent numeric not null check (amount_sent >= 0),
-  transaction_ref text,
-  payment_date date not null default current_date,
-  receipt_url text,
-  status text not null default 'payment_declared',
-  admin_note text,
-  created_at timestamptz not null default now()
-);
-
--- 3. PURCHASED PRODUCTS & SUBSCRIPTIONS
-create table if not exists public.purchased_products (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid references auth.users(id) on delete cascade not null,
-  product_id text not null,
-  product_name text not null,
-  category text,
-  image text,
-  format text default 'PDF',
-  order_id text,
-  file_available boolean default true,
-  file_path text,
-  purchase_date timestamptz not null default now()
-);
-
-create table if not exists public.subscriptions (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid references auth.users(id) on delete cascade not null unique,
-  plan_id text not null default 'free',
-  plan_name text not null default 'Formule Gratuite',
-  price numeric default 0,
-  status text not null default 'active',
-  start_date timestamptz not null default now(),
-  expiry_date timestamptz,
-  features text[] default array[]::text[],
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
--- 4. SUPPORT TICKETS & MESSAGES (PARTIE 14)
-create table if not exists public.support_tickets (
-  id uuid primary key default gen_random_uuid(),
-  ticket_number text unique not null,
-  user_id uuid references auth.users(id) on delete set null,
-  sender_name text not null,
-  sender_email text not null,
-  sender_phone text,
-  category text not null default 'Autre demande',
-  subject text not null,
-  order_id text,
-  status text not null default 'new' check (status in ('new', 'in_progress', 'answered', 'closed')),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table if not exists public.support_messages (
-  id uuid primary key default gen_random_uuid(),
-  ticket_id uuid references public.support_tickets(id) on delete cascade not null,
-  sender_id uuid references auth.users(id) on delete set null,
-  sender_role text not null check (sender_role in ('visitor', 'member', 'admin')),
-  sender_name text not null,
-  message text not null,
-  created_at timestamptz not null default now()
-);
-
--- 5. CATALOGUE PRODUITS & TARIFS ABONNEMENTS (Visibles publiquement)
-create table if not exists public.products (
-  id text primary key,
-  name text not null,
-  category text not null default 'Guides pratiques',
-  short_description text not null default '',
-  full_description text not null default '',
-  price numeric not null check (price >= 0),
-  image text,
-  format text not null default 'PDF',
-  what_will_you_learn text[] default array[]::text[],
-  advantages text[] default array[]::text[],
-  file_url text,
-  file_path text,
-  file_name text,
-  file_size bigint,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-alter table public.products enable row level security;
-drop policy if exists "Products public read" on public.products;
-create policy "Products public read" on public.products for select using (true);
-drop policy if exists "Products admin write" on public.products;
-create policy "Products admin write" on public.products for all using (public.is_admin());
-
-create table if not exists public.subscription_plans (
-  id text primary key,
-  name text not null,
-  price numeric not null default 0 check (price >= 0),
-  billing_cycle text not null default 'Mensuel',
-  features text[] default array[]::text[],
-  is_highlighted boolean not null default false,
-  sort_order integer not null default 1,
-  updated_at timestamptz not null default now()
-);
-alter table public.subscription_plans enable row level security;
-drop policy if exists "Subscription plans public read" on public.subscription_plans;
-create policy "Subscription plans public read" on public.subscription_plans for select using (true);
-drop policy if exists "Subscription plans admin write" on public.subscription_plans;
-create policy "Subscription plans admin write" on public.subscription_plans for all using (public.is_admin());
-
--- Attribution administrateur propriétaire :
-update public.profiles set role = 'admin' where lower(email) = 'petitsandrino1@gmail.com';`;
-                        navigator.clipboard.writeText(sqlCode);
-                        setCopiedSql(true);
-                        setTimeout(() => setCopiedSql(false), 2500);
-                      }}
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-navy hover:bg-brand-navy/90 text-white text-xs font-bold transition-colors shrink-0 shadow-sm"
-                    >
-                      {copiedSql ? (
-                        <>
-                          <Check size={14} className="text-brand-green" />
-                          <span>Copié dans le presse-papiers !</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy size={14} />
-                          <span>Copier l'extrait SQL</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-
-                  <div className="mb-4 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 leading-relaxed">
-                    <strong>Note de mise en production :</strong> Pour initialiser l'intégralité de la base (10 tables, fonction sécurisée <code className="font-mono font-bold">is_admin()</code>, triggers anti-escalade de privilèges, synchronisation des déclarations et buckets privés <code className="font-mono font-bold">digital-products</code> / <code className="font-mono font-bold">private_receipts</code>), exécutez le fichier complet <code className="font-mono font-bold">supabase-schema.sql</code> présent à la racine du projet dans votre <strong>Supabase SQL Editor</strong>.
-                  </div>
-
-                  <div className="relative">
-                    <pre className="p-4 bg-brand-navy text-brand-green font-mono text-xs rounded-2xl overflow-x-auto leading-relaxed max-h-96">
-{`-- FONCTION SÉCURISÉE ANTI-RÉCURSION RLS + NETTOYAGE
-create or replace function public.is_admin()
-returns boolean language sql security definer set search_path = public set row_security = off stable as $$
-  select (lower(coalesce(auth.jwt() ->> 'email', '')) = 'petitsandrino1@gmail.com')
-    or exists (select 1 from public.profiles where id = auth.uid() and role = 'admin');
-$$;
-
-do $$
-declare pol record;
-begin
-  for pol in select tablename, policyname from pg_policies where schemaname = 'public'
-    and tablename in ('profiles','orders','payment_declarations','purchased_products','subscriptions','member_notifications','payment_settings','admin_audit_logs','support_tickets','support_messages','products','subscription_plans')
-  loop
-    execute format('drop policy if exists %I on public.%I', pol.policyname, pol.tablename);
-  end loop;
-end $$;
-
--- 1. PROFILES & ROLES
-create table if not exists public.profiles (
-  id uuid references auth.users(id) on delete cascade primary key,
-  full_name text,
-  email text unique,
-  phone text,
-  role text not null default 'member' check (role in ('member', 'admin')),
-  status text not null default 'active' check (status in ('active', 'suspended')),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
--- 2. ORDERS & PAYMENT DECLARATIONS
-create table if not exists public.orders (
-  id uuid primary key default gen_random_uuid(),
-  order_number text unique not null,
-  user_id uuid references auth.users(id) on delete cascade not null,
-  items jsonb not null default '[]'::jsonb,
-  total_amount numeric not null check (total_amount >= 0),
-  order_status text not null default 'pending',
-  payment_status text not null default 'pending_payment',
-  payment_method text,
-  payment_details jsonb,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table if not exists public.payment_declarations (
-  id uuid primary key default gen_random_uuid(),
-  order_id text not null,
-  order_number text not null,
-  user_id uuid references auth.users(id) on delete cascade not null,
-  user_email text,
-  payment_method text not null,
-  sender_phone text not null,
-  amount_sent numeric not null check (amount_sent >= 0),
-  transaction_ref text,
-  payment_date date not null default current_date,
-  receipt_url text,
-  status text not null default 'payment_declared',
-  admin_note text,
-  created_at timestamptz not null default now()
-);
-
--- 3. PURCHASED PRODUCTS & SUBSCRIPTIONS
-create table if not exists public.purchased_products (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid references auth.users(id) on delete cascade not null,
-  product_id text not null,
-  product_name text not null,
-  category text,
-  image text,
-  format text default 'PDF',
-  order_id text,
-  file_available boolean default true,
-  file_path text,
-  purchase_date timestamptz not null default now()
-);
-
-create table if not exists public.subscriptions (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid references auth.users(id) on delete cascade not null unique,
-  plan_id text not null default 'free',
-  plan_name text not null default 'Formule Gratuite',
-  price numeric default 0,
-  status text not null default 'active',
-  start_date timestamptz not null default now(),
-  expiry_date timestamptz,
-  features text[] default array[]::text[],
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
--- 4. SUPPORT TICKETS & MESSAGES (PARTIE 14)
-create table if not exists public.support_tickets (
-  id uuid primary key default gen_random_uuid(),
-  ticket_number text unique not null,
-  user_id uuid references auth.users(id) on delete set null,
-  sender_name text not null,
-  sender_email text not null,
-  sender_phone text,
-  category text not null default 'Autre demande',
-  subject text not null,
-  order_id text,
-  status text not null default 'new' check (status in ('new', 'in_progress', 'answered', 'closed')),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table if not exists public.support_messages (
-  id uuid primary key default gen_random_uuid(),
-  ticket_id uuid references public.support_tickets(id) on delete cascade not null,
-  sender_id uuid references auth.users(id) on delete set null,
-  sender_role text not null check (sender_role in ('visitor', 'member', 'admin')),
-  sender_name text not null,
-  message text not null,
-  created_at timestamptz not null default now()
-);
-
--- 5. CATALOGUE PRODUITS & TARIFS ABONNEMENTS (Visibles publiquement)
-create table if not exists public.products (
-  id text primary key,
-  name text not null,
-  category text not null default 'Guides pratiques',
-  short_description text not null default '',
-  full_description text not null default '',
-  price numeric not null check (price >= 0),
-  image text,
-  format text not null default 'PDF',
-  what_will_you_learn text[] default array[]::text[],
-  advantages text[] default array[]::text[],
-  file_url text,
-  file_path text,
-  file_name text,
-  file_size bigint,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-alter table public.products enable row level security;
-drop policy if exists "Products public read" on public.products;
-create policy "Products public read" on public.products for select using (true);
-drop policy if exists "Products admin write" on public.products;
-create policy "Products admin write" on public.products for all using (public.is_admin());
-
-create table if not exists public.subscription_plans (
-  id text primary key,
-  name text not null,
-  price numeric not null default 0 check (price >= 0),
-  billing_cycle text not null default 'Mensuel',
-  features text[] default array[]::text[],
-  is_highlighted boolean not null default false,
-  sort_order integer not null default 1,
-  updated_at timestamptz not null default now()
-);
-alter table public.subscription_plans enable row level security;
-drop policy if exists "Subscription plans public read" on public.subscription_plans;
-create policy "Subscription plans public read" on public.subscription_plans for select using (true);
-drop policy if exists "Subscription plans admin write" on public.subscription_plans;
-create policy "Subscription plans admin write" on public.subscription_plans for all using (public.is_admin());
-
--- 6. RLS, TRIGGERS & STORAGE PRIVÉ
--- Exécuter le fichier complet supabase-schema.sql pour créer :
--- * protect_profile_role_on_update (bloque toute modification de rôle côté client)
--- * sync_order_on_declaration (passe la commande à payment_declared automatiquement)
--- * handle_new_user (crée profil + abonnement gratuit à l'inscription)
--- * buckets 'digital-products', 'product-covers' & 'private_receipts' et leurs politiques RLS
-
-update public.profiles set role = 'admin' where lower(email) = 'petitsandrino1@gmail.com';`}
-                    </pre>
-                  </div>
                 </div>
               </motion.div>
             )}
@@ -2337,692 +2185,366 @@ update public.profiles set role = 'admin' where lower(email) = 'petitsandrino1@g
         </div>
       </div>
 
-      {/* MODAL 1: ORDER DETAIL */}
-      {selectedOrder && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-3xl max-w-xl w-full p-6 sm:p-8 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-4 border-b border-brand-grey mb-6">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-brand-green">Détail Commande</span>
-                <h3 className="text-lg font-black text-brand-navy">{selectedOrder.orderNumber}</h3>
-              </div>
-              <button onClick={() => setSelectedOrder(null)} className="p-2 text-brand-navy/40 hover:text-brand-navy">
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-4 p-4 bg-brand-grey/40 rounded-2xl">
-                <div>
-                  <span className="text-brand-navy/40 uppercase text-[10px] font-bold block">Client</span>
-                  <strong className="text-brand-navy">{selectedOrder.userName || 'Membre'}</strong>
-                  <span className="text-[11px] text-brand-navy/60 block">{selectedOrder.userEmail}</span>
-                </div>
-                <div>
-                  <span className="text-brand-navy/40 uppercase text-[10px] font-bold block">Date</span>
-                  <strong className="text-brand-navy">{new Date(selectedOrder.createdAt).toLocaleString('fr-FR')}</strong>
-                </div>
-                <div>
-                  <span className="text-brand-navy/40 uppercase text-[10px] font-bold block">Total</span>
-                  <strong className="text-brand-navy font-bold text-sm">{selectedOrder.totalAmount.toLocaleString('fr-FR')} FCFA</strong>
-                </div>
-                <div>
-                  <span className="text-brand-navy/40 uppercase text-[10px] font-bold block">Statut paiement</span>
-                  <div>{renderStatusBadge(selectedOrder.paymentStatus)}</div>
-                </div>
-              </div>
-
-              <div>
-                <h4 className="font-bold text-brand-navy mb-2 uppercase text-[11px]">Articles commandés</h4>
-                <div className="space-y-2">
-                  {selectedOrder.items.map((it, idx) => (
-                    <div key={idx} className="p-3 bg-brand-grey rounded-xl flex justify-between items-center">
-                      <span className="font-medium text-brand-navy">{it.productName}</span>
-                      <strong className="font-bold text-brand-navy">{it.price.toLocaleString('fr-FR')} FCFA</strong>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {selectedOrder.paymentDetails && (
-                <div className="p-4 bg-blue-50/50 rounded-2xl border border-blue-100 space-y-1.5">
-                  <h4 className="font-bold text-blue-950 uppercase text-[11px]">Informations de paiement déclarées</h4>
-                  {selectedOrder.paymentDetails.senderPhone && (
-                    <div className="text-blue-900">N° Expéditeur : <strong>{selectedOrder.paymentDetails.senderPhone}</strong></div>
-                  )}
-                  {selectedOrder.paymentDetails.transactionRef && (
-                    <div className="text-blue-900 font-mono">Réf SMS : <strong>{selectedOrder.paymentDetails.transactionRef}</strong></div>
-                  )}
-                  {selectedOrder.paymentDetails.validatedAt && (
-                    <div className="text-emerald-800 text-[11px]">
-                      Validé le {new Date(selectedOrder.paymentDetails.validatedAt).toLocaleString('fr-FR')} par {selectedOrder.paymentDetails.validatedBy}
-                    </div>
-                  )}
-                  {selectedOrder.paymentDetails.refusalReason && (
-                    <div className="text-red-800 text-[11px]">
-                      Motif de refus : {selectedOrder.paymentDetails.refusalReason}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="mt-6 pt-4 border-t border-brand-grey flex justify-end">
-              <Button onClick={() => setSelectedOrder(null)} variant="outline" size="sm" className="rounded-xl">
-                Fermer
-              </Button>
-            </div>
-          </motion.div>
-        </div>
-      )}
-
-      {/* MODAL 2: CONFIRM VALIDATION */}
-      {validationModalOrder && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8">
-            <div className="h-14 w-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-4">
-              <CheckCircle2 size={32} />
-            </div>
-
-            <h3 className="text-lg font-black text-brand-navy text-center uppercase mb-2">
-              Confirmer la validation du paiement
-            </h3>
-
-            <p className="text-xs text-brand-navy/70 text-center mb-6 leading-relaxed">
-              Avez-vous bien vérifié la réception de <strong>{validationModalOrder.totalAmount.toLocaleString('fr-FR')} FCFA</strong> sur votre compte Mobile Money ?
-            </p>
-
-            <div className="p-4 bg-brand-grey rounded-2xl text-xs space-y-1.5 mb-6">
-              <div className="flex justify-between">
-                <span className="text-brand-navy/50">Commande :</span>
-                <strong className="text-brand-navy font-mono">{validationModalOrder.orderNumber}</strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-brand-navy/50">Montant :</span>
-                <strong className="text-brand-green">{validationModalOrder.totalAmount.toLocaleString('fr-FR')} FCFA</strong>
-              </div>
-              {validationModalOrder.paymentDetails?.senderPhone && (
-                <div className="flex justify-between">
-                  <span className="text-brand-navy/50">N° Expéditeur :</span>
-                  <strong className="text-brand-navy">{validationModalOrder.paymentDetails.senderPhone}</strong>
-                </div>
-              )}
-            </div>
-
-            <div className="flex gap-3">
-              <Button
-                onClick={() => setValidationModalOrder(null)}
-                variant="outline"
-                size="md"
-                disabled={isProcessingAction}
-                className="flex-1 rounded-xl text-xs font-bold"
+      {/* MODAL : AJOUTER / MODIFIER UN PRODUIT NUMÉRIQUE */}
+      {productModalOpen && (
+        <div className="fixed inset-0 z-50 bg-brand-navy/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-[2rem] max-w-xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8 shadow-2xl border border-brand-grey space-y-6">
+            <div className="flex items-start justify-between gap-4">
+              <h2 className="text-xl font-black text-brand-navy uppercase tracking-tight">
+                {products.some((p) => p.id === productForm.id)
+                  ? 'Modifier le produit numérique'
+                  : 'Ajouter un produit numérique'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setProductModalOpen(false)}
+                className="p-2 rounded-xl text-brand-navy/50 hover:bg-brand-grey"
               >
-                Annuler
-              </Button>
-              <Button
-                onClick={handleConfirmValidation}
-                variant="secondary"
-                size="md"
-                disabled={isProcessingAction}
-                className="flex-1 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white"
-              >
-                {isProcessingAction ? <Loader2 size={16} className="animate-spin" /> : 'Confirmer la validation'}
-              </Button>
-            </div>
-          </motion.div>
-        </div>
-      )}
-
-      {/* MODAL 3: CONFIRM REFUSAL */}
-      {refusalModalOrder && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8">
-            <div className="h-14 w-14 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto mb-4">
-              <Ban size={32} />
-            </div>
-
-            <h3 className="text-lg font-black text-brand-navy text-center uppercase mb-2">
-              Refuser le paiement
-            </h3>
-
-            <p className="text-xs text-brand-navy/70 text-center mb-6 leading-relaxed">
-              Veuillez indiquer le motif du refus pour la commande <strong>{refusalModalOrder.orderNumber}</strong> (fonds non reçus, référence erronée, montant insuffisant, etc.).
-            </p>
-
-            <div className="space-y-2 mb-6">
-              <label className="text-xs font-bold uppercase tracking-wider text-brand-navy/60">
-                Motif du refus *
-              </label>
-              <textarea
-                rows={3}
-                required
-                value={refusalReason}
-                onChange={(e) => setRefusalReason(e.target.value)}
-                placeholder="Ex: Montant non reçu sur le compte Mobile Money après vérification..."
-                className="w-full p-3 bg-brand-grey border border-brand-grey rounded-xl text-xs font-medium text-brand-navy focus:outline-none focus:border-red-500"
-              />
-            </div>
-
-            <div className="flex gap-3">
-              <Button
-                onClick={() => {
-                  setRefusalModalOrder(null);
-                  setRefusalReason('');
-                }}
-                variant="outline"
-                size="md"
-                disabled={isProcessingAction}
-                className="flex-1 rounded-xl text-xs font-bold"
-              >
-                Annuler
-              </Button>
-              <Button
-                onClick={handleConfirmRefusal}
-                variant="secondary"
-                size="md"
-                disabled={isProcessingAction}
-                className="flex-1 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white"
-              >
-                {isProcessingAction ? <Loader2 size={16} className="animate-spin" /> : 'Confirmer le refus'}
-              </Button>
-            </div>
-          </motion.div>
-        </div>
-      )}
-
-      {/* MODAL 4: PRODUCT EDIT / ADD */}
-      {editingProduct && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-4 border-b border-brand-grey mb-6">
-              <h3 className="text-lg font-black text-brand-navy uppercase">
-                {isNewProduct ? 'Ajouter un Produit Numérique' : 'Modifier le Produit'}
-              </h3>
-              <button onClick={() => setEditingProduct(null)} className="p-2 text-brand-navy/40 hover:text-brand-navy">
                 <X size={20} />
               </button>
             </div>
 
             {productModalError && (
-              <div className="mb-4 p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-start gap-2.5">
-                <AlertCircle size={16} className="shrink-0 mt-0.5" />
+              <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2.5">
+                <AlertCircle size={16} className="shrink-0" />
                 <span>{productModalError}</span>
               </div>
             )}
 
-            <form onSubmit={handleSaveProduct} className="space-y-5 text-xs">
-              {/* SECTION 1: COUVERTURE DU PRODUIT */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-brand-grey/50 border border-brand-grey space-y-3">
-                <label className="font-black uppercase tracking-wider text-brand-navy flex items-center gap-2">
-                  <Image size={15} className="text-brand-green" />
+            <form onSubmit={handleSaveProductModal} className="space-y-5 text-xs">
+              {/* Couverture du produit */}
+              <div className="p-4 rounded-2xl bg-brand-grey/40 border border-brand-grey space-y-3">
+                <div className="flex items-center gap-2 font-black uppercase tracking-wider text-brand-navy">
+                  <ImageIcon size={15} className="text-brand-green" />
                   Couverture du produit
-                </label>
-                <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center">
-                  <div className="w-24 h-32 rounded-2xl overflow-hidden bg-white border border-brand-grey shrink-0 shadow-sm flex items-center justify-center">
-                    {editingProduct.image ? (
-                      <img
-                        src={editingProduct.image}
-                        alt="Aperçu de la couverture"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <Image size={24} className="text-brand-navy/20" />
-                    )}
-                  </div>
-                  <div className="flex-grow w-full space-y-3">
-                    <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-navy hover:bg-brand-navy/90 text-white font-bold cursor-pointer transition-colors">
-                      {isUploadingCover ? (
-                        <>
-                          <Loader2 size={15} className="animate-spin" />
-                          <span>Téléversement en cours...</span>
-                        </>
+                </div>
+                <div className="flex items-center gap-4">
+                  <img
+                    src={resolveMediaUrl(productForm.image)}
+                    alt="Aperçu couverture"
+                    referrerPolicy="no-referrer"
+                    className="w-24 h-28 rounded-xl object-cover bg-white border border-brand-grey shrink-0"
+                  />
+                  <div className="space-y-2 flex-grow">
+                    <label className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-brand-navy text-white font-bold cursor-pointer hover:bg-brand-navy/90 transition-colors w-full">
+                      {uploadingCover ? (
+                        <Loader2 size={15} className="animate-spin" />
                       ) : (
-                        <>
-                          <Upload size={15} />
-                          <span>Importer une image de couverture</span>
-                        </>
+                        <Upload size={15} />
                       )}
+                      <span>Importer une image de couverture</span>
                       <input
                         type="file"
-                        accept="image/png,image/jpeg,image/webp,image/gif"
-                        onChange={handleProductCoverUpload}
-                        disabled={isUploadingCover}
-                        className="hidden"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="sr-only"
+                        onChange={handleCoverFileChange}
                       />
                     </label>
-                    <p className="text-[11px] text-brand-navy/50">
-                      Formats acceptés : PNG, JPG, WEBP (recommandé : format portrait 3:4, max 10 Mo).
+                    <p className="text-[11px] text-brand-navy/55">
+                      Formats acceptés : PNG, JPG, WEBP (recommandé : format 3:4 ou 4:3, max 10 Mo).
                     </p>
-                    <div>
-                      <input
-                        type="text"
-                        value={editingProduct.image || ''}
-                        onChange={(e) => setEditingProduct({ ...editingProduct, image: e.target.value })}
-                        placeholder="Ou coller une URL d'image (/src/assets/... ou https://...)"
-                        className="w-full px-3.5 py-2 bg-white border border-brand-grey rounded-xl font-medium text-brand-navy text-[11px] focus:outline-none focus:border-brand-green"
-                      />
-                    </div>
                   </div>
                 </div>
               </div>
 
-              {/* SECTION 2: FICHIER DU PRODUIT (LIVRÉ AUX ACHETEURS) */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-emerald-50/50 border border-emerald-200/80 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="font-black uppercase tracking-wider text-brand-navy flex items-center gap-2">
-                    <Paperclip size={15} className="text-brand-green" />
-                    Fichier du produit (livré après validation du paiement)
-                  </label>
-                  {(editingProduct.fileName || editingProduct.filePath) && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase">
-                      Fichier prêt
-                    </span>
+              {/* Fichier numérique du produit */}
+              <div className="p-4 rounded-2xl bg-brand-grey/40 border border-brand-grey space-y-3">
+                <div className="flex items-center gap-2 font-black uppercase tracking-wider text-brand-navy">
+                  <FileText size={15} className="text-brand-green" />
+                  Fichier numérique téléchargeable
+                </div>
+                <label className="flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-white border border-dashed border-brand-navy/30 font-bold text-brand-navy cursor-pointer hover:border-brand-green transition-colors">
+                  {uploadingFile ? (
+                    <Loader2 size={15} className="animate-spin text-brand-green" />
+                  ) : (
+                    <Upload size={15} className="text-brand-green" />
                   )}
-                </div>
-
-                {editingProduct.fileName || editingProduct.filePath ? (
-                  <div className="p-3.5 rounded-xl bg-white border border-emerald-200 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="h-10 w-10 rounded-xl bg-brand-green/10 text-brand-green flex items-center justify-center shrink-0">
-                        <FileText size={18} />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="font-bold text-brand-navy truncate">
-                          {editingProduct.fileName || editingProduct.filePath}
-                        </p>
-                        <p className="text-[11px] text-brand-navy/50">
-                          Format : <strong>{editingProduct.format || 'PDF'}</strong>
-                          {editingProduct.fileSize ? ` · ${productService.formatFileSize(editingProduct.fileSize)}` : ''}
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setEditingProduct({
-                          ...editingProduct,
-                          fileUrl: undefined,
-                          filePath: undefined,
-                          fileName: undefined,
-                          fileSize: undefined
-                        })
-                      }
-                      className="p-2 rounded-xl text-red-600 hover:bg-red-50 transition-colors shrink-0"
-                      title="Retirer le fichier"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                ) : (
-                  <p className="text-[11px] text-brand-navy/60">
-                    Aucun fichier numérique encore importé pour ce produit. Sélectionnez le document final à livrer aux clients après paiement.
-                  </p>
-                )}
-
-                <div className="flex flex-wrap items-center gap-3">
-                  <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-green hover:bg-brand-green/90 text-white font-bold cursor-pointer transition-colors">
-                    {isUploadingProductFile ? (
-                      <>
-                        <Loader2 size={15} className="animate-spin" />
-                        <span>
-                          Envoi du fichier{fileUploadProgress !== null ? ` (${fileUploadProgress}%)` : ''}...
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <Upload size={15} />
-                        <span>
-                          {editingProduct.fileName || editingProduct.filePath
-                            ? 'Remplacer le fichier du produit'
-                            : 'Importer le fichier du produit'}
-                        </span>
-                      </>
-                    )}
-                    <input
-                      type="file"
-                      onChange={handleProductFileUpload}
-                      disabled={isUploadingProductFile}
-                      className="hidden"
-                    />
-                  </label>
-                  <span className="text-[11px] text-brand-navy/50">
-                    PDF, EPUB, ZIP, DOCX, MP4, MP3 (max 100 Mo)
+                  <span>
+                    {productForm.fileName
+                      ? `Fichier prêt : ${productForm.fileName}`
+                      : 'Téléverser le fichier (PDF, ZIP, EPUB, DOCX...)'}
                   </span>
-                </div>
-
-                <div>
                   <input
+                    type="file"
+                    accept=".pdf,.zip,.epub,.docx,.doc,.xlsx,.txt"
+                    className="sr-only"
+                    onChange={handleDigitalFileChange}
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="font-bold text-brand-navy/70 block mb-1">Titre du produit *</label>
+                  <input
+                    required
                     type="text"
-                    value={editingProduct.fileUrl && !editingProduct.fileUrl.startsWith('/api/') ? editingProduct.fileUrl : ''}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setEditingProduct({
-                        ...editingProduct,
-                        fileUrl: val || undefined,
-                        fileName: val && !editingProduct.fileName ? val.split('/').pop()?.split('?')[0] || 'Lien externe' : editingProduct.fileName
-                      });
-                    }}
-                    placeholder="Ou coller un lien direct du fichier (https://...)"
-                    className="w-full px-3.5 py-2 bg-white border border-emerald-200 rounded-xl font-medium text-brand-navy text-[11px] focus:outline-none focus:border-brand-green"
+                    value={productForm.name}
+                    onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
+                    placeholder="Ex: Guide Pratique de l'Entrepreneur Digital"
+                    className="w-full px-4 py-3 rounded-2xl bg-brand-grey text-brand-navy"
                   />
                 </div>
-              </div>
-
-              {/* SECTION 3: INFORMATIONS PRODUIT */}
-              <div className="space-y-1.5">
-                <label className="font-bold uppercase tracking-wider text-brand-navy/60">Titre du produit *</label>
-                <input
-                  type="text"
-                  required
-                  value={editingProduct.name || ''}
-                  onChange={(e) => setEditingProduct({ ...editingProduct, name: e.target.value })}
-                  placeholder="Ex: Le Guide de l'Entrepreneur Digital"
-                  className="w-full px-4 py-2.5 bg-brand-grey border border-brand-grey rounded-xl font-bold text-brand-navy focus:outline-none focus:border-brand-green"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="space-y-1.5">
-                  <label className="font-bold uppercase tracking-wider text-brand-navy/60">Catégorie</label>
+                <div>
+                  <label className="font-bold text-brand-navy/70 block mb-1">Domaine / Catégorie</label>
                   <select
-                    value={editingProduct.category || 'Guides pratiques'}
-                    onChange={(e) => setEditingProduct({ ...editingProduct, category: e.target.value as Category })}
-                    className="w-full px-4 py-2.5 bg-brand-grey border border-brand-grey rounded-xl font-medium text-brand-navy focus:outline-none focus:border-brand-green"
+                    value={productForm.category}
+                    onChange={(e) => setProductForm({ ...productForm, category: e.target.value })}
+                    className="w-full px-4 py-3 rounded-2xl bg-brand-grey text-brand-navy"
                   >
+                    <option value="Développement Web">Développement Web</option>
                     <option value="Entrepreneuriat">Entrepreneuriat</option>
-                    <option value="Développement personnel">Développement personnel</option>
+                    <option value="Développement Personnel">Développement Personnel</option>
                     <option value="Bien-être">Bien-être</option>
-                    <option value="Formation">Formation</option>
-                    <option value="Guides pratiques">Guides pratiques</option>
+                    <option value="Formation et Apprentissage">Formation et Apprentissage</option>
                   </select>
                 </div>
-                <div className="space-y-1.5">
-                  <label className="font-bold uppercase tracking-wider text-brand-navy/60">Prix (FCFA) *</label>
+                <div>
+                  <label className="font-bold text-brand-navy/70 block mb-1">Prix (FCFA) *</label>
                   <input
-                    type="number"
                     required
+                    type="number"
                     min={0}
-                    value={editingProduct.price ?? 0}
-                    onChange={(e) => setEditingProduct({ ...editingProduct, price: Number(e.target.value) })}
-                    className="w-full px-4 py-2.5 bg-brand-grey border border-brand-grey rounded-xl font-black text-brand-navy focus:outline-none focus:border-brand-green"
+                    value={productForm.price}
+                    onChange={(e) => setProductForm({ ...productForm, price: Number(e.target.value) })}
+                    className="w-full px-4 py-3 rounded-2xl bg-brand-grey text-brand-navy font-mono"
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <label className="font-bold uppercase tracking-wider text-brand-navy/60">Format</label>
+                <div className="sm:col-span-2">
+                  <label className="font-bold text-brand-navy/70 block mb-1">Format affiché</label>
                   <input
                     type="text"
-                    value={editingProduct.format || 'PDF'}
-                    onChange={(e) => setEditingProduct({ ...editingProduct, format: e.target.value })}
-                    placeholder="PDF, E-book PDF, ZIP..."
-                    className="w-full px-4 py-2.5 bg-brand-grey border border-brand-grey rounded-xl font-bold text-brand-navy focus:outline-none focus:border-brand-green"
+                    value={productForm.format}
+                    onChange={(e) => setProductForm({ ...productForm, format: e.target.value })}
+                    placeholder="Ex: PDF + Templates (95 pages)"
+                    className="w-full px-4 py-3 rounded-2xl bg-brand-grey text-brand-navy"
                   />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="font-bold text-brand-navy/70 block mb-1">Description courte</label>
+                  <input
+                    type="text"
+                    value={productForm.shortDescription}
+                    onChange={(e) => setProductForm({ ...productForm, shortDescription: e.target.value })}
+                    placeholder="Résumé attractif affiché sur la boutique..."
+                    className="w-full px-4 py-3 rounded-2xl bg-brand-grey text-brand-navy"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="font-bold text-brand-navy/70 block mb-1">Description complète</label>
+                  <textarea
+                    rows={3}
+                    value={productForm.fullDescription}
+                    onChange={(e) => setProductForm({ ...productForm, fullDescription: e.target.value })}
+                    placeholder="Présentation détaillée de la ressource..."
+                    className="w-full px-4 py-3 rounded-2xl bg-brand-grey text-brand-navy"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-brand-navy/70 block mb-1">
+                    Ce que vous allez apprendre (1 par ligne)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={productForm.whatWillYouLearnText}
+                    onChange={(e) => setProductForm({ ...productForm, whatWillYouLearnText: e.target.value })}
+                    className="w-full px-4 py-3 rounded-2xl bg-brand-grey text-brand-navy"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-brand-navy/70 block mb-1">
+                    Avantages inclus (1 par ligne)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={productForm.advantagesText}
+                    onChange={(e) => setProductForm({ ...productForm, advantagesText: e.target.value })}
+                    className="w-full px-4 py-3 rounded-2xl bg-brand-grey text-brand-navy"
+                  />
+                </div>
+                <div className="sm:col-span-2 p-4 rounded-2xl bg-brand-grey/40 border border-brand-grey space-y-2">
+                  <label className="font-black uppercase tracking-wider text-brand-navy flex items-center gap-2">
+                    <PlayCircle size={15} className="text-brand-green" />
+                    Lien vers la vidéo explicative d&apos;utilisation (facultatif)
+                  </label>
+                  <input
+                    type="url"
+                    value={productForm.explanationVideoUrl}
+                    onChange={(e) =>
+                      setProductForm({ ...productForm, explanationVideoUrl: e.target.value })
+                    }
+                    placeholder="https://www.youtube.com/watch?v=... ou https://vimeo.com/..."
+                    className="w-full px-4 py-3 rounded-2xl bg-white border border-brand-grey text-brand-navy focus:border-brand-green focus:outline-none"
+                  />
+                  <p className="text-[11px] text-brand-navy/55">
+                    Collez le lien d&apos;une vidéo (YouTube, Vimeo, MP4 ou lien web) expliquant au client comment utiliser le produit avant achat.
+                  </p>
+                </div>
+
+                <div className="sm:col-span-2 p-4 rounded-2xl bg-brand-grey/40 border border-brand-grey space-y-4">
+                  <div>
+                    <div className="flex items-center gap-2 font-black uppercase tracking-wider text-brand-navy">
+                      <BookOpen size={15} className="text-brand-green" />
+                      Aperçu des 3 premières pages (avant commande)
+                    </div>
+                    <p className="text-[11px] text-brand-navy/55 mt-1">
+                      Rassurez vos clients avant la commande en publiant les 3 premières pages (image de la page et/ou texte d&apos;extrait).
+                    </p>
+                  </div>
+
+                  <div className="space-y-3">
+                    {productForm.previewPages.map((page) => (
+                      <div
+                        key={page.pageNumber}
+                        className="p-3.5 rounded-2xl bg-white border border-brand-grey space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-black text-brand-navy uppercase text-[11px]">
+                            Page {page.pageNumber} sur 3
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-navy text-white text-[11px] font-bold cursor-pointer hover:bg-brand-navy/90">
+                              {uploadingPreviewPage === page.pageNumber ? (
+                                <Loader2 size={12} className="animate-spin" />
+                              ) : (
+                                <Upload size={12} />
+                              )}
+                              <span>{page.imageUrl ? 'Changer image' : 'Importer image page'}</span>
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                className="sr-only"
+                                onChange={(e) => handlePreviewPageImageChange(e, page.pageNumber)}
+                              />
+                            </label>
+                            {page.imageUrl && (
+                              <button
+                                type="button"
+                                onClick={() => updatePreviewPageField(page.pageNumber, 'imageUrl', '')}
+                                className="p-1.5 rounded-lg text-red-500 hover:bg-red-50"
+                                title="Retirer l'image de cette page"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {page.imageUrl && (
+                          <img
+                            src={resolveMediaUrl(page.imageUrl)}
+                            alt={`Aperçu page ${page.pageNumber}`}
+                            referrerPolicy="no-referrer"
+                            className="w-24 h-28 rounded-xl object-cover border border-brand-grey bg-brand-grey/30"
+                          />
+                        )}
+
+                        <input
+                          type="text"
+                          value={page.title || ''}
+                          onChange={(e) =>
+                            updatePreviewPageField(page.pageNumber, 'title', e.target.value)
+                          }
+                          placeholder={`Titre de la page ${page.pageNumber} (ex: Sommaire & Introduction)`}
+                          className="w-full px-3.5 py-2 rounded-xl bg-brand-grey/60 text-brand-navy text-xs"
+                        />
+
+                        <textarea
+                          rows={2}
+                          value={page.content || ''}
+                          onChange={(e) =>
+                            updatePreviewPageField(page.pageNumber, 'content', e.target.value)
+                          }
+                          placeholder={`Extrait textuel de la page ${page.pageNumber}...`}
+                          className="w-full px-3.5 py-2 rounded-xl bg-brand-grey/60 text-brand-navy text-xs"
+                        />
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="font-bold uppercase tracking-wider text-brand-navy/60">Description courte</label>
-                <textarea
-                  rows={2}
-                  value={editingProduct.shortDescription || ''}
-                  onChange={(e) => setEditingProduct({ ...editingProduct, shortDescription: e.target.value })}
-                  className="w-full px-4 py-2 bg-brand-grey border border-brand-grey rounded-xl font-medium text-brand-navy focus:outline-none focus:border-brand-green"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="font-bold uppercase tracking-wider text-brand-navy/60">Description complète</label>
-                <textarea
-                  rows={4}
-                  value={editingProduct.fullDescription || ''}
-                  onChange={(e) => setEditingProduct({ ...editingProduct, fullDescription: e.target.value })}
-                  className="w-full px-4 py-2 bg-brand-grey border border-brand-grey rounded-xl font-medium text-brand-navy focus:outline-none focus:border-brand-green"
-                />
-              </div>
-
-              <div className="flex justify-end gap-3 pt-4 border-t border-brand-grey">
-                <Button type="button" onClick={() => setEditingProduct(null)} variant="outline" size="sm" className="rounded-xl">
+              <div className="flex justify-end gap-3 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setProductModalOpen(false)}
+                  className="rounded-xl text-xs"
+                >
                   Annuler
                 </Button>
                 <Button
                   type="submit"
+                  disabled={savingProduct}
                   variant="secondary"
                   size="sm"
-                  disabled={isSavingProduct || isUploadingCover || isUploadingProductFile}
-                  className="rounded-xl px-6"
+                  className="rounded-xl text-xs font-bold"
                 >
-                  {isSavingProduct ? (
+                  {savingProduct ? (
                     <>
-                      <Loader2 size={15} className="animate-spin mr-1.5" />
+                      <Loader2 size={14} className="animate-spin mr-1.5" />
                       Enregistrement...
                     </>
                   ) : (
-                    'Enregistrer'
+                    'Publier le produit'
                   )}
                 </Button>
               </div>
             </form>
-          </motion.div>
+          </div>
         </div>
       )}
 
-      {/* MODAL 5: DELETE PRODUCT CONFIRMATION */}
-      {productDeleteConfirmId && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-3xl max-w-sm w-full p-6 text-center">
-            <Trash2 size={32} className="text-red-500 mx-auto mb-3" />
-            <h4 className="text-base font-bold text-brand-navy mb-2">Confirmer la suppression</h4>
-            <p className="text-xs text-brand-navy/60 mb-6">
-              Êtes-vous sûr de vouloir supprimer définitivement ce produit de la boutique ?
-            </p>
-            <div className="flex gap-3">
-              <Button onClick={() => setProductDeleteConfirmId(null)} variant="outline" size="sm" className="flex-1 rounded-xl">
-                Annuler
-              </Button>
-              <Button onClick={() => handleDeleteProduct(productDeleteConfirmId)} variant="secondary" size="sm" className="flex-1 rounded-xl bg-red-600 hover:bg-red-700 text-white">
-                Supprimer
-              </Button>
-            </div>
-          </motion.div>
-        </div>
-      )}
-
-      {/* MODAL 6: SERVICE EDIT / ADD */}
-      {editingService && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-3xl max-w-xl w-full p-6 sm:p-8 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-4 border-b border-brand-grey mb-6">
-              <h3 className="text-lg font-black text-brand-navy uppercase">
-                {isNewService ? 'Ajouter une Offre de Service' : 'Modifier l’Offre de Service'}
-              </h3>
-              <button onClick={() => setEditingService(null)} className="p-2 text-brand-navy/40 hover:text-brand-navy">
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveService} className="space-y-4 text-xs">
-              <div className="space-y-1.5">
-                <label className="font-bold uppercase tracking-wider text-brand-navy/60">Nom du service *</label>
-                <input
-                  type="text"
-                  required
-                  value={editingService.name || ''}
-                  onChange={(e) => setEditingService({ ...editingService, name: e.target.value })}
-                  placeholder="Ex: Accompagnement entrepreneurial individuel"
-                  className="w-full px-4 py-2.5 bg-brand-grey border border-brand-grey rounded-xl font-bold text-brand-navy focus:outline-none focus:border-brand-green"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="font-bold uppercase tracking-wider text-brand-navy/60">Catégorie</label>
-                <select
-                  value={editingService.category || 'Accompagnement entrepreneurial'}
-                  onChange={(e) => setEditingService({ ...editingService, category: e.target.value as ServiceCategory })}
-                  className="w-full px-4 py-2.5 bg-brand-grey border border-brand-grey rounded-xl font-medium text-brand-navy focus:outline-none focus:border-brand-green"
-                >
-                  <option value="Accompagnement entrepreneurial">Accompagnement entrepreneurial</option>
-                  <option value="Développement personnel">Développement personnel</option>
-                  <option value="Formation et apprentissage">Formation et apprentissage</option>
-                  <option value="Conseils et orientation">Conseils et orientation</option>
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="font-bold uppercase tracking-wider text-brand-navy/60">Description courte</label>
-                <textarea
-                  rows={2}
-                  value={editingService.shortDescription || ''}
-                  onChange={(e) => setEditingService({ ...editingService, shortDescription: e.target.value })}
-                  className="w-full px-4 py-2 bg-brand-grey border border-brand-grey rounded-xl font-medium text-brand-navy focus:outline-none focus:border-brand-green"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="font-bold uppercase tracking-wider text-brand-navy/60">Description détaillée</label>
-                <textarea
-                  rows={4}
-                  value={editingService.fullDescription || ''}
-                  onChange={(e) => setEditingService({ ...editingService, fullDescription: e.target.value })}
-                  className="w-full px-4 py-2 bg-brand-grey border border-brand-grey rounded-xl font-medium text-brand-navy focus:outline-none focus:border-brand-green"
-                />
-              </div>
-
-              <div className="flex justify-end gap-3 pt-4 border-t border-brand-grey">
-                <Button type="button" onClick={() => setEditingService(null)} variant="outline" size="sm" className="rounded-xl">
-                  Annuler
-                </Button>
-                <Button type="submit" variant="secondary" size="sm" className="rounded-xl px-6">
-                  Enregistrer
-                </Button>
-              </div>
-            </form>
-          </motion.div>
-        </div>
-      )}
-
-      {/* MODAL 7: SUBSCRIPTION PLAN PRICE & FEATURES EDIT */}
-      {editingPlan && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-4 border-b border-brand-grey mb-6">
+      {/* MODAL : SCRIPT SQL SUPABASE */}
+      {sqlModalOpen && (
+        <div className="fixed inset-0 z-50 bg-brand-navy/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-[2rem] max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-brand-grey space-y-4">
+            <div className="flex items-start justify-between gap-4">
               <div>
-                <span className="text-[10px] font-black uppercase tracking-widest text-brand-green block">
-                  Tarification Abonnement · {editingPlan.id.toUpperCase()}
-                </span>
-                <h3 className="text-lg font-black text-brand-navy uppercase">
-                  Modifier la Formule
-                </h3>
+                <h2 className="text-lg font-black text-brand-navy uppercase tracking-tight">
+                  Configuration Base de Données Supabase (SQL)
+                </h2>
+                <p className="text-xs text-brand-navy/60 mt-1">
+                  Exécutez le script <code>supabase-schema.sql</code> dans le SQL Editor de votre projet Supabase pour activer les tables, buckets Storage (<code>digital-products</code>, <code>product-covers</code>, <code>private_receipts</code>) et le rôle propriétaire.
+                </p>
               </div>
-              <button onClick={() => setEditingPlan(null)} className="p-2 text-brand-navy/40 hover:text-brand-navy">
+              <button
+                type="button"
+                onClick={() => setSqlModalOpen(false)}
+                className="p-2 rounded-xl text-brand-navy/50 hover:bg-brand-grey"
+              >
                 <X size={20} />
               </button>
             </div>
 
-            <form onSubmit={handleSavePlan} className="space-y-4 text-xs">
-              {planModalError && (
-                <div className="p-3.5 bg-red-50 border border-red-200 rounded-2xl flex items-start gap-2.5 text-red-700 text-xs">
-                  <AlertCircle size={16} className="shrink-0 mt-0.5" />
-                  <span>{planModalError}</span>
-                </div>
-              )}
+            <pre className="p-4 rounded-2xl bg-brand-navy text-emerald-300 text-[11px] font-mono overflow-x-auto leading-relaxed">
+{`-- Attribution automatique administrateur propriétaire :
+update public.profiles
+set role = 'admin'
+where lower(email) = '<ADMIN_EMAIL>';`}
+            </pre>
 
-              <div className="space-y-1.5">
-                <label className="font-bold uppercase tracking-wider text-brand-navy/60">Nom de la formule *</label>
-                <input
-                  type="text"
-                  required
-                  value={editingPlan.name}
-                  onChange={(e) => setEditingPlan({ ...editingPlan, name: e.target.value })}
-                  className="w-full px-4 py-2.5 bg-brand-grey border border-brand-grey rounded-xl font-bold text-brand-navy focus:outline-none focus:border-brand-green"
-                />
-              </div>
+            <div className="text-xs text-brand-navy/70 space-y-1">
+              <div>• Tables : <strong>profiles, orders, payment_declarations, purchased_products, subscriptions, member_notifications, payment_settings, admin_audit_logs, support_tickets, support_messages, support_internal_notes, support_faqs, products, subscription_plans, doc_drafts, generated_documents, doc_generation_logs, doc_presentation_models, pdf_exports, member_credit_accounts, credit_transactions, subscription_order_activations, doc_activity_logs, admin_docs_consultation_logs, admin_docs_action_logs, docs_payment_requests, admin_notifications, notification_settings</strong></div>
+              <div>• Buckets Storage : <strong>digital-products (privé), private_receipts (privé), private_member_pdfs (privé), private_support_files (privé), product-covers (public)</strong></div>
+            </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="font-bold uppercase tracking-wider text-brand-navy/60">Prix (FCFA) *</label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    required
-                    value={editingPlanPrice}
-                    onChange={(e) => {
-                      const raw = e.target.value.replace(/[^0-9]/g, '');
-                      setEditingPlanPrice(raw);
-                      setEditingPlan({ ...editingPlan, price: Number(raw || 0) });
-                    }}
-                    placeholder="Ex: 5000"
-                    className="w-full px-4 py-2.5 bg-brand-grey border border-brand-grey rounded-xl font-black text-brand-navy text-base focus:outline-none focus:border-brand-green"
-                  />
-                  <p className="text-[10px] text-brand-navy/50">
-                    {Number(editingPlanPrice || 0) <= 0
-                      ? '0 FCFA = formule gratuite (pas de paiement requis).'
-                      : `Montant facturé au client : ${Number(editingPlanPrice || 0).toLocaleString('fr-FR')} FCFA.`}
-                  </p>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="font-bold uppercase tracking-wider text-brand-navy/60">Cycle / Durée *</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingPlan.billingCycle}
-                    onChange={(e) => setEditingPlan({ ...editingPlan, billingCycle: e.target.value })}
-                    placeholder="Ex: Mensuel, Trimestriel, Annuel, À vie"
-                    list="billing-cycle-presets"
-                    className="w-full px-4 py-2.5 bg-brand-grey border border-brand-grey rounded-xl font-bold text-brand-navy focus:outline-none focus:border-brand-green"
-                  />
-                  <datalist id="billing-cycle-presets">
-                    <option value="Mensuel (30 jours)" />
-                    <option value="Trimestriel (90 jours)" />
-                    <option value="Semestriel (180 jours)" />
-                    <option value="Annuel (1 an)" />
-                    <option value="À vie" />
-                  </datalist>
-                </div>
-              </div>
-
-              <label className="flex items-center gap-2.5 p-3 rounded-xl bg-brand-grey/50 border border-brand-grey cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={Boolean(editingPlan.isHighlighted)}
-                  onChange={(e) => setEditingPlan({ ...editingPlan, isHighlighted: e.target.checked })}
-                  className="rounded text-brand-green focus:ring-brand-green h-4 w-4"
-                />
-                <span className="font-bold text-brand-navy">
-                  Mettre cette formule en avant (badge « Recommandé »)
-                </span>
-              </label>
-
-              <div className="space-y-1.5">
-                <label className="font-bold uppercase tracking-wider text-brand-navy/60">
-                  Avantages inclus (un par ligne)
-                </label>
-                <textarea
-                  rows={5}
-                  value={editingPlanFeaturesText}
-                  onChange={(e) => setEditingPlanFeaturesText(e.target.value)}
-                  placeholder="Accès aux ressources exclusives&#10;Support prioritaire"
-                  className="w-full px-4 py-2.5 bg-brand-grey border border-brand-grey rounded-xl font-medium text-brand-navy focus:outline-none focus:border-brand-green leading-relaxed"
-                />
-              </div>
-
-              <div className="flex justify-end gap-3 pt-4 border-t border-brand-grey">
-                <Button type="button" onClick={() => setEditingPlan(null)} variant="outline" size="sm" className="rounded-xl">
-                  Annuler
-                </Button>
-                <Button type="submit" variant="secondary" size="sm" disabled={isSavingPlan} className="rounded-xl px-6">
-                  {isSavingPlan ? (
-                    <>
-                      <Loader2 size={15} className="animate-spin mr-1.5" />
-                      Enregistrement...
-                    </>
-                  ) : (
-                    'Enregistrer le tarif'
-                  )}
-                </Button>
-              </div>
-            </form>
-          </motion.div>
+            <div className="flex justify-end">
+              <Button variant="primary" size="sm" onClick={() => setSqlModalOpen(false)} className="rounded-xl text-xs">
+                Fermer
+              </Button>
+            </div>
+          </div>
         </div>
+      )}
+
+      {selectedMemberDetailId && (
+        <AdminMemberDetailModal
+          userId={selectedMemberDetailId}
+          adminEmail={user?.email || 'petitsandrino1@gmail.com'}
+          onClose={() => setSelectedMemberDetailId(null)}
+        />
       )}
     </div>
   );

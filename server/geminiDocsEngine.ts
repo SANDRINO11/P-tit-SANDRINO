@@ -1,0 +1,1289 @@
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import {
+  AI_SMART_DOC_TYPES,
+  AiAssistantActionId,
+  AiAssistantTone,
+  AiModelId,
+  AiThinkingChoice,
+  DocSectionImage,
+  inferDocVisualFamily,
+} from '../src/types/sandrino';
+import { getAiConfig } from './aiAdminConfigEngine';
+import { recordSystemError } from './systemControlEngine';
+import {
+  replaceSlotSectionImageBuffer,
+  saveSectionImageBuffer,
+} from './docImagesEngine';
+
+const SENSITIVE_CATEGORIES = new Set([
+  'entrepreneuriat-business',
+  'documents-administratifs',
+]);
+
+const SENSITIVE_TEMPLATE_IDS = new Set([
+  'facture',
+  'devis',
+  'recu-paiement',
+  'business-plan',
+  'plan-affaires-simplifie',
+  'contrat-modele',
+  'lettre-administrative',
+  'lettre-demande',
+  'lettre-reclamation',
+  'lettre-autorisation',
+  'lettre-invitation',
+  'lettre-demande-partenariat',
+  'lettre-remerciement',
+  'lettre-demission',
+]);
+
+export function isGeminiConfigured(): boolean {
+  const key = process.env.GEMINI_API_KEY?.trim();
+  return Boolean(key && key !== 'MY_GEMINI_API_KEY');
+}
+
+export function isGroqConfigured(): boolean {
+  const key = process.env.GROQ_API_KEY?.trim();
+  return Boolean(key && key !== 'MY_GROQ_API_KEY');
+}
+
+export function isAiProviderConfigured(): boolean {
+  return isGeminiConfigured() || isGroqConfigured();
+}
+
+export function getAiProvidersStatus(): { gemini: boolean; groq: boolean; any: boolean } {
+  const gemini = isGeminiConfigured();
+  const groq = isGroqConfigured();
+  return { gemini, groq, any: gemini || groq };
+}
+
+export function isSensitiveLegalOrFinancialDoc(categoryId: string, templateId: string): boolean {
+  return SENSITIVE_CATEGORIES.has(categoryId) || SENSITIVE_TEMPLATE_IDS.has(templateId);
+}
+
+function mapThinkingLevel(choice: AiThinkingChoice): ThinkingLevel {
+  if (choice === 'HIGH') return ThinkingLevel.HIGH;
+  if (choice === 'MEDIUM') return ThinkingLevel.MEDIUM;
+  return ThinkingLevel.LOW;
+}
+
+function estimateTokenCostUsd(
+  model: AiModelId,
+  inputTokens?: number,
+  outputTokens?: number
+): number | null {
+  if (typeof inputTokens !== 'number' || typeof outputTokens !== 'number') {
+    return null;
+  }
+  // Indicative token rates per 1M tokens when usageMetadata is returned by Gemini
+  const rates: Record<AiModelId, { inPer1M: number; outPer1M: number }> = {
+    'gemini-3.1-flash-lite': { inPer1M: 0.075, outPer1M: 0.3 },
+    'gemini-4-hydrogen': { inPer1M: 0.15, outPer1M: 0.6 },
+    'gemini-4-neon': { inPer1M: 0.3, outPer1M: 1.2 },
+    'gemini-4-carbon': { inPer1M: 1.25, outPer1M: 5.0 },
+    'gemini-4-argon': { inPer1M: 1.25, outPer1M: 5.0 },
+  };
+  const r = rates[model] || rates['gemini-4-hydrogen'];
+  return Number(((inputTokens / 1_000_000) * r.inPer1M + (outputTokens / 1_000_000) * r.outPer1M).toFixed(6));
+}
+
+function buildAiClient(): GoogleGenAI {
+  return new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+function extractTextFromGeminiContents(contents: any): string {
+  if (typeof contents === 'string') return contents;
+  if (Array.isArray(contents)) {
+    return contents
+      .map((item) => {
+        if (typeof item === 'string') return item;
+        if (item && typeof item.text === 'string') return item.text;
+        return '';
+      })
+      .filter(Boolean)
+      .join('\n\n');
+  }
+  return String(contents || '');
+}
+
+let groqModelsCache: { keyPrefix: string; models: string[]; fetchedAt: number } | null = null;
+
+async function resolveAvailableGroqModels(groqKey: string): Promise<string[]> {
+  const keyPrefix = groqKey.slice(0, 12);
+  const now = Date.now();
+  if (
+    groqModelsCache &&
+    groqModelsCache.keyPrefix === keyPrefix &&
+    now - groqModelsCache.fetchedAt < 10 * 60_000 &&
+    groqModelsCache.models.length > 0
+  ) {
+    return groqModelsCache.models;
+  }
+
+  const fallbackDefaults = [
+    'llama-3.3-70b-versatile',
+    'llama-3.1-8b-instant',
+    'openai/gpt-oss-120b',
+    'openai/gpt-oss-20b',
+    'meta-llama/llama-4-scout-17b-16e-instruct',
+    'qwen/qwen3-32b',
+    'gemma2-9b-it',
+  ];
+
+  try {
+    const res = await fetch('https://api.groq.com/openai/v1/models', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${groqKey}`,
+        Accept: 'application/json',
+        'User-Agent': 'SandrinoDocs/1.0 (+https://sandrino.app)',
+      },
+      signal: AbortSignal.timeout(7000),
+    });
+
+    if (res.ok) {
+      const json: any = await res.json();
+      const rawList: any[] = Array.isArray(json?.data) ? json.data : [];
+      const nonChatPattern =
+        /(whisper|tts|orpheus|guard|safeguard|prompt-guard|embed|rerank|distil-whisper|playai)/i;
+      const chatIds = rawList
+        .filter((m) => m && typeof m.id === 'string' && m.active !== false && !nonChatPattern.test(m.id))
+        .map((m) => String(m.id));
+
+      if (chatIds.length > 0) {
+        const rankScore = (id: string): number => {
+          const low = id.toLowerCase();
+          if (low.includes('llama-3.3-70b')) return 100;
+          if (low.includes('llama-4')) return 95;
+          if (low.includes('gpt-oss-120b')) return 90;
+          if (low.includes('qwen')) return 85;
+          if (low.includes('llama-3.1-70b') || low.includes('llama3-70b')) return 80;
+          if (low.includes('deepseek')) return 75;
+          if (low.includes('llama-3.1-8b')) return 70;
+          if (low.includes('gpt-oss-20b')) return 65;
+          if (low.includes('compound')) return 40;
+          return 50;
+        };
+        const sorted = [...new Set(chatIds)].sort((a, b) => rankScore(b) - rankScore(a));
+        groqModelsCache = { keyPrefix, models: sorted, fetchedAt: now };
+        return sorted;
+      }
+    } else {
+      const txt = await res.text().catch(() => '');
+      recordSystemError({
+        category: 'ai',
+        severity: 'warning',
+        source: 'resolveAvailableGroqModels',
+        errorCode: `GROQ_MODELS_${res.status}`,
+        message: `Groq /models HTTP ${res.status}`,
+        details: txt.slice(0, 160).replace(/gsk_[A-Za-z0-9_-]+/g, '[redacted]'),
+      });
+    }
+  } catch (err: any) {
+    recordSystemError({
+      category: 'ai',
+      severity: 'warning',
+      source: 'resolveAvailableGroqModels',
+      errorCode: 'GROQ_MODELS_ERR',
+      message: 'Erreur découverte modèles Groq',
+      details: String(err?.message || '').slice(0, 140),
+    });
+  }
+
+  return fallbackDefaults;
+}
+
+async function callGroqChatCompletion(params: {
+  systemInstruction: string;
+  userPrompt: string;
+  timeoutMs?: number;
+  jsonMode?: boolean;
+  temperature?: number;
+  model?: string;
+}): Promise<{
+  text: string;
+  modelUsed: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  estimatedCostUsd: number | null;
+}> {
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  if (!groqKey || groqKey === 'MY_GROQ_API_KEY') {
+    const err: any = new Error('Clé GROQ_API_KEY absente.');
+    err.code = 'AI_NOT_CONFIGURED';
+    throw err;
+  }
+
+  const discovered = params.model ? [params.model] : await resolveAvailableGroqModels(groqKey);
+  const modelsToTry = discovered.slice(0, 4);
+  const timeoutMs = params.timeoutMs || 45000;
+  let lastGroqErr: any = null;
+
+  for (const groqModel of modelsToTry) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${groqKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'User-Agent': 'SandrinoDocs/1.0 (+https://sandrino.app)',
+        },
+        body: JSON.stringify({
+          model: groqModel,
+          temperature: typeof params.temperature === 'number' ? params.temperature : 0.45,
+          max_tokens: 4096,
+          ...(params.jsonMode ? { response_format: { type: 'json_object' } } : {}),
+          messages: [
+            { role: 'system', content: params.systemInstruction },
+            { role: 'user', content: params.userPrompt },
+          ],
+        }),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        const bodyPreview = await response.text().catch(() => '');
+        const safeDetail = bodyPreview
+          .slice(0, 180)
+          .replace(/gsk_[A-Za-z0-9_-]+/g, '[redacted]')
+          .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]');
+        console.warn(`[AI][Groq] model=${groqModel} status=${response.status} detail=${safeDetail}`);
+        recordSystemError({
+          category: 'ai',
+          severity: 'warning',
+          source: 'callGroqChatCompletion',
+          errorCode: `GROQ_HTTP_${response.status}`,
+          message: `Groq HTTP ${response.status} (${groqModel})`,
+          details: safeDetail,
+        });
+        const err: any = new Error(
+          response.status === 429
+            ? "Le service IA connaît une forte demande. Veuillez réessayer dans quelques secondes."
+            : "Le service Groq IA a renvoyé une erreur temporaire."
+        );
+        err.status = response.status;
+        err.code = response.status === 429 ? 'AI_RATE_LIMIT' : 'GROQ_HTTP_ERROR';
+        lastGroqErr = err;
+        if (response.status === 401 || response.status === 403) {
+          throw err;
+        }
+        continue;
+      }
+
+      const data: any = await response.json();
+      const generatedText = String(data?.choices?.[0]?.message?.content || '').trim();
+      if (!generatedText) {
+        const emptyErr: any = new Error("Le modèle Groq IA a renvoyé une réponse vide.");
+        emptyErr.code = 'AI_EMPTY_RESPONSE';
+        lastGroqErr = emptyErr;
+        continue;
+      }
+
+      const inputTokens =
+        typeof data?.usage?.prompt_tokens === 'number' ? data.usage.prompt_tokens : undefined;
+      const outputTokens =
+        typeof data?.usage?.completion_tokens === 'number'
+          ? data.usage.completion_tokens
+          : undefined;
+      const totalTokens =
+        typeof data?.usage?.total_tokens === 'number' ? data.usage.total_tokens : undefined;
+
+      return {
+        text: generatedText,
+        modelUsed: `groq/${groqModel}`,
+        inputTokens,
+        outputTokens,
+        totalTokens,
+        estimatedCostUsd: null,
+      };
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        const tErr: any = new Error(
+          "Le délai de réponse de l'assistant IA a expiré. Merci de réessayer avec un texte plus court."
+        );
+        tErr.code = 'AI_TIMEOUT';
+        throw tErr;
+      }
+      lastGroqErr = err;
+      if (err?.status === 401 || err?.status === 403) {
+        throw err;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  throw lastGroqErr || new Error("Le service Groq IA n'a pas pu répondre.");
+}
+
+async function callGeminiWithConfig(params: {
+  systemInstruction: string;
+  contents: any;
+}): Promise<{
+  text: string;
+  modelUsed: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  estimatedCostUsd: number | null;
+}> {
+  if (!isAiProviderConfigured()) {
+    const err: any = new Error(
+      "Le service d'intelligence artificielle est momentanément indisponible. Aucun crédit n'a été déduit."
+    );
+    err.code = 'AI_NOT_CONFIGURED';
+    throw err;
+  }
+
+  const cfg = getAiConfig();
+  const timeoutMs = cfg.requestTimeoutMs || 60000;
+  const hasInlineBinary =
+    Array.isArray(params.contents) &&
+    params.contents.some((part) => part && typeof part === 'object' && 'inlineData' in part);
+
+  if (isGeminiConfigured()) {
+    const ai = buildAiClient();
+    const hasGroqFallback = isGroqConfigured() && !hasInlineBinary;
+    const geminiModels: AiModelId[] = hasGroqFallback
+      ? [cfg.activeModel]
+      : cfg.activeModel === 'gemini-3.1-flash-lite'
+        ? ['gemini-3.1-flash-lite']
+        : [cfg.activeModel, 'gemini-3.1-flash-lite'];
+    const perAttemptTimeoutMs = hasGroqFallback ? Math.min(timeoutMs, 15000) : timeoutMs;
+    const maxAttemptsPerModel = hasGroqFallback ? 1 : 2;
+
+    let lastError: any = null;
+    outerGeminiLoop: for (const modelUsed of geminiModels) {
+      for (let attempt = 0; attempt < maxAttemptsPerModel; attempt++) {
+        try {
+          const generationPromise = ai.models.generateContent({
+            model: modelUsed,
+            contents: params.contents,
+            config: {
+              systemInstruction: params.systemInstruction,
+              thinkingConfig: {
+                thinkingLevel: mapThinkingLevel(cfg.thinkingLevel),
+              },
+            },
+          });
+
+          const timeoutPromise = new Promise<never>((_, reject) => {
+            const timer = setTimeout(() => {
+              const tErr: any = new Error(
+                "Le délai de réponse de l'assistant IA a expiré. Merci de réessayer avec un texte plus court."
+              );
+              tErr.code = 'AI_TIMEOUT';
+              reject(tErr);
+            }, perAttemptTimeoutMs);
+            generationPromise.finally(() => clearTimeout(timer)).catch(() => {});
+          });
+
+          const response = await Promise.race([generationPromise, timeoutPromise]);
+          const generatedText = (response.text ?? '').trim();
+
+          if (!generatedText) {
+            const emptyErr: any = new Error(
+              "Le modèle d'intelligence artificielle a renvoyé une réponse vide."
+            );
+            emptyErr.code = 'AI_EMPTY_RESPONSE';
+            throw emptyErr;
+          }
+
+          const usage = (response as any).usageMetadata;
+          const inputTokens =
+            typeof usage?.promptTokenCount === 'number' ? usage.promptTokenCount : undefined;
+          const outputTokens =
+            typeof usage?.candidatesTokenCount === 'number' ? usage.candidatesTokenCount : undefined;
+          const totalTokens =
+            typeof usage?.totalTokenCount === 'number' ? usage.totalTokenCount : undefined;
+
+          return {
+            text: generatedText,
+            modelUsed,
+            inputTokens,
+            outputTokens,
+            totalTokens,
+            estimatedCostUsd: estimateTokenCostUsd(modelUsed, inputTokens, outputTokens),
+          };
+        } catch (err: any) {
+          lastError = err;
+          const status = Number(err?.status || err?.code || 0);
+          const safeMsg = String(err?.message || '')
+            .slice(0, 180)
+            .replace(/AIza[A-Za-z0-9_-]+/g, '[redacted]');
+          console.warn(
+            `[AI][Gemini] model=${modelUsed} attempt=${attempt + 1} status=${status} msg=${safeMsg}`
+          );
+          recordSystemError({
+            category: 'ai',
+            severity: 'warning',
+            source: 'callGeminiWithConfig',
+            errorCode: err?.code || `GEMINI_${status || 'ERR'}`,
+            message: `Gemini (${modelUsed}) échec : status=${status}`,
+            details: safeMsg,
+          });
+          if (err?.code === 'AI_TIMEOUT') {
+            continue outerGeminiLoop;
+          }
+          if (status === 401 || status === 403) {
+            break outerGeminiLoop;
+          }
+          if (status === 400 || status === 404) {
+            break;
+          }
+          if (attempt === 0 && maxAttemptsPerModel > 1) {
+            await new Promise((r) => setTimeout(r, 400));
+          }
+        }
+      }
+    }
+
+    // Fallback automatique sur Groq pour les prompts textuels si Gemini échoue
+    if (hasGroqFallback) {
+      try {
+        return await callGroqChatCompletion({
+          systemInstruction: params.systemInstruction,
+          userPrompt: extractTextFromGeminiContents(params.contents),
+          timeoutMs: Math.min(timeoutMs, 25000),
+        });
+      } catch (groqErr: any) {
+        const safeGroq = String(groqErr?.message || '')
+          .slice(0, 160)
+          .replace(/gsk_[A-Za-z0-9_-]+/g, '[redacted]');
+        console.warn(
+          `[AI][GroqFallbackFailed] status=${groqErr?.status || 'none'} code=${groqErr?.code || 'none'} msg=${safeGroq}`
+        );
+        recordSystemError({
+          category: 'ai',
+          severity: 'error',
+          source: 'GroqFallback',
+          errorCode: groqErr?.code || 'GROQ_FALLBACK_FAILED',
+          message: `Groq fallback échoué (status=${groqErr?.status || 'none'})`,
+          details: safeGroq,
+        });
+      }
+    }
+
+    if (lastError?.code === 'AI_TIMEOUT') {
+      throw lastError;
+    }
+
+    const msg = String(lastError?.message || '');
+    if (msg.includes('API_KEY') || msg.includes('PERMISSION_DENIED') || lastError?.status === 403) {
+      const authErr: any = new Error(
+        "Le service d'intelligence artificielle n'est pas autorisé ou sa configuration est invalide. Contacte l'administrateur."
+      );
+      authErr.code = 'AI_AUTH_ERROR';
+      throw authErr;
+    }
+    if (
+      lastError?.status === 429 ||
+      msg.includes('RESOURCE_EXHAUSTED') ||
+      lastError?.status === 503 ||
+      msg.includes('UNAVAILABLE') ||
+      msg.includes('high demand')
+    ) {
+      const busyErr: any = new Error(
+        "Le service d'intelligence artificielle connaît actuellement une forte demande. Merci de patienter quelques secondes puis de réessayer."
+      );
+      busyErr.code = lastError?.status === 503 ? 'AI_HIGH_DEMAND' : 'AI_RATE_LIMIT';
+      throw busyErr;
+    }
+
+    const fallbackErr: any = new Error(
+      "Une erreur temporaire est survenue lors du traitement par l'intelligence artificielle. Merci de réessayer."
+    );
+    fallbackErr.code = lastError?.code || 'AI_GENERATION_FAILED';
+    throw fallbackErr;
+  }
+
+  // Utilisation directe de Groq lorsque seule GROQ_API_KEY est configurée
+  return callGroqChatCompletion({
+    systemInstruction: params.systemInstruction,
+    userPrompt: extractTextFromGeminiContents(params.contents),
+    timeoutMs,
+  });
+}
+
+function buildSystemInstruction(
+  templateId: string,
+  templateName: string,
+  categoryId: string,
+  categoryName: string,
+  maxTargetPages?: number
+): string {
+  const cfg = getAiConfig();
+  const requiresDisclaimer =
+    cfg.enableLegalDisclaimer && isSensitiveLegalOrFinancialDoc(categoryId, templateId);
+  const family = inferDocVisualFamily(templateId, categoryId);
+  const isMultiPart = family === 'rapport';
+
+  const rules = [
+    'Tu es le moteur rédactionnel officiel de SANDRINO DOCS (plateforme SANDRINO).',
+    'Ta mission est de rédiger un document numérique complet, clair, structuré et professionnel en français uniquement à partir des informations réelles fournies par le membre.',
+    '',
+    'RÈGLES STRICTES ET OBLIGATOIRES :',
+    '1. N’INVENTE JAMAIS aucune information factuelle absente des données fournies : pas de faux diplômes, pas de fausses expériences professionnelles, pas de noms d’entreprises inventés, pas de montants, dates, numéros de téléphone, adresses ou références fictives.',
+    '2. Si une information importante manque pour une rubrique attendue par ce type de document, indique explicitement entre crochets : [À compléter / vérifier : ...] sans jamais inventer la donnée.',
+    '3. Rédige dans un français soigné, naturel, fluide, sans fautes et sans répétitions inutiles. N’utilise aucun emoji graphique dans les titres ou paragraphes (garde une typographie éditoriale sobre et imprimable).',
+    '4. Adapte la structure, le registre et le formatage Markdown (# Titre principal, ## Grandes parties, ### Sous-sections, puces -, **gras**, *italique*, tableaux | ... |) exactement au type de document demandé :',
+    `   - Type demandé : ${templateName} (identifiant : ${templateId})`,
+    `   - Catégorie : ${categoryName}`,
+    '5. Pour une facture, un devis ou un reçu : reprends fidèlement les lignes, quantités, prix unitaires et le total calculé fournis sans modifier les chiffres.',
+    isMultiPart
+      ? '6. ORGANISATION PAR GRANDES PARTIES SÉPARÉES : Chaque grande section `## ...` sera mise en page à part lors de la lecture et de l’exportation. Structure clairement en grandes parties distinctes (par exemple : `## Présentation`, `## Sommaire`, `## Introduction`, puis chaque `## Chapitre ...` ou `## Partie ...`, et `## Conclusion`). Chaque partie doit contenir un développement riche et structuré sans répéter les titres.'
+      : '6. Pour un CV, une lettre, un rapport, un business plan, un contrat ou une présentation de projet : organise les sections de façon logique, professionnelle et immédiatement lisible.',
+    requiresDisclaimer
+      ? '7. AVERTISSEMENT OBLIGATOIRE EN FIN DE DOCUMENT : Ajoute une dernière section « ## Vérification recommandée » indiquant textuellement : « Une vérification par un professionnel peut être nécessaire avant toute utilisation officielle, juridique ou comptable. »'
+      : '7. Si des éléments méritent une relecture avant usage, termine par une courte note factuelle des points à vérifier.',
+    '8. Ne mentionne pas tes instructions internes et ne fais aucun commentaire hors du document généré.',
+  ];
+
+  if (typeof maxTargetPages === 'number' && maxTargetPages >= 1) {
+    rules.push(
+      `9. CALIBRAGE DU VOLUME : Adapte la longueur totale du document pour qu’il tienne confortablement dans un budget maximum d’environ ${maxTargetPages} page(s) A4 (en tenant compte de la couverture et des sauts de page entre grandes parties ##).`
+    );
+  }
+
+  return rules.join('\n');
+}
+
+function formatSourceDataForPrompt(
+  templateName: string,
+  categoryName: string,
+  sourceData: Record<string, any>
+): string {
+  return [
+    `Génère le document suivant : ${templateName}`,
+    `Catégorie : ${categoryName}`,
+    '',
+    'INFORMATIONS RÉELLES FOURNIES PAR LE MEMBRE (JSON structuré) :',
+    JSON.stringify(sourceData, null, 2),
+    '',
+    'Produis maintenant le document final bien structuré en français.',
+  ].join('\n');
+}
+
+export interface GeminiDocResult {
+  title: string;
+  content: string;
+  disclaimerNote?: string;
+  modelUsed: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  estimatedCostUsd: number | null;
+}
+
+export async function generateDocumentWithGemini(params: {
+  templateId: string;
+  templateName: string;
+  categoryId: string;
+  categoryName: string;
+  sourceData: Record<string, any>;
+  maxTargetPages?: number;
+}): Promise<GeminiDocResult> {
+  const systemInstruction = buildSystemInstruction(
+    params.templateId,
+    params.templateName,
+    params.categoryId,
+    params.categoryName,
+    params.maxTargetPages
+  );
+  const contents = formatSourceDataForPrompt(
+    params.templateName,
+    params.categoryName,
+    params.sourceData
+  );
+
+  const res = await callGeminiWithConfig({ systemInstruction, contents });
+  const cfg = getAiConfig();
+  const sensitive = isSensitiveLegalOrFinancialDoc(params.categoryId, params.templateId);
+  const disclaimerNote =
+    cfg.enableLegalDisclaimer && sensitive
+      ? 'Document à caractère administratif, juridique ou financier : une vérification par un professionnel peut être nécessaire avant utilisation officielle.'
+      : 'Relisez ce document et vérifiez vos informations personnelles avant de le partager.';
+
+  return {
+    title: params.templateName,
+    content: res.text,
+    disclaimerNote,
+    modelUsed: res.modelUsed,
+    inputTokens: res.inputTokens,
+    outputTokens: res.outputTokens,
+    totalTokens: res.totalTokens,
+    estimatedCostUsd: res.estimatedCostUsd,
+  };
+}
+
+export async function generateDocumentFromPromptWithGemini(params: {
+  docTypeId: string;
+  templateName?: string;
+  categoryId?: string;
+  categoryName?: string;
+  customTitle?: string;
+  prompt: string;
+  tone?: AiAssistantTone;
+  language?: string;
+  referenceText?: string;
+  referenceFile?: { mimeType: string; base64: string; fileName: string };
+  maxTargetPages?: number;
+}): Promise<{
+  title: string;
+  templateId: string;
+  templateName: string;
+  categoryId: string;
+  categoryName: string;
+  content: string;
+  disclaimerNote: string;
+  modelUsed: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  estimatedCostUsd: number | null;
+}> {
+  const cfg = getAiConfig();
+  const isAutoMode = params.docTypeId === 'auto';
+  const matchedType = isAutoMode
+    ? null
+    : AI_SMART_DOC_TYPES.find((t) => t.id === params.docTypeId) || null;
+
+  const resolvedTemplateId = isAutoMode
+    ? 'document-ia-auto'
+    : matchedType?.id || params.docTypeId || 'document-personnel';
+  const resolvedTemplateName = isAutoMode
+    ? 'Document généré depuis vos idées'
+    : params.templateName?.trim() ||
+      matchedType?.label ||
+      'Document professionnel sur mesure';
+  const resolvedCategoryId = isAutoMode
+    ? 'documents-personnels'
+    : params.categoryId?.trim() ||
+      matchedType?.categoryId ||
+      'documents-personnels';
+  const resolvedCategoryName = isAutoMode
+    ? 'Génération automatique IA'
+    : params.categoryName?.trim() ||
+      matchedType?.categoryName ||
+      'Documents Personnels';
+
+  const toneLabel = params.tone || cfg.defaultTone || 'formel';
+  const targetLang = (params.language || cfg.defaultLanguage || 'Français').trim();
+  const promptLower = `${params.prompt} ${params.customTitle || ''} ${resolvedTemplateName}`.toLowerCase();
+  const looksSensitiveByKeywords =
+    /\b(contrat|bail|accord|facture|devis|attestation|juridique|administratif|reclamation|procuration|statut|impot|fiscal)\b/.test(
+      promptLower
+    );
+  const needsProWarning =
+    cfg.enableLegalDisclaimer &&
+    (Boolean(matchedType?.requiresProfessionalWarning) ||
+      isSensitiveLegalOrFinancialDoc(resolvedCategoryId, resolvedTemplateId) ||
+      looksSensitiveByKeywords);
+
+  const isCompactType = new Set([
+    'cv-professionnel',
+    'lettre-motivation',
+    'lettre-administrative',
+    'lettre-demande',
+    'facture',
+    'devis',
+  ]).has(resolvedTemplateId);
+
+  const sysLines = [
+    'Tu es l’assistant IA officiel de création automatique de documents de SANDRINO DOCS.',
+    `Transforme les idées données par le membre en un document complet, cohérent et immédiatement exploitable dans la langue : ${targetLang} (par défaut français soigné).`,
+    isAutoMode
+      ? 'MODE DÉTECTION AUTOMATIQUE : Analyse d’abord les idées fournies pour choisir le format le plus pertinent (e-book, guide pratique, proposition commerciale, business plan, rapport, présentation de projet, lettre professionnelle, CV, contrat simple, devis, etc.) puis rédige-le intégralement.'
+      : `Type de document demandé : ${resolvedTemplateName} (Catégorie : ${resolvedCategoryName}).`,
+    `Ton rédactionnel souhaité : ${toneLabel}.`,
+    '',
+    'RÈGLES STRICTES :',
+    '1. Base-toi fidèlement sur toutes les idées, notes, faits et pièces de référence fournis par le membre, tout en les organisant avec clarté et rigueur.',
+    '2. Ne fabrique jamais de diplômes, chiffres financiers ou identités absentes : indique [À compléter : ...] si une donnée précise manque.',
+    '3. Formate clairement en Markdown : commence par un titre principal `# ...`, des grandes parties `## ...`, des sous-parties `### ...`, des listes à puces `- ...`, et des tableaux Markdown `| ... |` si pertinent. N’utilise aucun emoji graphique (typographie éditoriale pure et imprimable).',
+    !isCompactType
+      ? '4. STRUCTURE PAR PARTIES DISTINTES : Lors de la mise en page, chaque grande partie `##` démarre sur sa propre page et s’étend selon son volume. Pour tout guide, e-book, rapport, présentation ou business plan, organise clairement avec des parties dédiées comme `## Présentation`, `## Sommaire`, `## Introduction`, chaque `## Chapitre` / `## Partie` distincte, et `## Conclusion`.'
+      : '4. Structure les rubriques de manière concise, hiérarchisée et directement prête à imprimer.',
+    needsProWarning
+      ? '5. AVERTISSEMENT OBLIGATOIRE : Termine par une section « ## Avertissement et relecture » indiquant : « Une vérification par un professionnel peut être nécessaire avant toute signature ou démarche officielle. »'
+      : '5. Termine uniquement le document sans bavardage meta ni excuses.',
+  ];
+
+  if (typeof params.maxTargetPages === 'number' && params.maxTargetPages >= 1) {
+    sysLines.push(
+      `6. CALIBRAGE STRICT DU NOMBRE DE PAGES : Le membre dispose d’un budget maximum de ${params.maxTargetPages} page(s) A4 pour ce document (couverture et pages par partie ## incluses). Ajuste donc le nombre de parties ## et la densité de chaque section pour ne pas dépasser ${params.maxTargetPages} page(s) au total.`
+    );
+  }
+
+  const systemInstruction = sysLines.join('\n');
+
+  const promptParts: string[] = [
+    `IDÉES ET INSTRUCTIONS DU MEMBRE :\n${params.prompt.trim()}`,
+  ];
+  if (params.customTitle?.trim()) {
+    promptParts.unshift(`TITRE SOUHAITÉ : ${params.customTitle.trim()}`);
+  }
+  if (params.referenceText?.trim()) {
+    promptParts.push(
+      `TEXTE OU DOCUMENT DE RÉFÉRENCE FOURNI :\n${params.referenceText.trim().slice(0, cfg.maxInputChars)}`
+    );
+  }
+  const textPrompt = promptParts.join('\n\n');
+
+  let contents: any = textPrompt;
+  if (params.referenceFile?.base64 && params.referenceFile?.mimeType) {
+    contents = [
+      { text: textPrompt },
+      {
+        inlineData: {
+          mimeType: params.referenceFile.mimeType,
+          data: params.referenceFile.base64,
+        },
+      },
+    ];
+  }
+
+  const res = await callGeminiWithConfig({ systemInstruction, contents });
+
+  const firstHeadingMatch = /^#\s+(.+)$/m.exec(res.text);
+  const resolvedTitle =
+    params.customTitle?.trim() ||
+    (firstHeadingMatch ? firstHeadingMatch[1].replace(/\*\*/g, '').trim() : resolvedTemplateName);
+
+  const disclaimerNote = needsProWarning
+    ? 'Une vérification par un professionnel peut être nécessaire avant utilisation juridique, administrative ou financière.'
+    : 'Relisez attentivement votre document et complétez les éventuels champs [À compléter] avant export.';
+
+  return {
+    title: resolvedTitle,
+    templateId: resolvedTemplateId,
+    templateName: resolvedTemplateName,
+    categoryId: resolvedCategoryId,
+    categoryName: resolvedCategoryName,
+    content: res.text,
+    disclaimerNote,
+    modelUsed: res.modelUsed,
+    inputTokens: res.inputTokens,
+    outputTokens: res.outputTokens,
+    totalTokens: res.totalTokens,
+    estimatedCostUsd: res.estimatedCostUsd,
+  };
+}
+
+interface ExtractedSection {
+  heading: string;
+  excerpt: string;
+  bullets: string[];
+}
+
+function extractSectionsForIllustration(
+  content: string,
+  maxSections: number
+): ExtractedSection[] {
+  const lines = (content || '').replace(/\r\n/g, '\n').split('\n');
+  const sections: ExtractedSection[] = [];
+  let currentHeading: string | null = null;
+  let currentLines: string[] = [];
+
+  const flush = () => {
+    if (!currentHeading) return;
+    const low = currentHeading.toLowerCase();
+    // Ignorer sommaire & mentions légales purement textuelles pour concentrer les images sur les parties riches
+    if (
+      /^(sommaire|table des matières|avertissement|vérification recommandée|relecture|annexe)/.test(
+        low
+      )
+    ) {
+      return;
+    }
+    const bullets = currentLines
+      .map((l) => l.trim())
+      .filter((l) => /^[-*]\s+/.test(l) || /^###\s+/.test(l))
+      .map((l) => l.replace(/^[-*#]+\s+/, '').replace(/\*\*/g, '').trim())
+      .slice(0, 4);
+    const excerpt = currentLines
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0)
+      .join(' ')
+      .slice(0, 320);
+
+    sections.push({
+      heading: currentHeading,
+      excerpt,
+      bullets,
+    });
+  };
+
+  for (const raw of lines) {
+    const t = raw.trim();
+    if (t.startsWith('## ')) {
+      flush();
+      currentHeading = t.slice(3).replace(/\*\*/g, '').trim();
+      currentLines = [];
+    } else if (currentHeading) {
+      currentLines.push(raw);
+    }
+  }
+  flush();
+
+  return sections.slice(0, maxSections);
+}
+
+function readImageDimensions(
+  buf: Buffer,
+  mimeType: 'image/png' | 'image/jpeg'
+): { width: number; height: number } {
+  try {
+    if (
+      mimeType === 'image/png' &&
+      buf.length >= 24 &&
+      buf[0] === 0x89 &&
+      buf[1] === 0x50 &&
+      buf[2] === 0x4e &&
+      buf[3] === 0x47
+    ) {
+      const w = buf.readUInt32BE(16);
+      const h = buf.readUInt32BE(20);
+      if (w > 0 && h > 0) return { width: w, height: h };
+    }
+    if (mimeType === 'image/jpeg' && buf.length > 24 && buf[0] === 0xff && buf[1] === 0xd8) {
+      let offset = 2;
+      while (offset + 8 < buf.length) {
+        if (buf[offset] !== 0xff) break;
+        const marker = buf[offset + 1];
+        if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+          const h = buf.readUInt16BE(offset + 5);
+          const w = buf.readUInt16BE(offset + 7);
+          if (w > 0 && h > 0) return { width: w, height: h };
+          break;
+        }
+        const segLen = buf.readUInt16BE(offset + 2);
+        if (segLen < 2) break;
+        offset += 2 + segLen;
+      }
+    }
+  } catch {
+    // fallback default 16:9
+  }
+  return { width: 1344, height: 768 };
+}
+
+type VisualBrief = {
+  sectionHeading: string;
+  imagePrompt: string;
+  caption: string;
+};
+
+async function planVisualPromptsForDocument(params: {
+  docTitle: string;
+  accentColor: string;
+  targets: Array<ExtractedSection & { sectionIndex: number; isCover: boolean }>;
+}): Promise<VisualBrief[]> {
+  const payload = params.targets.map((t) => ({
+    sectionHeading: t.heading,
+    role: t.isCover ? 'cover_illustration' : 'section_illustration',
+    excerpt: t.excerpt,
+    keyPoints: t.bullets,
+  }));
+
+  const sys = [
+    'You are an expert editorial art director creating image prompts for a prestigious French business/educational document.',
+    'For each item, return a JSON object: { "items": [ { "sectionHeading": "...", "imagePrompt": "...", "caption": "..." } ] }.',
+    'RULES for imagePrompt (in English for best visual fidelity):',
+    '- Describe a rich, modern, crisp, realistic editorial photograph or refined 3D/architectural studio illustration relevant to the topic.',
+    '- NEVER ask for words, letters, titles, subtitles, author names, watermarks, or typography inside the image.',
+    `- Incorporate harmonious visual lighting and subtle color accents matching ${params.accentColor} and emerald #16A36A.`,
+    '- RULES for caption (in French, max 80 chars): concise descriptive caption for section images, empty string "" for __COVER__.',
+  ].join('\n');
+
+  const userMsg = `Document subject: "${params.docTitle}"\nTargets:\n${JSON.stringify(payload, null, 2)}`;
+
+  if (isGroqConfigured()) {
+    try {
+      const groqRes = await callGroqChatCompletion({
+        systemInstruction: sys,
+        userPrompt: userMsg,
+        timeoutMs: 18000,
+        jsonMode: true,
+        temperature: 0.4,
+      });
+      const parsed = JSON.parse(groqRes.text);
+      const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : [];
+      if (arr.length > 0) return arr;
+    } catch {
+      // Fallback to Gemini art director or direct prompts
+    }
+  }
+
+  if (isGeminiConfigured()) {
+    try {
+      const ai = buildAiClient();
+      const response = await Promise.race([
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: userMsg,
+          config: {
+            systemInstruction: sys,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: 'application/json',
+          },
+        }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('PROMPT_PLAN_TIMEOUT')), 18000)),
+      ]);
+      const parsed = JSON.parse((response.text ?? '{}').trim());
+      const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : [];
+      if (arr.length > 0) return arr;
+    } catch {
+      // Fall through to deterministic structured briefs
+    }
+  }
+
+  return params.targets.map((sec) => ({
+    sectionHeading: sec.heading,
+    imagePrompt: sec.isCover
+      ? `Clean modern editorial photography and refined studio composition symbolizing ${params.docTitle}, soft architectural daylight, deep navy and emerald accents, minimal clean composition, strictly no text, no letters, no watermark`
+      : `Modern editorial illustration and realistic workplace photography representing ${sec.heading} (${sec.bullets.slice(0, 2).join(', ')}), warm natural studio lighting, clean minimalist desk or strategy composition, strictly no embedded text or words`,
+    caption: sec.isCover ? '' : `Illustration — ${sec.heading}`.slice(0, 90),
+  }));
+}
+
+async function generateSingleRealImageWithGemini(
+  ai: GoogleGenAI,
+  visualPrompt: string,
+  timeoutMs = 24000
+): Promise<{ buffer: Buffer; mimeType: 'image/png' | 'image/jpeg'; width: number; height: number } | null> {
+  const imageModels: Array<{ model: string; config: Record<string, any> }> = [
+    {
+      model: 'gemini-3.1-flash-lite-image',
+      config: { imageConfig: { aspectRatio: '16:9' } },
+    },
+    {
+      model: 'gemini-nano-banana-2.1',
+      config: { imageConfig: { aspectRatio: '16:9', imageSize: '1K' } },
+    },
+  ];
+
+  for (const candidate of imageModels) {
+    try {
+      const genPromise = ai.models.generateContent({
+        model: candidate.model,
+        contents: [
+          `${visualPrompt}. Aspect ratio 16:9, ultra sharp realistic editorial photography or clean 3D illustration, clean composition, NO text, NO letters, NO words, NO title overlay, NO watermark.`,
+        ],
+        config: candidate.config,
+      });
+
+      const response = await Promise.race([
+        genPromise,
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('GEMINI_IMAGE_TIMEOUT')), timeoutMs)
+        ),
+      ]);
+
+      const parts = response.candidates?.[0]?.content?.parts || [];
+      for (const part of parts) {
+        const rawData = part?.inlineData?.data;
+        if (rawData && typeof rawData === 'string') {
+          const buffer = Buffer.from(rawData, 'base64');
+          if (buffer.length > 1000) {
+            const rawMime = String(part.inlineData?.mimeType || 'image/png').toLowerCase();
+            const mimeType: 'image/png' | 'image/jpeg' =
+              rawMime.includes('jpeg') || rawMime.includes('jpg') ? 'image/jpeg' : 'image/png';
+            const dims = readImageDimensions(buffer, mimeType);
+            return { buffer, mimeType, width: dims.width, height: dims.height };
+          }
+        }
+      }
+    } catch (err: any) {
+      const safeMsg = String(err?.message || '')
+        .slice(0, 180)
+        .replace(/AIza[A-Za-z0-9_-]+/g, '[redacted]');
+      console.warn(`[AI][GeminiImage:${candidate.model}] status=${err?.status || 'none'} msg=${safeMsg}`);
+      recordSystemError({
+        category: 'ai',
+        severity: 'warning',
+        source: `generateSingleRealImageWithGemini:${candidate.model}`,
+        errorCode: `GEMINI_IMG_${err?.status || 'ERR'}`,
+        message: `Échec génération image IA (${candidate.model})`,
+        details: safeMsg,
+      });
+    }
+  }
+  return null;
+}
+
+/**
+ * Génère de vraies images éditoriales intégrées (Gemini Image Generation dirigé par Groq/Gemini,
+ * avec repli vectoriel haute netteté SVG -> PNG si le modèle raster est indisponible).
+ */
+export async function generateSectionImagesForDocument(params: {
+  userId: string;
+  generatedDocId: string;
+  docTitle: string;
+  content: string;
+  accentColor?: string;
+  maxImages?: number;
+}): Promise<DocSectionImage[]> {
+  const cfg = getAiConfig();
+  if (!cfg.enableSectionImages || !isAiProviderConfigured()) {
+    return [];
+  }
+
+  const limit = Math.max(1, Math.min(cfg.maxImagesPerDocument || 6, params.maxImages || 6));
+  const candidateSections = extractSectionsForIllustration(params.content, Math.max(0, limit - 1));
+
+  const plainExcerpt = (params.content || '')
+    .replace(/^#+\s+.+$/gm, '')
+    .replace(/\*\*|\*|`/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 340);
+
+  const targets: Array<ExtractedSection & { sectionIndex: number; isCover: boolean }> = [
+    {
+      heading: '__COVER__',
+      excerpt: `${params.docTitle} — ${plainExcerpt}`,
+      bullets: candidateSections.slice(0, 3).map((s) => s.heading),
+      sectionIndex: -1,
+      isCover: true,
+    },
+    ...candidateSections.map((sec, idx) => ({
+      ...sec,
+      sectionIndex: idx,
+      isCover: false,
+    })),
+  ];
+
+  const accent = /^#[0-9a-fA-F]{6}$/.test(params.accentColor || '')
+    ? params.accentColor!
+    : '#0B1730';
+
+  const briefs = await planVisualPromptsForDocument({
+    docTitle: params.docTitle,
+    accentColor: accent,
+    targets,
+  });
+
+  const findBrief = (heading: string, idx: number): VisualBrief => {
+    return (
+      briefs.find(
+        (b) =>
+          b &&
+          typeof b.sectionHeading === 'string' &&
+          b.sectionHeading.trim().toLowerCase() === heading.trim().toLowerCase()
+      ) ||
+      briefs[idx] || {
+        sectionHeading: heading,
+        imagePrompt: `Clean modern editorial photography symbolizing ${params.docTitle}, strictly no embedded text`,
+        caption: idx === 0 ? '' : `Illustration — ${heading}`,
+      }
+    );
+  };
+
+  // Génération stricte de vraies images raster via Gemini Image API (sans schémas SVG génériques)
+  const rasterResults = new Map<
+    number,
+    { buffer: Buffer; mimeType: 'image/png' | 'image/jpeg'; width: number; height: number }
+  >();
+
+  if (isGeminiConfigured()) {
+    const ai = buildAiClient();
+    const concurrency = 2;
+    for (let start = 0; start < targets.length; start += concurrency) {
+      const batch = targets.slice(start, start + concurrency);
+      const settled = await Promise.all(
+        batch.map(async (sec, offset) => {
+          const idx = start + offset;
+          const brief = findBrief(sec.heading, idx);
+          const img = await generateSingleRealImageWithGemini(ai, brief.imagePrompt);
+          return { idx, img };
+        })
+      );
+      for (const item of settled) {
+        if (item.img) {
+          rasterResults.set(item.idx, item.img);
+        }
+      }
+    }
+  }
+
+  const savedImages: DocSectionImage[] = [];
+
+  for (let i = 0; i < targets.length; i++) {
+    const sec = targets[i];
+    const brief = findBrief(sec.heading, i);
+    const raster = rasterResults.get(i);
+
+    if (raster) {
+      const caption = sec.isCover
+        ? ''
+        : (brief.caption && typeof brief.caption === 'string'
+            ? brief.caption.trim().slice(0, 120)
+            : '') || `Illustration — ${sec.heading}`;
+
+      const saved = saveSectionImageBuffer({
+        userId: params.userId,
+        generatedDocId: params.generatedDocId,
+        sectionHeading: sec.heading,
+        sectionIndex: sec.sectionIndex,
+        caption,
+        imageBuffer: raster.buffer,
+        mimeType: raster.mimeType,
+        width: raster.width,
+        height: raster.height,
+        source: 'gemini-image',
+      });
+      savedImages.push(saved);
+    }
+  }
+
+  return savedImages;
+}
+
+export async function generateSingleRealImageForSlot(params: {
+  userId: string;
+  generatedDocId: string;
+  docTitle: string;
+  sectionHeading: string;
+  sectionIndex: number;
+  excerpt?: string;
+  bullets?: string[];
+  accentColor?: string;
+}): Promise<DocSectionImage | null> {
+  if (!isGeminiConfigured()) {
+    return null;
+  }
+  const isCover = params.sectionHeading === '__COVER__' || params.sectionIndex < 0;
+  const accent = /^#[0-9a-fA-F]{6}$/.test(params.accentColor || '')
+    ? params.accentColor!
+    : '#0B1730';
+
+  const briefs = await planVisualPromptsForDocument({
+    docTitle: params.docTitle,
+    accentColor: accent,
+    targets: [
+      {
+        heading: isCover ? '__COVER__' : params.sectionHeading,
+        excerpt: params.excerpt || params.docTitle,
+        bullets: Array.isArray(params.bullets) ? params.bullets : [],
+        sectionIndex: isCover ? -1 : Math.max(0, params.sectionIndex),
+        isCover,
+      },
+    ],
+  });
+
+  const chosenBrief = briefs[0] || {
+    sectionHeading: isCover ? '__COVER__' : params.sectionHeading,
+    imagePrompt: isCover
+      ? `Editorial studio photography symbolizing ${params.docTitle}, soft architectural lighting, deep navy and emerald tones, strictly no text`
+      : `Modern editorial scene illustrating ${params.sectionHeading} for ${params.docTitle}, natural lighting, strictly no embedded words or letters`,
+    caption: isCover ? '' : `Illustration — ${params.sectionHeading}`,
+  };
+
+  const ai = buildAiClient();
+  const raster = await generateSingleRealImageWithGemini(ai, chosenBrief.imagePrompt);
+  if (!raster) {
+    return null;
+  }
+
+  const caption = isCover
+    ? ''
+    : (chosenBrief.caption && typeof chosenBrief.caption === 'string'
+        ? chosenBrief.caption.trim().slice(0, 120)
+        : '') || `Illustration — ${params.sectionHeading}`;
+
+  return replaceSlotSectionImageBuffer({
+    userId: params.userId,
+    generatedDocId: params.generatedDocId,
+    sectionHeading: isCover ? '__COVER__' : params.sectionHeading,
+    sectionIndex: isCover ? -1 : Math.max(0, params.sectionIndex),
+    caption,
+    imageBuffer: raster.buffer,
+    mimeType: raster.mimeType,
+    width: raster.width,
+    height: raster.height,
+    source: 'gemini-image',
+  });
+}
+
+export async function runAiAssistantWithGemini(params: {
+  actionId: AiAssistantActionId;
+  text: string;
+  instructions?: string;
+  tone?: AiAssistantTone;
+  targetLanguage?: string;
+  docTitle?: string;
+}): Promise<{
+  resultText: string;
+  actionId: AiAssistantActionId;
+  modelUsed: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  estimatedCostUsd: number | null;
+}> {
+  const cfg = getAiConfig();
+  const tone = params.tone || cfg.defaultTone || 'formel';
+  const targetLang = (params.targetLanguage || 'Anglais').trim();
+
+  const actionGuide: Record<AiAssistantActionId, string> = {
+    draft:
+      'Rédige un texte professionnel complet, fluide et structuré en français répondant précisément aux instructions fournies.',
+    spellcheck:
+      "Corrige toutes les fautes d'orthographe, de grammaire, de conjugaison, de typographie et de ponctuation du texte fourni, tout en préservant exactement son sens, son format Markdown et son style.",
+    improve:
+      'Améliore nettement la qualité rédactionnelle, la clarté, la précision du vocabulaire et la fluidité du texte fourni tout en conservant les faits réels.',
+    rephrase:
+      'Reformule le texte de manière plus professionnelle, naturelle et percutante sans altérer les informations factuelles.',
+    outline:
+      'Organise les idées fournies sous forme de plan hiérarchisé logique et clair (titres ##, sous-parties et puces clés) prêt à être rédigé.',
+    structured_content:
+      'Transforme la demande ou les notes en un contenu structuré complet avec sections `##`, listes à puces `-` et mise en avant des points essentiels.',
+    tone: `Adapte le ton du texte fourni vers un registre « ${tone} » tout en conservant le sens exact et la structure du document.`,
+    summarize:
+      'Résume le texte de manière fidèle, structurée et synthétique en mettant en évidence les idées principales et décisions clés.',
+    translate: `Traduis fidèlement le texte fourni vers la langue : ${targetLang}. Conserve la mise en forme Markdown, les titres et les listes.`,
+  };
+
+  const systemInstruction = [
+    'Tu es l’assistant rédactionnel intelligent de SANDRINO DOCS.',
+    'Comprends les demandes formulées en français et réponds de manière directement exploitable dans un document professionnel.',
+    `MISSION : ${actionGuide[params.actionId] || actionGuide.improve}`,
+    'RÈGLES : Renvoie uniquement le texte traité/rédigé en Markdown propre (ou texte clair), sans préambule inutile (« Voici votre texte : ») ni invention de faits absents.',
+  ].join('\n');
+
+  const blocks: string[] = [];
+  if (params.docTitle?.trim()) {
+    blocks.push(`TITRE DU DOCUMENT CONCERNÉ : ${params.docTitle.trim()}`);
+  }
+  if (params.instructions?.trim()) {
+    blocks.push(`CONSIGNES DU MEMBRE :\n${params.instructions.trim()}`);
+  }
+  blocks.push(`TEXTE À TRAITER / BASE DE TRAVAIL :\n${params.text.trim()}`);
+
+  const res = await callGeminiWithConfig({
+    systemInstruction,
+    contents: blocks.join('\n\n'),
+  });
+
+  return {
+    resultText: res.text,
+    actionId: params.actionId,
+    modelUsed: res.modelUsed,
+    inputTokens: res.inputTokens,
+    outputTokens: res.outputTokens,
+    totalTokens: res.totalTokens,
+    estimatedCostUsd: res.estimatedCostUsd,
+  };
+}

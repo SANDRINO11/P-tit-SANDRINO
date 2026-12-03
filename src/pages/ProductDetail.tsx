@@ -1,177 +1,226 @@
-import React, { useMemo, useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
-import { Product } from '../data/products';
+import React, { useState, useEffect } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { ArrowLeft, BookOpen, CheckCircle2, FileText, Loader2, PlayCircle, ShieldCheck, ShoppingBag } from 'lucide-react';
+import { Product } from '../types/sandrino';
 import { productService } from '../lib/productService';
+import { resolveMediaUrl } from '../lib/mediaAssets';
 import { Button } from '../components/ui/Button';
-import { motion } from 'motion/react';
-import { 
-  ChevronLeft, 
-  CheckCircle2, 
-  FileText, 
-  ShieldCheck, 
-  Zap, 
-  Download,
-  Info,
-  BookOpen
-} from 'lucide-react';
+import { PageBanner } from '../components/ui/PageBanner';
+import {
+  ProductPreOrderPreview,
+  sanitizeExternalVideoUrl,
+} from '../components/shop/ProductPreOrderPreview';
 
 export const ProductDetail = () => {
   const { id } = useParams<{ id: string }>();
-  const [catalog, setCatalog] = useState<Product[]>(() => productService.getProductsSync());
+  const [product, setProduct] = useState<Product | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    productService.getProducts().then(setCatalog).catch(() => {});
-  }, []);
-  
-  const product = useMemo(() => {
-    return catalog.find(p => p.id === id);
-  }, [catalog, id]);
+    const load = async () => {
+      if (!id) {
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      try {
+        const found = await productService.getProductById(id);
+        setProduct(found);
+      } finally {
+        setLoading(false);
+      }
+    };
+    load();
+  }, [id]);
 
-  if (!product) {
+  if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-brand-grey px-6 text-center">
-        <div>
-          <h2 className="text-3xl font-bold text-brand-navy mb-4">Produit non trouvé</h2>
-          <p className="text-brand-navy/60 mb-8">Désolé, le produit que vous recherchez n'existe pas ou a été déplacé.</p>
-          <Link to="/shop">
-            <Button variant="primary">Retour à la boutique</Button>
-          </Link>
-        </div>
+      <div className="min-h-[65vh] bg-brand-grey flex flex-col items-center justify-center p-6">
+        <Loader2 className="animate-spin text-brand-green mb-3" size={32} />
+        <p className="text-xs font-bold uppercase tracking-wider text-brand-navy/60">
+          Chargement du produit...
+        </p>
       </div>
     );
   }
 
+  if (!product) {
+    return (
+      <div className="min-h-[65vh] bg-brand-grey flex flex-col items-center justify-center p-6 text-center">
+        <h1 className="text-2xl font-black text-brand-navy uppercase mb-3">Produit introuvable</h1>
+        <p className="text-sm text-brand-navy/65 mb-6">
+          Cette ressource numérique n&apos;est plus disponible ou le lien est incorrect.
+        </p>
+        <Link to="/shop">
+          <Button variant="primary">Retour à la boutique</Button>
+        </Link>
+      </div>
+    );
+  }
+
+  const hasSafeVideo = Boolean(sanitizeExternalVideoUrl(product.explanationVideoUrl));
+
   return (
-    <div className="bg-brand-grey min-h-screen pb-20">
-      {/* 1. BREADCRUMBS & NAVIGATION */}
-      <div className="pt-32 pb-8 px-6">
-        <div className="mx-auto max-w-7xl">
-          <Link to="/shop" className="inline-flex items-center gap-2 text-brand-navy/50 hover:text-brand-green font-bold text-xs uppercase tracking-widest transition-colors">
-            <ChevronLeft size={16} />
+    <>
+      <PageBanner
+        image={product.image || 'shop_banner'}
+        imageAlt={product.name}
+        compact
+        topBreadcrumb={
+          <Link
+            to="/shop"
+            className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-300 hover:text-emerald-400 transition-colors"
+          >
+            <ArrowLeft size={15} />
             Retour à la boutique
           </Link>
+        }
+        kicker={
+          <>
+            <ShoppingBag size={14} />
+            {product.category} · {product.format}
+          </>
+        }
+        title={product.name}
+        subtitle={product.shortDescription}
+      />
+
+      <section className="py-12 sm:py-14 bg-brand-grey min-h-screen">
+        <div className="mx-auto max-w-7xl px-6">
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+          {/* Left: Product Visual, Detailed Curriculum, Video & 3-Page Preview */}
+          <div className="lg:col-span-7 space-y-8">
+            <div className="rounded-3xl overflow-hidden bg-white border border-brand-grey shadow-sm aspect-[4/3]">
+              <img
+                src={resolveMediaUrl(product.image)}
+                alt={product.name}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            </div>
+
+            <div className="bg-white p-8 rounded-3xl border border-brand-grey shadow-sm space-y-6">
+              <div>
+                <h2 className="text-lg font-extrabold text-brand-navy uppercase tracking-tight mb-3">
+                  Présentation complète
+                </h2>
+                <p className="text-sm sm:text-base text-brand-navy/75 leading-relaxed">
+                  {product.fullDescription}
+                </p>
+              </div>
+
+              {product.whatWillYouLearn.length > 0 && (
+                <div className="pt-6 border-t border-brand-grey">
+                  <h3 className="text-sm font-bold uppercase tracking-wider text-brand-navy mb-4">
+                    Ce que vous allez maîtriser
+                  </h3>
+                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    {product.whatWillYouLearn.map((point, idx) => (
+                      <li key={idx} className="flex items-start gap-2.5 text-sm text-brand-navy/80">
+                        <CheckCircle2 size={17} className="text-brand-green shrink-0 mt-0.5" />
+                        <span>{point}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+
+            {/* Vidéo explicative & Aperçu des 3 premières pages avant commande */}
+            <ProductPreOrderPreview product={product} />
+          </div>
+
+          {/* Right: Contiguous Purchase Module */}
+          <div className="lg:col-span-5 lg:sticky lg:top-24">
+            <div className="bg-white p-8 rounded-3xl border border-brand-grey shadow-sm space-y-6">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-brand-navy/55 mb-2">
+                  <span className="text-brand-green">{product.category}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{product.format}</span>
+                </div>
+                <h2 className="text-2xl sm:text-3xl font-black text-brand-navy leading-tight">
+                  {product.name}
+                </h2>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-brand-grey/70 border border-brand-grey flex items-center justify-between">
+                <div>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-brand-navy/50 block">
+                    Prix unique
+                  </span>
+                  <span className="text-3xl font-black text-brand-navy tabular-nums">
+                    {product.price.toLocaleString('fr-FR')} FCFA
+                  </span>
+                </div>
+                <span className="text-xs font-bold text-brand-green inline-flex items-center gap-1.5">
+                  <FileText size={15} />
+                  Disponible
+                </span>
+              </div>
+
+              {product.advantages.length > 0 && (
+                <ul className="space-y-2.5 text-xs sm:text-sm text-brand-navy/75">
+                  {product.advantages.map((adv, idx) => (
+                    <li key={idx} className="flex items-center gap-2.5">
+                      <CheckCircle2 size={15} className="text-brand-green shrink-0" />
+                      <span>{adv}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2 text-xs">
+                <span className="font-extrabold text-brand-navy block">
+                  Vérifiez avant de commander :
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <a
+                    href="#apercu-3-pages"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-emerald-200 text-brand-navy font-bold hover:border-brand-green transition-colors"
+                  >
+                    <BookOpen size={13} className="text-brand-green" />
+                    Lire les 3 premières pages
+                  </a>
+                  {hasSafeVideo && (
+                    <a
+                      href="#video-explicative"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-emerald-200 text-brand-navy font-bold hover:border-brand-green transition-colors"
+                    >
+                      <PlayCircle size={13} className="text-brand-green" />
+                      Voir la vidéo explicative
+                    </a>
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-3 pt-2">
+                <Link to={`/checkout?type=product&id=${encodeURIComponent(product.id)}`} className="block">
+                  <Button variant="secondary" size="lg" className="w-full h-14 rounded-2xl text-sm font-black uppercase tracking-wider">
+                    <ShoppingBag size={18} className="mr-2" />
+                    Commander maintenant
+                  </Button>
+                </Link>
+
+                <Link to="/contact" className="block">
+                  <Button variant="outline" size="md" className="w-full rounded-xl text-xs font-bold">
+                    Poser une question avant achat
+                  </Button>
+                </Link>
+              </div>
+
+              <div className="pt-4 border-t border-brand-grey flex items-start gap-3 text-xs text-brand-navy/60">
+                <ShieldCheck size={18} className="text-brand-green shrink-0 mt-0.5" />
+                <p>
+                  Règlement sécurisé par T-Money (Mixx by Yas) ou Moov Money. Téléchargement débloqué dans votre espace membre dès validation.
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
-
-      <div className="mx-auto max-w-7xl px-6">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-16">
-          {/* 2. PRODUCT IMAGE / PREVIEW */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.6 }}
-          >
-            <div className="sticky top-32">
-              <div className="relative aspect-[3/4] rounded-[2.5rem] overflow-hidden bg-white shadow-2xl border border-white/50">
-                <img 
-                  src={product.image} 
-                  alt={product.name}
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute top-6 right-6">
-                  <div className="bg-brand-green text-white px-4 py-2 rounded-xl text-xs font-bold shadow-lg">
-                    {product.format}
-                  </div>
-                </div>
-              </div>
-              
-              <div className="mt-8 p-6 bg-brand-navy rounded-3xl text-white flex items-center gap-6">
-                <div className="h-12 w-12 rounded-2xl bg-white/10 flex items-center justify-center text-brand-green">
-                  <ShieldCheck size={24} />
-                </div>
-                <div>
-                  <h4 className="text-sm font-bold uppercase tracking-wider mb-1">Paiement Sécurisé</h4>
-                  <p className="text-xs text-brand-grey/60">Paiement manuel sécurisé via T-Money &amp; Moov Money</p>
-                </div>
-              </div>
-            </div>
-          </motion.div>
-
-          {/* 3. PRODUCT INFO */}
-          <motion.div
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.6, delay: 0.2 }}
-          >
-            <div className="mb-10">
-              <span className="inline-block px-4 py-1 bg-brand-green/10 text-brand-green rounded-full text-[10px] font-bold uppercase tracking-widest mb-6">
-                {product.category}
-              </span>
-              <h1 className="text-2xl sm:text-3xl md:text-5xl font-extrabold text-brand-navy mb-6 tracking-tight break-words leading-tight">
-                {product.name}
-              </h1>
-              <p className="text-2xl font-black text-brand-green mb-8">
-                {product.price.toLocaleString('fr-FR')} FCFA
-              </p>
-              <div className="h-px w-full bg-brand-navy/5 mb-8"></div>
-              <p className="text-base sm:text-lg text-brand-navy/70 leading-relaxed italic">
-                {product.fullDescription}
-              </p>
-            </div>
-
-            {/* WHAT YOU WILL LEARN */}
-            <div className="mb-12">
-              <h3 className="text-xl font-bold text-brand-navy mb-6 uppercase flex items-center gap-3">
-                <BookOpen size={20} className="text-brand-green" />
-                Ce que vous allez apprendre
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {product.whatWillYouLearn.map((item, i) => (
-                  <div key={i} className="flex items-start gap-3 p-4 bg-white rounded-2xl border border-brand-grey">
-                    <CheckCircle2 size={18} className="text-brand-green shrink-0 mt-0.5" />
-                    <span className="text-sm text-brand-navy font-medium">{item}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* ADVANTAGES */}
-            <div className="mb-12">
-              <h3 className="text-xl font-bold text-brand-navy mb-6 uppercase flex items-center gap-3">
-                <Zap size={20} className="text-brand-green" />
-                Les avantages du produit
-              </h3>
-              <ul className="space-y-4">
-                {product.advantages.map((adv, i) => (
-                  <li key={i} className="flex items-center gap-4 text-brand-navy/70">
-                    <div className="h-2 w-2 rounded-full bg-brand-green"></div>
-                    <span className="text-sm font-medium">{adv}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* CTA SECTION */}
-            <div className="p-8 bg-white rounded-[2rem] border border-brand-grey shadow-xl shadow-brand-navy/5">
-              <div className="flex items-center justify-between mb-8">
-                <div>
-                  <p className="text-xs font-bold text-brand-navy/30 uppercase mb-1">Format de fichier</p>
-                  <p className="font-bold text-brand-navy flex items-center gap-2">
-                    <FileText size={16} className="text-brand-green" />
-                    Numérique ({product.format})
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className="text-xs font-bold text-brand-navy/30 uppercase mb-1">Validation</p>
-                  <p className="font-bold text-brand-navy text-xs sm:text-sm">Vérification manuelle</p>
-                </div>
-              </div>
-              
-              <Link to={`/checkout?product=${product.id}`}>
-                <Button variant="secondary" size="lg" className="w-full h-16 text-lg font-bold shadow-lg shadow-brand-green/20">
-                  Acheter ce produit
-                  <Download size={20} className="ml-3" />
-                </Button>
-              </Link>
-              
-              <p className="mt-6 text-[10px] text-center text-brand-navy/40 flex items-center justify-center gap-2">
-                <Info size={12} />
-                Paiement manuel sécurisé via T-Money (Togocom) ou Moov Money (Togo).
-              </p>
-            </div>
-          </motion.div>
-        </div>
-      </div>
-    </div>
+    </section>
+    </>
   );
 };
