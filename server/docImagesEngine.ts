@@ -351,6 +351,11 @@ export function saveSectionImageBuffer(params: {
   docImagesStore = [record, ...docImagesStore];
   writeImagesMeta(docImagesStore);
 
+  const embeddedDataUrl =
+    params.imageBuffer.length <= 1_500_000
+      ? `data:${record.mimeType};base64,${params.imageBuffer.toString('base64')}`
+      : undefined;
+
   return {
     id: record.id,
     sectionHeading: record.sectionHeading,
@@ -360,8 +365,24 @@ export function saveSectionImageBuffer(params: {
     width: record.width,
     height: record.height,
     source: record.source,
+    dataUrl: embeddedDataUrl,
     createdAt: record.createdAt,
   };
+}
+
+export function decodeDataUrlImage(
+  dataUrl?: string
+): { buffer: Buffer; mimeType: 'image/png' | 'image/jpeg' } | null {
+  const raw = String(dataUrl || '').trim();
+  if (!raw) return null;
+  const match = raw.match(/^data:image\/(png|jpeg|jpg);base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match) return null;
+  const b64 = match[2].replace(/\s+/g, '');
+  const buffer = Buffer.from(b64, 'base64');
+  if (!buffer.length) return null;
+  const mimeType: 'image/png' | 'image/jpeg' =
+    match[1].toLowerCase() === 'png' ? 'image/png' : 'image/jpeg';
+  return { buffer, mimeType };
 }
 
 export function replaceSlotSectionImageBuffer(params: {
@@ -400,12 +421,13 @@ export function upsertCustomSectionImageFromDataUrl(params: {
   imageDataUrl: string;
 }): DocSectionImage {
   const raw = String(params.imageDataUrl || '').trim();
-  const match = raw.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/i);
+  const match = raw.match(/^data:image\/(png|jpeg|jpg|webp|gif|bmp);base64,([A-Za-z0-9+/=\s]+)$/i);
   if (!match) {
     throw new Error('Format d’image non pris en charge (PNG, JPG ou WEBP uniquement).');
   }
   const rawExt = match[1].toLowerCase();
-  const rawBuffer = Buffer.from(match[2], 'base64');
+  const cleanBase64 = match[2].replace(/\s+/g, '');
+  const rawBuffer = Buffer.from(cleanBase64, 'base64');
   if (!rawBuffer.length || rawBuffer.length > 6 * 1024 * 1024) {
     throw new Error("L'image ne doit pas dépasser 6 Mo.");
   }
@@ -414,14 +436,14 @@ export function upsertCustomSectionImageFromDataUrl(params: {
   let mimeType: 'image/png' | 'image/jpeg' =
     rawExt === 'jpeg' || rawExt === 'jpg' ? 'image/jpeg' : 'image/png';
 
-  if (rawExt === 'webp') {
+  if (rawExt === 'webp' || rawExt === 'gif' || rawExt === 'bmp') {
     try {
-      const svgWrapper = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="1200" height="675"><image href="${raw}" width="1200" height="675" preserveAspectRatio="xMidYMid meet"/></svg>`;
+      const svgWrapper = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="1200" height="675"><image href="data:image/${rawExt};base64,${cleanBase64}" width="1200" height="675" preserveAspectRatio="xMidYMid meet"/></svg>`;
       const rendered = rasterizeSvgToPng(svgWrapper, 1200);
       finalBuffer = Buffer.from(rendered.pngBuffer);
       mimeType = 'image/png';
     } catch {
-      throw new Error('Impossible de convertir cette image WEBP. Essayez PNG ou JPG.');
+      throw new Error('Impossible de convertir cette image. Utilisez une photo JPG ou PNG.');
     }
   }
 

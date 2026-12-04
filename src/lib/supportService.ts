@@ -1,4 +1,9 @@
-import { supabase, isSupabaseAvailable } from './supabase';
+import {
+  supabase,
+  isSupabaseAvailable,
+  ensureSupabaseReady,
+  formatSupabaseWriteError,
+} from './supabase';
 import {
   DOCS_SUPPORT_CATEGORIES,
   FAQ_CATEGORIES,
@@ -120,6 +125,33 @@ export async function readFileAsSupportAttachment(
 export const supportService = {
   // 1. COMMUNICATION & WHATSAPP SETTINGS
   async getSettings(): Promise<CommunicationSettings> {
+    const ready = await ensureSupabaseReady();
+
+    if (ready && isSupabaseAvailable()) {
+      try {
+        const { data, error } = await supabase
+          .from('payment_settings')
+          .select('settings')
+          .eq('id', 'communication')
+          .maybeSingle();
+
+        if (!error && data?.settings) {
+          const merged = {
+            ...DEFAULT_COMMUNICATION_SETTINGS,
+            ...data.settings,
+          };
+          try {
+            localStorage.setItem(LOCAL_COMM_SETTINGS_KEY, JSON.stringify(merged));
+          } catch {
+            // ignore
+          }
+          return merged;
+        }
+      } catch {
+        // Fallback below
+      }
+    }
+
     try {
       const res = await fetch('/api/support/settings', { cache: 'no-store' });
       const json = await res.json().catch(() => null);
@@ -131,25 +163,6 @@ export const supportService = {
       }
     } catch {
       // fallback below
-    }
-
-    if (isSupabaseAvailable()) {
-      try {
-        const { data } = await supabase
-          .from('payment_settings')
-          .select('settings')
-          .eq('id', 'communication')
-          .maybeSingle();
-
-        if (data?.settings) {
-          return {
-            ...DEFAULT_COMMUNICATION_SETTINGS,
-            ...data.settings,
-          };
-        }
-      } catch {
-        // Fallback to local
-      }
     }
 
     try {
@@ -172,30 +185,40 @@ export const supportService = {
     adminUser?: { id: string; email: string }
   ): Promise<CommunicationSettings> {
     const adminEmail = adminUser?.email || 'petitsandrino1@gmail.com';
-    const res = await fetch('/api/admin/support/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ adminEmail, settings }),
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.ok || !json?.settings) {
-      throw new Error(json?.error || "Impossible d'enregistrer les paramètres de communication.");
-    }
-    const updated: CommunicationSettings = {
+    const ready = await ensureSupabaseReady();
+    const current = await this.getSettings();
+    let updated: CommunicationSettings = {
       ...DEFAULT_COMMUNICATION_SETTINGS,
-      ...json.settings,
+      ...current,
+      ...settings,
     };
 
-    if (isSupabaseAvailable()) {
-      try {
-        await supabase.from('payment_settings').upsert({
-          id: 'communication',
-          settings: updated,
-          updated_at: new Date().toISOString(),
-          updated_by: adminEmail,
-        });
-      } catch {
-        // non-fatal
+    try {
+      const res = await fetch('/api/admin/support/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminEmail, settings: updated }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok && json?.settings) {
+        updated = {
+          ...DEFAULT_COMMUNICATION_SETTINGS,
+          ...json.settings,
+        };
+      }
+    } catch {
+      // keep updated
+    }
+
+    if (ready && isSupabaseAvailable()) {
+      const { error } = await supabase.from('payment_settings').upsert({
+        id: 'communication',
+        settings: updated,
+        updated_at: new Date().toISOString(),
+        updated_by: adminEmail,
+      });
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'les paramètres de communication'));
       }
     }
 
@@ -512,8 +535,33 @@ export const supportService = {
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   },
 
-  // 10. FAQ PUBLIC & ADMIN CRUD
+  // 10. FAQ PUBLIC & ADMIN CRUD (Supabase authoritative + API fallback)
   async getPublicFaqs(): Promise<FaqItem[]> {
+    const ready = await ensureSupabaseReady();
+    if (ready && isSupabaseAvailable()) {
+      try {
+        const { data, error } = await supabase
+          .from('support_faqs')
+          .select('*')
+          .eq('is_published', true)
+          .order('sort_order', { ascending: true });
+
+        if (!error && Array.isArray(data) && data.length > 0) {
+          return data.map((row: any) => ({
+            id: row.id,
+            category: row.category,
+            question: row.question,
+            answer: row.answer,
+            sortOrder: Number(row.sort_order) || 1,
+            isPublished: row.is_published !== false,
+            updatedAt: row.updated_at,
+          }));
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
     const res = await fetch('/api/support/faq', { cache: 'no-store' });
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.ok) return [];
@@ -521,6 +569,30 @@ export const supportService = {
   },
 
   async getAdminFaqs(adminEmail: string): Promise<FaqItem[]> {
+    const ready = await ensureSupabaseReady();
+    if (ready && isSupabaseAvailable()) {
+      try {
+        const { data, error } = await supabase
+          .from('support_faqs')
+          .select('*')
+          .order('sort_order', { ascending: true });
+
+        if (!error && Array.isArray(data) && data.length > 0) {
+          return data.map((row: any) => ({
+            id: row.id,
+            category: row.category,
+            question: row.question,
+            answer: row.answer,
+            sortOrder: Number(row.sort_order) || 1,
+            isPublished: row.is_published !== false,
+            updatedAt: row.updated_at,
+          }));
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
     const res = await fetch(
       `/api/admin/support/faq?adminEmail=${encodeURIComponent(adminEmail)}`,
       { cache: 'no-store' }
@@ -543,43 +615,99 @@ export const supportService = {
       isPublished?: boolean;
     }
   ): Promise<FaqItem> {
-    const url = input.id
-      ? `/api/admin/support/faq/${encodeURIComponent(input.id)}`
-      : '/api/admin/support/faq';
-    const method = input.id ? 'PUT' : 'POST';
-    const res = await fetch(url, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...input, adminEmail }),
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.ok || !json?.item) {
-      throw new Error(json?.error || "Impossible d'enregistrer cette question FAQ.");
+    const ready = await ensureSupabaseReady();
+    const faqId = input.id || `faq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const now = new Date().toISOString();
+    let item: FaqItem = {
+      id: faqId,
+      category: input.category,
+      question: input.question,
+      answer: input.answer,
+      sortOrder: input.sortOrder ?? 1,
+      isPublished: input.isPublished !== false,
+      updatedAt: now,
+    };
+
+    if (ready && isSupabaseAvailable()) {
+      const { error } = await supabase.from('support_faqs').upsert({
+        id: item.id,
+        category: item.category,
+        question: item.question,
+        answer: item.answer,
+        sort_order: item.sortOrder,
+        is_published: item.isPublished,
+        updated_at: now,
+      });
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'cette question FAQ'));
+      }
     }
-    return json.item as FaqItem;
+
+    try {
+      const url = input.id
+        ? `/api/admin/support/faq/${encodeURIComponent(input.id)}`
+        : '/api/admin/support/faq';
+      const method = input.id ? 'PUT' : 'POST';
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...input, id: item.id, adminEmail }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok && json?.item) {
+        item = json.item as FaqItem;
+      }
+    } catch {
+      // Supabase already persisted
+    }
+
+    return item;
   },
 
   async deleteAdminFaq(adminEmail: string, faqId: string): Promise<void> {
-    const res = await fetch(
-      `/api/admin/support/faq/${encodeURIComponent(faqId)}?adminEmail=${encodeURIComponent(adminEmail)}`,
-      { method: 'DELETE' }
-    );
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.ok) {
-      throw new Error(json?.error || 'Impossible de supprimer cette question.');
+    const ready = await ensureSupabaseReady();
+    if (ready && isSupabaseAvailable()) {
+      const { error } = await supabase.from('support_faqs').delete().eq('id', faqId);
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'la suppression de cette question FAQ'));
+      }
+    }
+
+    try {
+      await fetch(
+        `/api/admin/support/faq/${encodeURIComponent(faqId)}?adminEmail=${encodeURIComponent(adminEmail)}`,
+        { method: 'DELETE' }
+      );
+    } catch {
+      // non-fatal ephemeral cache
     }
   },
 
   async reorderAdminFaqs(adminEmail: string, orderedIds: string[]): Promise<FaqItem[]> {
-    const res = await fetch('/api/admin/support/faq/reorder', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ adminEmail, orderedIds }),
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.ok) {
-      throw new Error(json?.error || "Impossible de réorganiser l'ordre de la FAQ.");
+    const ready = await ensureSupabaseReady();
+    if (ready && isSupabaseAvailable()) {
+      for (let idx = 0; idx < orderedIds.length; idx++) {
+        await supabase
+          .from('support_faqs')
+          .update({ sort_order: idx + 1, updated_at: new Date().toISOString() })
+          .eq('id', orderedIds[idx]);
+      }
     }
-    return (json.items || []) as FaqItem[];
+
+    try {
+      const res = await fetch('/api/admin/support/faq/reorder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminEmail, orderedIds }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok && Array.isArray(json.items)) {
+        return json.items as FaqItem[];
+      }
+    } catch {
+      // fallback below
+    }
+
+    return await this.getAdminFaqs(adminEmail);
   },
 };

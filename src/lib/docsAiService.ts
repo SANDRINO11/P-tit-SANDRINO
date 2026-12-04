@@ -13,6 +13,7 @@ import {
   GeneratedDocument,
   MemberCreditSummary,
 } from '../types/sandrino';
+import { docGenerationService } from './docGenerationService';
 
 export interface PublicAiStatus {
   configured: boolean;
@@ -144,6 +145,9 @@ export const docsAiService = {
         json?.creditSummary
       );
     }
+
+    const generatedDoc = json.document as GeneratedDocument;
+    await docGenerationService.syncGeneratedDocSnapshot(generatedDoc).catch(() => {});
 
     window.dispatchEvent(new CustomEvent('sandrino:generated-docs-updated'));
     window.dispatchEvent(new CustomEvent('sandrino:credits-updated'));
@@ -294,6 +298,7 @@ export const docsAiService = {
     generatedContent?: string;
     visualModelId?: string;
     presentationSettings?: DocCustomizationSettings;
+    documentSnapshot?: GeneratedDocument;
   }): Promise<{ exportRecord: DocFileExportRecord; document: GeneratedDocument }> {
     if (!params.userId) {
       throw new DocsAiError(
@@ -316,6 +321,7 @@ export const docsAiService = {
           generatedContent: params.generatedContent,
           visualModelId: params.visualModelId,
           presentationSettings: params.presentationSettings,
+          documentSnapshot: params.documentSnapshot,
         }),
       }
     );
@@ -337,6 +343,9 @@ export const docsAiService = {
 
     const exportRecord = json.exportRecord as DocFileExportRecord;
     const updatedDoc = json.document as GeneratedDocument;
+    if (updatedDoc) {
+      await docGenerationService.syncGeneratedDocSnapshot(updatedDoc).catch(() => {});
+    }
 
     const downloadUrl = `/api/doc-file-exports/${encodeURIComponent(
       exportRecord.id
@@ -480,34 +489,128 @@ export const docsAiService = {
   },
 
   async readLogoDataUrlForDoc(file: File): Promise<string> {
-    const maxLogoBytes = 1.5 * 1024 * 1024;
+    const maxLogoBytes = 4 * 1024 * 1024;
     if (file.size > maxLogoBytes) {
-      throw new Error('Le logo doit peser au maximum 1,5 Mo.');
+      throw new Error('Le logo doit peser au maximum 4 Mo.');
     }
-    if (!['image/png', 'image/jpeg'].includes(file.type)) {
-      throw new Error('Format de logo accepté : PNG ou JPG/JPEG uniquement.');
+    const mime = String(file.type || '').toLowerCase();
+    const looksLikeLogo =
+      !mime ||
+      mime.startsWith('image/') ||
+      /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name);
+    if (!looksLikeLogo) {
+      throw new Error('Format de logo accepté : PNG, JPG ou WEBP uniquement.');
     }
-    return new Promise<string>((resolve, reject) => {
+    const rawUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result || ''));
       reader.onerror = () => reject(new Error('Impossible de lire le fichier image du logo.'));
       reader.readAsDataURL(file);
     });
+    return await new Promise<string>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 480;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(rawUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        try {
+          resolve(canvas.toDataURL('image/png'));
+        } catch {
+          resolve(rawUrl);
+        }
+      };
+      img.onerror = () => reject(new Error('Fichier image du logo invalide ou corrompu.'));
+      img.src = rawUrl;
+    });
   },
 
   async readCustomDocImageAsDataUrl(file: File): Promise<string> {
-    const maxBytes = 6 * 1024 * 1024;
+    const maxBytes = 10 * 1024 * 1024;
     if (file.size > maxBytes) {
-      throw new Error('L’image dépasse 6 Mo. Choisis une image plus légère.');
+      throw new Error('L’image dépasse 10 Mo. Choisis une image plus légère.');
     }
-    if (!['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(file.type)) {
+    const mime = String(file.type || '').toLowerCase();
+    const looksLikeImage =
+      !mime ||
+      mime.startsWith('image/') ||
+      /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif)$/i.test(file.name);
+    if (!looksLikeImage) {
       throw new Error('Format non supporté. Utilise une image PNG, JPG ou WEBP.');
     }
-    return new Promise<string>((resolve, reject) => {
+
+    const rawUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result || ''));
       reader.onerror = () => reject(new Error('Impossible de lire le fichier image.'));
       reader.readAsDataURL(file);
+    });
+
+    // Redimensionne et compresse proprement côté client (gère Android sans type MIME, WEBP, grandes photos > 4 Mo)
+    return await new Promise<string>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1200;
+        let { width, height } = img;
+        if (!width || !height) {
+          reject(new Error('Dimensions de l’image invalides.'));
+          return;
+        }
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(rawUrl);
+          return;
+        }
+        const isPng = mime === 'image/png' || /\.png$/i.test(file.name);
+        if (!isPng) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, width, height);
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        try {
+          if (isPng) {
+            const pngUrl = canvas.toDataURL('image/png');
+            if (pngUrl.length <= 550_000) {
+              resolve(pngUrl);
+              return;
+            }
+          }
+          ctx.fillStyle = '#FFFFFF';
+          ctx.globalCompositeOperation = 'destination-over';
+          ctx.fillRect(0, 0, width, height);
+          ctx.globalCompositeOperation = 'source-over';
+          let jpegUrl = canvas.toDataURL('image/jpeg', 0.84);
+          if (jpegUrl.length > 550_000) {
+            jpegUrl = canvas.toDataURL('image/jpeg', 0.72);
+          }
+          resolve(jpegUrl);
+        } catch {
+          resolve(rawUrl);
+        }
+      };
+      img.onerror = () =>
+        reject(new Error('Impossible de décoder cette image. Essayez une photo JPG ou PNG.'));
+      img.src = rawUrl;
     });
   },
 
@@ -518,6 +621,7 @@ export const docsAiService = {
     sectionIndex: number;
     caption?: string;
     imageDataUrl: string;
+    documentSnapshot?: GeneratedDocument;
   }): Promise<GeneratedDocument> {
     const res = await fetch(
       `/api/generated-docs/${encodeURIComponent(params.docId)}/images/upload`,
@@ -535,8 +639,9 @@ export const docsAiService = {
         res.status
       );
     }
-    window.dispatchEvent(new CustomEvent('sandrino:generated-docs-updated'));
-    return json.document as GeneratedDocument;
+    const updatedDoc = json.document as GeneratedDocument;
+    await docGenerationService.syncGeneratedDocSnapshot(updatedDoc).catch(() => {});
+    return updatedDoc;
   },
 
   async regenerateDocSectionImage(params: {
@@ -546,6 +651,7 @@ export const docsAiService = {
     sectionIndex: number;
     excerpt?: string;
     bullets?: string[];
+    documentSnapshot?: GeneratedDocument;
   }): Promise<GeneratedDocument> {
     const res = await fetch(
       `/api/generated-docs/${encodeURIComponent(params.docId)}/images/regenerate`,
@@ -564,20 +670,29 @@ export const docsAiService = {
         res.status
       );
     }
-    window.dispatchEvent(new CustomEvent('sandrino:generated-docs-updated'));
-    return json.document as GeneratedDocument;
+    const updatedDoc = json.document as GeneratedDocument;
+    await docGenerationService.syncGeneratedDocSnapshot(updatedDoc).catch(() => {});
+    return updatedDoc;
   },
 
   async deleteDocSectionImage(params: {
     docId: string;
     imageId: string;
     userId: string;
+    documentSnapshot?: GeneratedDocument;
   }): Promise<GeneratedDocument> {
     const res = await fetch(
       `/api/generated-docs/${encodeURIComponent(params.docId)}/images/${encodeURIComponent(
         params.imageId
       )}?userId=${encodeURIComponent(params.userId)}`,
-      { method: 'DELETE' }
+      {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: params.userId,
+          documentSnapshot: params.documentSnapshot,
+        }),
+      }
     );
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.ok || !json?.document) {
@@ -587,7 +702,8 @@ export const docsAiService = {
         res.status
       );
     }
-    window.dispatchEvent(new CustomEvent('sandrino:generated-docs-updated'));
-    return json.document as GeneratedDocument;
+    const updatedDoc = json.document as GeneratedDocument;
+    await docGenerationService.syncGeneratedDocSnapshot(updatedDoc).catch(() => {});
+    return updatedDoc;
   },
 };

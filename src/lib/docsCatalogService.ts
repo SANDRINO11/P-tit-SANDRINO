@@ -1,4 +1,9 @@
-import { supabase, isSupabaseAvailable } from './supabase';
+import {
+  supabase,
+  isSupabaseAvailable,
+  ensureSupabaseReady,
+  formatSupabaseWriteError,
+} from './supabase';
 import {
   DEFAULT_DOCS_CATALOG,
   DocCategory,
@@ -8,7 +13,6 @@ import {
 } from '../types/sandrino';
 
 const LOCAL_DOCS_CATALOG_KEY = 'sandrino_docs_catalog';
-const LOCAL_DOCS_CUSTOMIZED_KEY = 'sandrino_docs_catalog_customized';
 
 export const DOC_ICON_OPTIONS: Array<{ key: DocIconKey; label: string }> = [
   { key: 'user-check', label: 'CV / Profil' },
@@ -54,20 +58,6 @@ function emitDocsCatalogUpdate(): void {
   }
 }
 
-function mergeWithDefaultCatalog(existing: DocsCatalogData): DocsCatalogData {
-  const existingCatIds = new Set(existing.categories.map((c) => c.id));
-  const existingTplIds = new Set(existing.templates.map((t) => t.id));
-  const missingCats = DEFAULT_DOCS_CATALOG.categories.filter((c) => !existingCatIds.has(c.id));
-  const missingTpls = DEFAULT_DOCS_CATALOG.templates.filter((t) => !existingTplIds.has(t.id));
-  if (missingCats.length === 0 && missingTpls.length === 0) {
-    return existing;
-  }
-  return {
-    categories: [...existing.categories, ...missingCats],
-    templates: [...existing.templates, ...missingTpls],
-  };
-}
-
 function readLocalCatalog(): DocsCatalogData {
   try {
     const raw = localStorage.getItem(LOCAL_DOCS_CATALOG_KEY);
@@ -78,7 +68,7 @@ function readLocalCatalog(): DocsCatalogData {
         Array.isArray(parsed.categories) &&
         Array.isArray(parsed.templates)
       ) {
-        return mergeWithDefaultCatalog(parsed as DocsCatalogData);
+        return parsed as DocsCatalogData;
       }
     }
   } catch {
@@ -87,12 +77,9 @@ function readLocalCatalog(): DocsCatalogData {
   return DEFAULT_DOCS_CATALOG;
 }
 
-function writeLocalCatalog(catalog: DocsCatalogData, markCustomized = false): void {
+function writeLocalCatalog(catalog: DocsCatalogData): void {
   try {
     localStorage.setItem(LOCAL_DOCS_CATALOG_KEY, JSON.stringify(catalog));
-    if (markCustomized) {
-      localStorage.setItem(LOCAL_DOCS_CUSTOMIZED_KEY, '1');
-    }
     emitDocsCatalogUpdate();
   } catch (err) {
     console.warn('Unable to store docs catalog in localStorage:', err);
@@ -103,28 +90,28 @@ async function syncCatalogToServer(
   catalog: DocsCatalogData,
   adminEmail: string
 ): Promise<void> {
-  const res = await fetch('/api/docs-catalog', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ adminEmail, catalog }),
-  });
-  if (!res.ok) {
-    const json = await res.json().catch(() => null);
-    throw new Error(json?.error || 'Impossible de synchroniser le catalogue sur le serveur.');
+  try {
+    await fetch('/api/docs-catalog', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adminEmail, catalog }),
+    });
+  } catch {
+    // non-fatal ephemeral cache sync
   }
 }
 
 async function syncCatalogToSupabase(catalog: DocsCatalogData, adminEmail: string): Promise<void> {
-  if (!isSupabaseAvailable()) return;
-  try {
-    await supabase.from('payment_settings').upsert({
-      id: 'docs_catalog',
-      settings: catalog,
-      updated_at: new Date().toISOString(),
-      updated_by: adminEmail,
-    });
-  } catch {
-    // non-fatal
+  const ready = await ensureSupabaseReady();
+  if (!ready || !isSupabaseAvailable()) return;
+  const { error } = await supabase.from('payment_settings').upsert({
+    id: 'docs_catalog',
+    settings: catalog,
+    updated_at: new Date().toISOString(),
+    updated_by: adminEmail,
+  });
+  if (error) {
+    throw new Error(formatSupabaseWriteError(error, 'le catalogue SANDRINO DOCS'));
   }
 }
 
@@ -134,13 +121,30 @@ export const docsCatalogService = {
   },
 
   async getCatalog(): Promise<DocsCatalogData> {
-    const isCustomizedLocally = (() => {
+    const ready = await ensureSupabaseReady();
+
+    if (ready && isSupabaseAvailable()) {
       try {
-        return localStorage.getItem(LOCAL_DOCS_CUSTOMIZED_KEY) === '1';
+        const { data, error } = await supabase
+          .from('payment_settings')
+          .select('settings')
+          .eq('id', 'docs_catalog')
+          .maybeSingle();
+
+        const remote = data?.settings;
+        if (
+          !error &&
+          remote &&
+          Array.isArray(remote.categories) &&
+          Array.isArray(remote.templates)
+        ) {
+          writeLocalCatalog(remote as DocsCatalogData);
+          return remote as DocsCatalogData;
+        }
       } catch {
-        return false;
+        // fallback below
       }
-    })();
+    }
 
     try {
       const res = await fetch('/api/docs-catalog', { cache: 'no-store' });
@@ -152,37 +156,12 @@ export const docsCatalogService = {
           Array.isArray(catalog.categories) &&
           Array.isArray(catalog.templates)
         ) {
-          if (isCustomizedLocally && localStorage.getItem(LOCAL_DOCS_CATALOG_KEY) !== null) {
-            return readLocalCatalog();
-          }
           writeLocalCatalog(catalog);
           return catalog as DocsCatalogData;
         }
       }
     } catch {
       // ignore and fall back below
-    }
-
-    if (isSupabaseAvailable() && !isCustomizedLocally) {
-      try {
-        const { data } = await supabase
-          .from('payment_settings')
-          .select('settings')
-          .eq('id', 'docs_catalog')
-          .maybeSingle();
-
-        const remote = data?.settings;
-        if (
-          remote &&
-          Array.isArray(remote.categories) &&
-          Array.isArray(remote.templates)
-        ) {
-          writeLocalCatalog(remote as DocsCatalogData);
-          return remote as DocsCatalogData;
-        }
-      } catch {
-        // fallback below
-      }
     }
 
     return readLocalCatalog();
@@ -198,13 +177,13 @@ export const docsCatalogService = {
   },
 
   async saveFullCatalog(catalog: DocsCatalogData, adminEmail = 'petitsandrino1@gmail.com'): Promise<DocsCatalogData> {
-    await syncCatalogToServer(catalog, adminEmail);
-    writeLocalCatalog(catalog, true);
     await syncCatalogToSupabase(catalog, adminEmail);
+    writeLocalCatalog(catalog);
+    await syncCatalogToServer(catalog, adminEmail);
     return catalog;
   },
 
-  async saveTemplate(template: DocTemplate, adminEmail = 'admin'): Promise<DocsCatalogData> {
+  async saveTemplate(template: DocTemplate, adminEmail = 'petitsandrino1@gmail.com'): Promise<DocsCatalogData> {
     const current = readLocalCatalog();
     const exists = current.templates.some((t) => t.id === template.id);
     const updatedTemplates = exists
@@ -217,7 +196,7 @@ export const docsCatalogService = {
     return await this.saveFullCatalog(next, adminEmail);
   },
 
-  async toggleTemplateActive(templateId: string, adminEmail = 'admin'): Promise<DocsCatalogData> {
+  async toggleTemplateActive(templateId: string, adminEmail = 'petitsandrino1@gmail.com'): Promise<DocsCatalogData> {
     const current = readLocalCatalog();
     const next: DocsCatalogData = {
       ...current,
@@ -228,7 +207,7 @@ export const docsCatalogService = {
     return await this.saveFullCatalog(next, adminEmail);
   },
 
-  async deleteTemplate(templateId: string, adminEmail = 'admin'): Promise<DocsCatalogData> {
+  async deleteTemplate(templateId: string, adminEmail = 'petitsandrino1@gmail.com'): Promise<DocsCatalogData> {
     const current = readLocalCatalog();
     const next: DocsCatalogData = {
       ...current,
@@ -237,7 +216,7 @@ export const docsCatalogService = {
     return await this.saveFullCatalog(next, adminEmail);
   },
 
-  async saveCategory(category: DocCategory, adminEmail = 'admin'): Promise<DocsCatalogData> {
+  async saveCategory(category: DocCategory, adminEmail = 'petitsandrino1@gmail.com'): Promise<DocsCatalogData> {
     const current = readLocalCatalog();
     const exists = current.categories.some((c) => c.id === category.id);
     const updatedCategories = exists
@@ -250,7 +229,7 @@ export const docsCatalogService = {
     return await this.saveFullCatalog(next, adminEmail);
   },
 
-  async deleteCategory(categoryId: string, adminEmail = 'admin'): Promise<DocsCatalogData> {
+  async deleteCategory(categoryId: string, adminEmail = 'petitsandrino1@gmail.com'): Promise<DocsCatalogData> {
     const current = readLocalCatalog();
     const next: DocsCatalogData = {
       categories: current.categories.filter((c) => c.id !== categoryId),
@@ -259,7 +238,8 @@ export const docsCatalogService = {
     return await this.saveFullCatalog(next, adminEmail);
   },
 
-  async resetToDefaults(adminEmail = 'admin'): Promise<DocsCatalogData> {
+  async resetToDefaults(adminEmail = 'petitsandrino1@gmail.com'): Promise<DocsCatalogData> {
     return await this.saveFullCatalog(DEFAULT_DOCS_CATALOG, adminEmail);
   },
 };
+

@@ -1,7 +1,8 @@
-import { supabase, isSupabaseAvailable } from './supabase';
+import { supabase, isSupabaseAvailable, ensureSupabaseReady } from './supabase';
 import {
   AdminDocGenStats,
   DocCustomizationSettings,
+  DocSectionImage,
   GeneratedDocument,
   MemberCreditSummary,
 } from '../types/sandrino';
@@ -80,6 +81,70 @@ function writeLocalGeneratedDocs(userId: string, docs: GeneratedDocument[]): voi
   } catch (err) {
     console.warn('Unable to save generated docs locally:', err);
   }
+}
+
+function packPresentationSettings(
+  settings?: DocCustomizationSettings,
+  sectionImages?: DocSectionImage[],
+  pageCount?: number
+): Record<string, any> | null {
+  if (
+    !settings &&
+    (!Array.isArray(sectionImages) || sectionImages.length === 0) &&
+    typeof pageCount !== 'number'
+  ) {
+    return null;
+  }
+  return {
+    ...(settings || {}),
+    ...(Array.isArray(sectionImages) ? { __sectionImages: sectionImages } : {}),
+    ...(typeof pageCount === 'number' ? { __pageCount: pageCount } : {}),
+  };
+}
+
+function unpackGeneratedDocRow(row: any): GeneratedDocument {
+  const rawSettings =
+    row.presentation_settings && typeof row.presentation_settings === 'object'
+      ? { ...row.presentation_settings }
+      : undefined;
+  let sectionImages: DocSectionImage[] | undefined;
+  let pageCount: number | undefined;
+
+  if (rawSettings) {
+    if (Array.isArray(rawSettings.__sectionImages)) {
+      sectionImages = rawSettings.__sectionImages as DocSectionImage[];
+    }
+    if (typeof rawSettings.__pageCount === 'number') {
+      pageCount = rawSettings.__pageCount;
+    }
+    delete rawSettings.__sectionImages;
+    delete rawSettings.__pageCount;
+  }
+
+  return {
+    id: row.id,
+    draftId: row.draft_id,
+    idempotencyKey: row.idempotency_key,
+    userId: row.user_id,
+    userEmail: row.user_email || undefined,
+    userName: row.user_name || undefined,
+    templateId: row.template_id,
+    templateName: row.template_name,
+    categoryId: row.category_id,
+    categoryName: row.category_name,
+    title: row.title,
+    sourceData: row.source_data || {},
+    generatedContent: row.generated_content,
+    disclaimerNote: row.disclaimer_note || undefined,
+    status: 'generated',
+    modelUsed: row.model_used || 'gemini-4-hydrogen',
+    visualModelId: row.visual_model_id || undefined,
+    presentationSettings: rawSettings as DocCustomizationSettings | undefined,
+    sectionImages,
+    pageCount,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at || undefined,
+  };
 }
 
 export class DocGenerationError extends Error {
@@ -187,7 +252,8 @@ export const docGenerationService = {
     writeLocalGeneratedDocs(params.userId, updated);
     window.dispatchEvent(new CustomEvent('sandrino:credits-updated'));
 
-    if (isSupabaseAvailable() && isValidUuid(params.userId)) {
+    const ready = await ensureSupabaseReady();
+    if (ready && isSupabaseAvailable() && isValidUuid(params.userId)) {
       try {
         await supabase.from('generated_documents').upsert({
           id: doc.id,
@@ -207,7 +273,11 @@ export const docGenerationService = {
           status: doc.status,
           model_used: doc.modelUsed,
           visual_model_id: doc.visualModelId || null,
-          presentation_settings: doc.presentationSettings || null,
+          presentation_settings: packPresentationSettings(
+            doc.presentationSettings,
+            doc.sectionImages,
+            doc.pageCount
+          ),
           created_at: doc.createdAt,
           updated_at: doc.updatedAt || doc.createdAt,
         });
@@ -259,6 +329,7 @@ export const docGenerationService = {
           generatedContent: params.generatedContent,
           visualModelId: params.visualModelId,
           presentationSettings: params.presentationSettings,
+          documentSnapshot: localMatch,
         }),
       });
 
@@ -304,7 +375,8 @@ export const docGenerationService = {
 
     this.clearUnsavedDocEdit(params.userId, params.docId);
 
-    if (isSupabaseAvailable() && isValidUuid(params.userId)) {
+    const ready = await ensureSupabaseReady();
+    if (ready && isSupabaseAvailable() && isValidUuid(params.userId)) {
       try {
         await supabase
           .from('generated_documents')
@@ -312,7 +384,11 @@ export const docGenerationService = {
             title: updatedDoc.title,
             generated_content: updatedDoc.generatedContent,
             visual_model_id: updatedDoc.visualModelId || null,
-            presentation_settings: updatedDoc.presentationSettings || null,
+            presentation_settings: packPresentationSettings(
+              updatedDoc.presentationSettings,
+              updatedDoc.sectionImages,
+              updatedDoc.pageCount
+            ),
             updated_at: updatedDoc.updatedAt || now,
           })
           .eq('id', params.docId)
@@ -324,6 +400,50 @@ export const docGenerationService = {
 
     window.dispatchEvent(new CustomEvent('sandrino:doc-activities-updated'));
     return updatedDoc;
+  },
+
+  async syncGeneratedDocSnapshot(doc: GeneratedDocument): Promise<void> {
+    if (!doc?.id || !doc?.userId) return;
+    const localList = readLocalGeneratedDocs(doc.userId);
+    const exists = localList.some((d) => d.id === doc.id);
+    const nextList = exists
+      ? localList.map((d) => (d.id === doc.id ? doc : d))
+      : [doc, ...localList];
+    writeLocalGeneratedDocs(doc.userId, nextList);
+
+    const ready = await ensureSupabaseReady();
+    if (ready && isSupabaseAvailable() && isValidUuid(doc.userId)) {
+      try {
+        await supabase.from('generated_documents').upsert({
+          id: doc.id,
+          draft_id: doc.draftId,
+          idempotency_key: doc.idempotencyKey,
+          user_id: doc.userId,
+          user_email: doc.userEmail || null,
+          user_name: doc.userName || null,
+          template_id: doc.templateId,
+          template_name: doc.templateName,
+          category_id: doc.categoryId,
+          category_name: doc.categoryName,
+          title: doc.title,
+          source_data: doc.sourceData,
+          generated_content: doc.generatedContent,
+          disclaimer_note: doc.disclaimerNote || null,
+          status: doc.status,
+          model_used: doc.modelUsed,
+          visual_model_id: doc.visualModelId || null,
+          presentation_settings: packPresentationSettings(
+            doc.presentationSettings,
+            doc.sectionImages,
+            doc.pageCount
+          ),
+          created_at: doc.createdAt,
+          updated_at: doc.updatedAt || new Date().toISOString(),
+        });
+      } catch {
+        // non-fatal
+      }
+    }
   },
 
   async renameGeneratedDoc(params: {
@@ -339,27 +459,42 @@ export const docGenerationService = {
       throw new DocGenerationError('Le nom du document ne peut pas être vide.', 'INVALID_TITLE');
     }
 
-    const res = await fetch(`/api/generated-docs/${encodeURIComponent(params.docId)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        userId: params.userId,
-        title: cleanTitle,
-        action: 'rename',
-      }),
-    });
-    if (res.status === 403) {
-      throw new DocGenerationError('Accès refusé sur ce document privé.', 'FORBIDDEN');
-    }
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.document) {
-      throw new DocGenerationError(
-        json?.error || 'Impossible de renommer ce document.',
-        'RENAME_FAILED'
-      );
+    const localMatch = readLocalGeneratedDocs(params.userId).find((d) => d.id === params.docId);
+    let updatedDoc: GeneratedDocument | null = null;
+
+    try {
+      const res = await fetch(`/api/generated-docs/${encodeURIComponent(params.docId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: params.userId,
+          title: cleanTitle,
+          action: 'rename',
+          documentSnapshot: localMatch,
+        }),
+      });
+      if (res.status === 403) {
+        throw new DocGenerationError('Accès refusé sur ce document privé.', 'FORBIDDEN');
+      }
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.document) {
+        updatedDoc = json.document as GeneratedDocument;
+      }
+    } catch (err: any) {
+      if (err instanceof DocGenerationError) throw err;
     }
 
-    const updatedDoc = json.document as GeneratedDocument;
+    if (!updatedDoc && localMatch) {
+      updatedDoc = {
+        ...localMatch,
+        title: cleanTitle,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+
+    if (!updatedDoc) {
+      throw new DocGenerationError('Impossible de renommer ce document.', 'RENAME_FAILED');
+    }
     const localList = readLocalGeneratedDocs(params.userId);
     const exists = localList.some((d) => d.id === updatedDoc.id);
     const nextList = exists
@@ -459,6 +594,25 @@ export const docGenerationService = {
   async listUserGeneratedDocs(userId: string): Promise<GeneratedDocument[]> {
     if (!userId) return [];
     const localDocs = readLocalGeneratedDocs(userId);
+    const ready = await ensureSupabaseReady();
+
+    if (ready && isSupabaseAvailable() && isValidUuid(userId)) {
+      try {
+        const { data, error } = await supabase
+          .from('generated_documents')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false });
+
+        if (!error && Array.isArray(data)) {
+          const mapped = data.map(unpackGeneratedDocRow);
+          writeLocalGeneratedDocs(userId, mapped);
+          return mapped;
+        }
+      } catch {
+        // fallback below
+      }
+    }
 
     try {
       const res = await fetch(`/api/generated-docs?userId=${encodeURIComponent(userId)}`, {
@@ -487,52 +641,31 @@ export const docGenerationService = {
       // ignore offline
     }
 
-    if (isSupabaseAvailable() && isValidUuid(userId)) {
-      try {
-        const { data, error } = await supabase
-          .from('generated_documents')
-          .select('*')
-          .eq('user_id', userId)
-          .order('created_at', { ascending: false });
-
-        if (!error && Array.isArray(data)) {
-          const mapped: GeneratedDocument[] = data.map((row: any) => ({
-            id: row.id,
-            draftId: row.draft_id,
-            idempotencyKey: row.idempotency_key,
-            userId: row.user_id,
-            userEmail: row.user_email || undefined,
-            userName: row.user_name || undefined,
-            templateId: row.template_id,
-            templateName: row.template_name,
-            categoryId: row.category_id,
-            categoryName: row.category_name,
-            title: row.title,
-            sourceData: row.source_data || {},
-            generatedContent: row.generated_content,
-            disclaimerNote: row.disclaimer_note || undefined,
-            status: 'generated',
-            modelUsed: row.model_used || 'gemini-4-hydrogen',
-            visualModelId: row.visual_model_id || undefined,
-            presentationSettings: row.presentation_settings || undefined,
-            createdAt: row.created_at,
-            updatedAt: row.updated_at || undefined,
-          }));
-          if (mapped.length > 0) {
-            writeLocalGeneratedDocs(userId, mapped);
-            return mapped;
-          }
-        }
-      } catch {
-        // fallback below
-      }
-    }
-
     return localDocs;
   },
 
   async getGeneratedDoc(docId: string, userId: string): Promise<GeneratedDocument | null> {
     if (!docId || !userId) return null;
+    const ready = await ensureSupabaseReady();
+
+    if (ready && isSupabaseAvailable() && isValidUuid(userId)) {
+      try {
+        const { data, error } = await supabase
+          .from('generated_documents')
+          .select('*')
+          .eq('id', docId)
+          .eq('user_id', userId)
+          .maybeSingle();
+
+        if (!error && data && data.user_id === userId) {
+          const doc = unpackGeneratedDocRow(data);
+          await this.syncGeneratedDocSnapshot(doc).catch(() => {});
+          return doc;
+        }
+      } catch {
+        // fallback below
+      }
+    }
 
     try {
       const res = await fetch(
@@ -555,44 +688,6 @@ export const docGenerationService = {
     const local = readLocalGeneratedDocs(userId).find((d) => d.id === docId);
     if (local && local.userId === userId) {
       return local;
-    }
-
-    if (isSupabaseAvailable() && isValidUuid(userId)) {
-      try {
-        const { data, error } = await supabase
-          .from('generated_documents')
-          .select('*')
-          .eq('id', docId)
-          .eq('user_id', userId)
-          .maybeSingle();
-
-        if (!error && data && data.user_id === userId) {
-          return {
-            id: data.id,
-            draftId: data.draft_id,
-            idempotencyKey: data.idempotency_key,
-            userId: data.user_id,
-            userEmail: data.user_email || undefined,
-            userName: data.user_name || undefined,
-            templateId: data.template_id,
-            templateName: data.template_name,
-            categoryId: data.category_id,
-            categoryName: data.category_name,
-            title: data.title,
-            sourceData: data.source_data || {},
-            generatedContent: data.generated_content,
-            disclaimerNote: data.disclaimer_note || undefined,
-            status: 'generated',
-            modelUsed: data.model_used || 'gemini-4-hydrogen',
-            visualModelId: data.visual_model_id || undefined,
-            presentationSettings: data.presentation_settings || undefined,
-            createdAt: data.created_at,
-            updatedAt: data.updated_at || undefined,
-          };
-        }
-      } catch {
-        // ignore
-      }
     }
 
     return null;

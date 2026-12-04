@@ -265,20 +265,6 @@ interface CatalogStore {
   docsCatalog: DocsCatalogData;
 }
 
-function mergeDefaultDocsCatalog(existing: DocsCatalogData): DocsCatalogData {
-  const existingCatIds = new Set(existing.categories.map((c) => c.id));
-  const existingTplIds = new Set(existing.templates.map((t) => t.id));
-  const missingCats = DEFAULT_DOCS_CATALOG.categories.filter((c) => !existingCatIds.has(c.id));
-  const missingTpls = DEFAULT_DOCS_CATALOG.templates.filter((t) => !existingTplIds.has(t.id));
-  if (missingCats.length === 0 && missingTpls.length === 0) {
-    return existing;
-  }
-  return {
-    categories: [...existing.categories, ...missingCats],
-    templates: [...existing.templates, ...missingTpls],
-  };
-}
-
 function readCatalogStore(): CatalogStore {
   try {
     if (fs.existsSync(CATALOG_FILE)) {
@@ -291,7 +277,7 @@ function readCatalogStore(): CatalogStore {
         products: Array.isArray(parsed.products) ? parsed.products : PRODUCTS,
         services: Array.isArray(parsed.services) ? parsed.services : SERVICES,
         docsCatalog: hasDocsCatalog
-          ? mergeDefaultDocsCatalog(parsed.docsCatalog)
+          ? parsed.docsCatalog
           : DEFAULT_DOCS_CATALOG,
       };
     }
@@ -351,6 +337,47 @@ function writeGeneratedDocsStore(docs: GeneratedDocument[]): void {
   } catch {
     // non-fatal
   }
+}
+
+function rehydrateGeneratedDocFromSnapshot(
+  docId: string,
+  cleanUserId: string,
+  snapshot: unknown
+): GeneratedDocument | undefined {
+  if (!snapshot || typeof snapshot !== 'object') return undefined;
+  const candidate = snapshot as Partial<GeneratedDocument>;
+  if (!candidate.id || candidate.id !== docId) return undefined;
+  if (!candidate.userId || candidate.userId !== cleanUserId) return undefined;
+  const restored: GeneratedDocument = {
+    id: candidate.id,
+    draftId: String(candidate.draftId || ''),
+    idempotencyKey: String(candidate.idempotencyKey || `rehydrated-${candidate.id}`),
+    userId: candidate.userId,
+    userEmail: candidate.userEmail,
+    userName: candidate.userName,
+    templateId: String(candidate.templateId || 'document'),
+    templateName: String(candidate.templateName || candidate.title || 'Document'),
+    categoryId: String(candidate.categoryId || 'general'),
+    categoryName: String(candidate.categoryName || 'Document'),
+    title: String(candidate.title || candidate.templateName || 'Document'),
+    sourceData:
+      candidate.sourceData && typeof candidate.sourceData === 'object' ? candidate.sourceData : {},
+    generatedContent: String(candidate.generatedContent || ''),
+    disclaimerNote: candidate.disclaimerNote,
+    status: 'generated',
+    modelUsed: String(candidate.modelUsed || 'gemini-2.5-flash'),
+    visualModelId: String(candidate.visualModelId || 'classic-exec'),
+    presentationSettings: candidate.presentationSettings,
+    sectionImages: Array.isArray(candidate.sectionImages) ? candidate.sectionImages : [],
+    pageCount: typeof candidate.pageCount === 'number' ? candidate.pageCount : 1,
+    creditsConsumed:
+      typeof candidate.creditsConsumed === 'number' ? candidate.creditsConsumed : 0,
+    createdAt: String(candidate.createdAt || new Date().toISOString()),
+    updatedAt: String(candidate.updatedAt || new Date().toISOString()),
+  };
+  generatedDocsStore = [restored, ...generatedDocsStore.filter((d) => d.id !== restored.id)];
+  writeGeneratedDocsStore(generatedDocsStore);
+  return restored;
 }
 
 function readGenLogsStore(): DocGenerationLog[] {
@@ -2166,7 +2193,9 @@ export async function createServerApp(): Promise<express.Express> {
       return;
     }
 
-    const existing = generatedDocsStore.find((d) => d.id === req.params.id);
+    const existing =
+      generatedDocsStore.find((d) => d.id === req.params.id) ||
+      rehydrateGeneratedDocFromSnapshot(req.params.id, cleanUserId, req.body?.documentSnapshot);
     if (!existing) {
       res.status(404).json({ ok: false, error: 'Document généré introuvable.' });
       return;
@@ -2343,7 +2372,9 @@ export async function createServerApp(): Promise<express.Express> {
       res.status(400).json({ ok: false, error: 'Identifiant membre requis.' });
       return;
     }
-    const existing = generatedDocsStore.find((d) => d.id === req.params.id);
+    const existing =
+      generatedDocsStore.find((d) => d.id === req.params.id) ||
+      rehydrateGeneratedDocFromSnapshot(req.params.id, cleanUserId, req.body?.documentSnapshot);
     if (!existing) {
       res.status(404).json({ ok: false, error: 'Document introuvable.' });
       return;
@@ -2414,7 +2445,9 @@ export async function createServerApp(): Promise<express.Express> {
       res.status(400).json({ ok: false, error: 'Identifiant membre requis.' });
       return;
     }
-    const existing = generatedDocsStore.find((d) => d.id === req.params.id);
+    const existing =
+      generatedDocsStore.find((d) => d.id === req.params.id) ||
+      rehydrateGeneratedDocFromSnapshot(req.params.id, cleanUserId, req.body?.documentSnapshot);
     if (!existing) {
       res.status(404).json({ ok: false, error: 'Document introuvable.' });
       return;
@@ -2499,7 +2532,9 @@ export async function createServerApp(): Promise<express.Express> {
       res.status(400).json({ ok: false, error: 'Identifiant membre requis.' });
       return;
     }
-    const existing = generatedDocsStore.find((d) => d.id === req.params.id);
+    const existing =
+      generatedDocsStore.find((d) => d.id === req.params.id) ||
+      rehydrateGeneratedDocFromSnapshot(req.params.id, cleanUserId, req.body?.documentSnapshot);
     if (!existing) {
       res.status(404).json({ ok: false, error: 'Document introuvable.' });
       return;
@@ -2611,7 +2646,9 @@ export async function createServerApp(): Promise<express.Express> {
       return;
     }
 
-    const existing = generatedDocsStore.find((d) => d.id === req.params.id);
+    const existing =
+      generatedDocsStore.find((d) => d.id === req.params.id) ||
+      rehydrateGeneratedDocFromSnapshot(req.params.id, cleanUserId, req.body?.documentSnapshot);
     if (!existing) {
       res.status(404).json({ ok: false, error: 'Document introuvable.' });
       return;
@@ -2948,7 +2985,9 @@ export async function createServerApp(): Promise<express.Express> {
       return;
     }
 
-    const existing = generatedDocsStore.find((d) => d.id === req.params.id);
+    const existing =
+      generatedDocsStore.find((d) => d.id === req.params.id) ||
+      rehydrateGeneratedDocFromSnapshot(req.params.id, cleanUserId, req.body?.documentSnapshot);
     if (!existing) {
       res.status(404).json({ ok: false, error: 'Document introuvable.' });
       return;

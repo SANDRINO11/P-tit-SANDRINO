@@ -1,4 +1,9 @@
-import { supabase, isSupabaseAvailable } from './supabase';
+import {
+  supabase,
+  isSupabaseAvailable,
+  ensureSupabaseReady,
+  formatSupabaseWriteError,
+} from './supabase';
 import {
   DEFAULT_DOC_PRESENTATION_MODELS,
   DocPresentationModel,
@@ -36,20 +41,9 @@ export const docPresentationService = {
   },
 
   async listModels(): Promise<DocPresentationModel[]> {
-    try {
-      const res = await fetch('/api/doc-presentations', { cache: 'no-store' });
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json?.models) && json.models.length > 0) {
-          writeLocalModels(json.models);
-          return json.models as DocPresentationModel[];
-        }
-      }
-    } catch {
-      // offline fallback
-    }
+    const ready = await ensureSupabaseReady();
 
-    if (isSupabaseAvailable()) {
+    if (ready && isSupabaseAvailable()) {
       try {
         const { data, error } = await supabase
           .from('doc_presentation_models')
@@ -76,6 +70,19 @@ export const docPresentationService = {
       }
     }
 
+    try {
+      const res = await fetch('/api/doc-presentations', { cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json?.models) && json.models.length > 0) {
+          writeLocalModels(json.models);
+          return json.models as DocPresentationModel[];
+        }
+      }
+    } catch {
+      // offline fallback
+    }
+
     return readLocalModels();
   },
 
@@ -87,47 +94,51 @@ export const docPresentationService = {
       throw new Error('Action réservée à l’administrateur SANDRINO.');
     }
 
-    const res = await fetch('/api/doc-presentations', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ adminEmail, models }),
-    });
-
-    if (res.status === 403) {
-      throw new Error('Accès administrateur refusé.');
+    const ready = await ensureSupabaseReady();
+    if (ready && isSupabaseAvailable()) {
+      const { error } = await supabase.from('doc_presentation_models').upsert(
+        models.map((m) => ({
+          id: m.id,
+          family: m.family,
+          name: m.name,
+          description: m.description,
+          layout_variant: m.layoutVariant,
+          default_font: m.defaultFont,
+          default_accent_color: m.defaultAccentColor,
+          is_active: m.isActive,
+          sort_order: m.sortOrder,
+          updated_at: new Date().toISOString(),
+        }))
+      );
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'les modèles de présentation'));
+      }
     }
 
     let finalModels = models;
-    if (res.ok) {
-      const json = await res.json();
-      if (Array.isArray(json?.models)) {
-        finalModels = json.models;
+    try {
+      const res = await fetch('/api/doc-presentations', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminEmail, models }),
+      });
+
+      if (res.status === 403) {
+        throw new Error('Accès administrateur refusé.');
       }
+
+      if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json?.models)) {
+          finalModels = json.models;
+        }
+      }
+    } catch (err: any) {
+      if (err?.message?.includes('Accès administrateur')) throw err;
     }
 
     writeLocalModels(finalModels);
-
-    if (isSupabaseAvailable()) {
-      try {
-        await supabase.from('doc_presentation_models').upsert(
-          finalModels.map((m) => ({
-            id: m.id,
-            family: m.family,
-            name: m.name,
-            description: m.description,
-            layout_variant: m.layoutVariant,
-            default_font: m.defaultFont,
-            default_accent_color: m.defaultAccentColor,
-            is_active: m.isActive,
-            sort_order: m.sortOrder,
-            updated_at: new Date().toISOString(),
-          }))
-        );
-      } catch {
-        // local + server already persisted
-      }
-    }
-
     return finalModels;
   },
 };
+

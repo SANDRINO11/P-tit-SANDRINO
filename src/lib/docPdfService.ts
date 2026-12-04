@@ -1,4 +1,4 @@
-import { supabase, isSupabaseAvailable } from './supabase';
+import { supabase, isSupabaseAvailable, ensureSupabaseReady } from './supabase';
 import {
   AdminPdfExportStats,
   DocCustomizationSettings,
@@ -6,6 +6,7 @@ import {
   ExportedPdfRecord,
   GeneratedDocument,
 } from '../types/sandrino';
+import { docGenerationService } from './docGenerationService';
 
 const PDF_EXPORTS_STORAGE_PREFIX = 'sandrino_pdf_exports_';
 
@@ -84,6 +85,7 @@ export const docPdfService = {
     generatedContent?: string;
     visualModelId?: string;
     presentationSettings?: DocCustomizationSettings;
+    documentSnapshot?: GeneratedDocument;
   }): Promise<{ exportRecord: ExportedPdfRecord; document: GeneratedDocument }> {
     if (!params.userId) {
       throw new PdfExportError(
@@ -106,6 +108,7 @@ export const docPdfService = {
             generatedContent: params.generatedContent,
             visualModelId: params.visualModelId,
             presentationSettings: params.presentationSettings,
+            documentSnapshot: params.documentSnapshot,
           }),
         }
       );
@@ -139,6 +142,9 @@ export const docPdfService = {
 
     const exportRecord = json.exportRecord as ExportedPdfRecord;
     const updatedDoc = json.document as GeneratedDocument;
+    if (updatedDoc) {
+      await docGenerationService.syncGeneratedDocSnapshot(updatedDoc).catch(() => {});
+    }
 
     // Téléchargement réel du fichier binaire PDF
     const downloadUrl = `/api/pdf-exports/${encodeURIComponent(exportRecord.id)}/download?userId=${encodeURIComponent(params.userId)}&fromExport=1`;
@@ -249,33 +255,9 @@ export const docPdfService = {
   async listUserPdfExports(userId: string): Promise<ExportedPdfRecord[]> {
     if (!userId) return [];
     const local = readLocalPdfExports(userId);
+    const ready = await ensureSupabaseReady();
 
-    try {
-      const res = await fetch(`/api/pdf-exports?userId=${encodeURIComponent(userId)}`, {
-        cache: 'no-store',
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json?.items)) {
-          const serverItems = (json.items as ExportedPdfRecord[]).filter(
-            (r) => r.userId === userId
-          );
-          const mergedMap = new Map<string, ExportedPdfRecord>();
-          [...serverItems, ...local].forEach((r) => {
-            if (!mergedMap.has(r.id)) mergedMap.set(r.id, r);
-          });
-          const merged = Array.from(mergedMap.values()).sort((a, b) =>
-            b.exportedAt.localeCompare(a.exportedAt)
-          );
-          writeLocalPdfExports(userId, merged);
-          return merged;
-        }
-      }
-    } catch {
-      // fallback below
-    }
-
-    if (isSupabaseAvailable() && isValidUuid(userId)) {
+    if (ready && isSupabaseAvailable() && isValidUuid(userId)) {
       try {
         const { data, error } = await supabase
           .from('pdf_exports')
@@ -302,14 +284,37 @@ export const docPdfService = {
             docUpdatedAt: row.doc_updated_at || undefined,
             exportedAt: row.exported_at,
           }));
-          if (mapped.length > 0) {
-            writeLocalPdfExports(userId, mapped);
-            return mapped;
-          }
+          writeLocalPdfExports(userId, mapped);
+          return mapped;
         }
       } catch {
-        // fallback local
+        // fallback below
       }
+    }
+
+    try {
+      const res = await fetch(`/api/pdf-exports?userId=${encodeURIComponent(userId)}`, {
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json?.items)) {
+          const serverItems = (json.items as ExportedPdfRecord[]).filter(
+            (r) => r.userId === userId
+          );
+          const mergedMap = new Map<string, ExportedPdfRecord>();
+          [...serverItems, ...local].forEach((r) => {
+            if (!mergedMap.has(r.id)) mergedMap.set(r.id, r);
+          });
+          const merged = Array.from(mergedMap.values()).sort((a, b) =>
+            b.exportedAt.localeCompare(a.exportedAt)
+          );
+          writeLocalPdfExports(userId, merged);
+          return merged;
+        }
+      }
+    } catch {
+      // fallback below
     }
 
     return local;

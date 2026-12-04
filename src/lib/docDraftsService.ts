@@ -1,4 +1,4 @@
-import { supabase, isSupabaseAvailable } from './supabase';
+import { supabase, isSupabaseAvailable, ensureSupabaseReady } from './supabase';
 import { DocDraft, DocDraftStatus } from '../types/sandrino';
 
 const STORAGE_PREFIX = 'sandrino_doc_drafts_';
@@ -42,37 +42,10 @@ export const docDraftsService = {
   async listUserDrafts(userId: string): Promise<DocDraft[]> {
     if (!userId) return [];
     const localDrafts = readLocalUserDrafts(userId);
+    const ready = await ensureSupabaseReady();
 
-    // 1. Server store (isolated by userId)
-    try {
-      const res = await fetch(`/api/doc-drafts?userId=${encodeURIComponent(userId)}`, {
-        cache: 'no-store',
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json?.items)) {
-          const serverItems = (json.items as DocDraft[]).filter((d) => d.userId === userId);
-          // Merge any local drafts not yet on server (keep newer updatedAt)
-          const mergedMap = new Map<string, DocDraft>();
-          [...serverItems, ...localDrafts].forEach((d) => {
-            const existing = mergedMap.get(d.id);
-            if (!existing || d.updatedAt > existing.updatedAt) {
-              mergedMap.set(d.id, d);
-            }
-          });
-          const merged = Array.from(mergedMap.values()).sort((a, b) =>
-            b.updatedAt.localeCompare(a.updatedAt)
-          );
-          writeLocalUserDrafts(userId, merged);
-          return merged;
-        }
-      }
-    } catch {
-      // ignore offline
-    }
-
-    // 2. Supabase (strictly filtered by user_id + RLS)
-    if (isSupabaseAvailable() && isValidUuid(userId)) {
+    // 1. Supabase (authoritative across devices/Vercel lambdas, filtered by user_id + RLS)
+    if (ready && isSupabaseAvailable() && isValidUuid(userId)) {
       try {
         const { data, error } = await supabase
           .from('doc_drafts')
@@ -95,14 +68,39 @@ export const docDraftsService = {
             updatedAt: row.updated_at,
             data: row.data || {},
           }));
-          if (mapped.length > 0) {
-            writeLocalUserDrafts(userId, mapped);
-            return mapped;
-          }
+          writeLocalUserDrafts(userId, mapped);
+          return mapped;
         }
       } catch {
         // fallback below
       }
+    }
+
+    // 2. Server store fallback (non-UUID or offline Supabase)
+    try {
+      const res = await fetch(`/api/doc-drafts?userId=${encodeURIComponent(userId)}`, {
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json?.items)) {
+          const serverItems = (json.items as DocDraft[]).filter((d) => d.userId === userId);
+          const mergedMap = new Map<string, DocDraft>();
+          [...serverItems, ...localDrafts].forEach((d) => {
+            const existing = mergedMap.get(d.id);
+            if (!existing || d.updatedAt > existing.updatedAt) {
+              mergedMap.set(d.id, d);
+            }
+          });
+          const merged = Array.from(mergedMap.values()).sort((a, b) =>
+            b.updatedAt.localeCompare(a.updatedAt)
+          );
+          writeLocalUserDrafts(userId, merged);
+          return merged;
+        }
+      }
+    } catch {
+      // ignore offline
     }
 
     return localDrafts;
@@ -110,32 +108,9 @@ export const docDraftsService = {
 
   async getUserDraft(draftId: string, userId: string): Promise<DocDraft | null> {
     if (!draftId || !userId) return null;
+    const ready = await ensureSupabaseReady();
 
-    // Check server with ownership enforcement
-    try {
-      const res = await fetch(
-        `/api/doc-drafts/${encodeURIComponent(draftId)}?userId=${encodeURIComponent(userId)}`,
-        { cache: 'no-store' }
-      );
-      if (res.status === 403) {
-        return null;
-      }
-      if (res.ok) {
-        const json = await res.json();
-        if (json?.draft && json.draft.userId === userId) {
-          return json.draft as DocDraft;
-        }
-      }
-    } catch {
-      // fallback below
-    }
-
-    const local = readLocalUserDrafts(userId).find((d) => d.id === draftId);
-    if (local && local.userId === userId) {
-      return local;
-    }
-
-    if (isSupabaseAvailable() && isValidUuid(userId)) {
+    if (ready && isSupabaseAvailable() && isValidUuid(userId)) {
       try {
         const { data, error } = await supabase
           .from('doc_drafts')
@@ -163,6 +138,30 @@ export const docDraftsService = {
       } catch {
         // ignore
       }
+    }
+
+    // Check server with ownership enforcement
+    try {
+      const res = await fetch(
+        `/api/doc-drafts/${encodeURIComponent(draftId)}?userId=${encodeURIComponent(userId)}`,
+        { cache: 'no-store' }
+      );
+      if (res.status === 403) {
+        return null;
+      }
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.draft && json.draft.userId === userId) {
+          return json.draft as DocDraft;
+        }
+      }
+    } catch {
+      // fallback below
+    }
+
+    const local = readLocalUserDrafts(userId).find((d) => d.id === draftId);
+    if (local && local.userId === userId) {
+      return local;
     }
 
     return null;

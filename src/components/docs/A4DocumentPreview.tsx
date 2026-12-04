@@ -719,9 +719,12 @@ export const A4DocumentPreview = ({
             }}
           >
             <img
-              src={`/api/doc-images/${encodeURIComponent(blk.image.id)}?userId=${encodeURIComponent(
-                userId
-              )}`}
+              src={
+                blk.image.dataUrl ||
+                `/api/doc-images/${encodeURIComponent(blk.image.id)}?userId=${encodeURIComponent(
+                  userId
+                )}`
+              }
               alt={blk.image.caption || blk.image.sectionHeading}
               className="mx-auto w-full max-w-[540px] h-auto rounded-lg object-contain bg-white"
             />
@@ -856,9 +859,12 @@ export const A4DocumentPreview = ({
         >
           {coverImage && userId ? (
             <img
-              src={`/api/doc-images/${encodeURIComponent(coverImage.id)}?userId=${encodeURIComponent(
-                userId
-              )}`}
+              src={
+                coverImage.dataUrl ||
+                `/api/doc-images/${encodeURIComponent(coverImage.id)}?userId=${encodeURIComponent(
+                  userId
+                )}`
+              }
               alt={displayDocTitle}
               className="absolute inset-0 w-full h-full object-cover"
             />
@@ -1096,9 +1102,12 @@ export const A4DocumentPreview = ({
                         }}
                       >
                         <img
-                          src={`/api/doc-images/${encodeURIComponent(coverImage.id)}?userId=${encodeURIComponent(
-                            userId
-                          )}`}
+                          src={
+                            coverImage.dataUrl ||
+                            `/api/doc-images/${encodeURIComponent(coverImage.id)}?userId=${encodeURIComponent(
+                              userId
+                            )}`
+                          }
                           alt="Illustration principale"
                           className="mx-auto w-full max-w-[540px] h-auto rounded-lg object-contain bg-white"
                         />

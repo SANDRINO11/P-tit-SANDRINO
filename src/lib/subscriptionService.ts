@@ -1,4 +1,9 @@
-import { supabase, isSupabaseAvailable } from './supabase';
+import {
+  supabase,
+  isSupabaseAvailable,
+  ensureSupabaseReady,
+  formatSupabaseWriteError,
+} from './supabase';
 import {
   AdminDocsPaymentsOverview,
   AdminDocsSubscriptionsOverview,
@@ -47,6 +52,38 @@ function dispatchCreditsUpdated(): void {
 
 export const subscriptionService = {
   async getAllPlans(includeInactive = false, adminEmail?: string): Promise<SubscriptionPlan[]> {
+    const ready = await ensureSupabaseReady();
+
+    if (ready && isSupabaseAvailable()) {
+      try {
+        const { data, error } = await supabase
+          .from('subscription_plans')
+          .select('*')
+          .order('sort_order', { ascending: true });
+
+        if (!error && Array.isArray(data) && data.length > 0) {
+          const mapped: SubscriptionPlan[] = data.map((row: any) => ({
+            id: row.id,
+            name: row.name,
+            price: Number(row.price) || 0,
+            credits: typeof row.credits === 'number' ? row.credits : 1,
+            validityDays: row.validity_days === null || row.validity_days === undefined ? null : Number(row.validity_days),
+            isSingleUse: Boolean(row.is_single_use),
+            isActive: row.is_active !== false,
+            description: row.description || '',
+            billingCycle: row.billing_cycle || '',
+            features: Array.isArray(row.features) ? row.features : [],
+            isHighlighted: Boolean(row.is_highlighted),
+            sortOrder: Number(row.sort_order) || 1,
+          }));
+          writeLocalPlans(mapped.filter((p) => p.isActive !== false));
+          return includeInactive ? mapped : mapped.filter((p) => p.isActive !== false);
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
     try {
       const params = new URLSearchParams();
       if (includeInactive && adminEmail) {
@@ -74,43 +111,49 @@ export const subscriptionService = {
   },
 
   async savePlan(plan: SubscriptionPlan, adminEmail: string): Promise<SubscriptionPlan> {
-    const res = await fetch('/api/admin/subscription-plans', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ adminEmail, plan }),
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.ok || !json?.plan) {
-      throw new Error(json?.error || "Impossible d'enregistrer la formule d'abonnement.");
-    }
+    const ready = await ensureSupabaseReady();
 
-    if (Array.isArray(json.plans)) {
-      writeLocalPlans(json.plans.filter((p: SubscriptionPlan) => p.isActive !== false));
-    }
-
-    if (isSupabaseAvailable()) {
-      try {
-        await supabase.from('subscription_plans').upsert({
-          id: json.plan.id,
-          name: json.plan.name,
-          price: json.plan.price,
-          credits: json.plan.credits,
-          validity_days: json.plan.validityDays,
-          is_single_use: Boolean(json.plan.isSingleUse),
-          is_active: Boolean(json.plan.isActive),
-          description: json.plan.description,
-          billing_cycle: json.plan.billingCycle,
-          features: json.plan.features,
-          is_highlighted: Boolean(json.plan.isHighlighted),
-          sort_order: json.plan.sortOrder || 1,
-          updated_at: new Date().toISOString(),
-        });
-      } catch {
-        // non-fatal
+    if (ready && isSupabaseAvailable()) {
+      const { error } = await supabase.from('subscription_plans').upsert({
+        id: plan.id,
+        name: plan.name,
+        price: plan.price,
+        credits: plan.credits,
+        validity_days: plan.validityDays,
+        is_single_use: Boolean(plan.isSingleUse),
+        is_active: Boolean(plan.isActive),
+        description: plan.description,
+        billing_cycle: plan.billingCycle,
+        features: plan.features,
+        is_highlighted: Boolean(plan.isHighlighted),
+        sort_order: plan.sortOrder || 1,
+        updated_at: new Date().toISOString(),
+      });
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, "cette formule d'abonnement"));
       }
     }
 
-    return json.plan as SubscriptionPlan;
+    try {
+      const res = await fetch('/api/admin/subscription-plans', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminEmail, plan }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok && Array.isArray(json.plans)) {
+        writeLocalPlans(json.plans.filter((p: SubscriptionPlan) => p.isActive !== false));
+        return (json.plan || plan) as SubscriptionPlan;
+      }
+    } catch {
+      // fallback local update below
+    }
+
+    const current = readLocalPlans();
+    const exists = current.some((p) => p.id === plan.id);
+    const updated = exists ? current.map((p) => (p.id === plan.id ? plan : p)) : [...current, plan];
+    writeLocalPlans(updated.filter((p) => p.isActive !== false));
+    return plan;
   },
 
   async getMemberCreditSummary(

@@ -119,3 +119,34 @@ export async function checkSupabaseHealth(): Promise<boolean> {
 
   return healthCheckPromise;
 }
+
+export async function ensureSupabaseReady(): Promise<boolean> {
+  if (isSupabaseAvailable()) return true;
+  return await checkSupabaseHealth();
+}
+
+export function formatSupabaseWriteError(err: unknown, contextLabel = 'cet élément'): string {
+  const anyErr = err as any;
+  const code = String(anyErr?.code || '');
+  const msg = String(anyErr?.message || anyErr || '').trim();
+  const lower = msg.toLowerCase();
+
+  if (
+    code === '42501' ||
+    lower.includes('row-level security') ||
+    lower.includes('permission denied') ||
+    lower.includes('not authorized') ||
+    anyErr?.status === 401 ||
+    anyErr?.status === 403
+  ) {
+    return `Impossible d'enregistrer ${contextLabel} dans la base Supabase : session administrateur expirée ou droits RLS insuffisants. Reconnectez-vous avec votre compte administrateur.`;
+  }
+  if (code === 'PGRST205' || code === '42P01' || lower.includes('does not exist')) {
+    return `Table Supabase introuvable pour ${contextLabel}. Exécutez le fichier SQL de structure dans votre projet Supabase.`;
+  }
+  if (isNetworkFetchError(err)) {
+    return `Connexion à Supabase impossible pour enregistrer ${contextLabel}. Vérifiez votre connexion internet et vos clés Vercel.`;
+  }
+  return msg || `Erreur Supabase lors de l'enregistrement de ${contextLabel}.`;
+}
+

@@ -267,6 +267,7 @@ export const SandrinoDocResult = () => {
         caption:
           slot.sectionHeading === '__COVER__' ? '' : `Illustration — ${slot.sectionHeading}`,
         imageDataUrl: dataUrl,
+        documentSnapshot: doc,
       });
       setDoc(updatedDoc);
       if (draftSettings.includeSectionImages === false) {
@@ -304,6 +305,7 @@ export const SandrinoDocResult = () => {
         sectionIndex: slot.sectionIndex,
         excerpt: slot.excerpt,
         bullets: slot.bullets,
+        documentSnapshot: doc,
       });
       setDoc(updatedDoc);
       if (draftSettings.includeSectionImages === false) {
@@ -334,6 +336,7 @@ export const SandrinoDocResult = () => {
         docId: doc.id,
         imageId,
         userId: user.id,
+        documentSnapshot: doc,
       });
       setDoc(updatedDoc);
       setImageStudioMessage({
@@ -433,6 +436,7 @@ export const SandrinoDocResult = () => {
         generatedContent: draftContent,
         visualModelId: draftSettings.visualModelId,
         presentationSettings: draftSettings,
+        documentSnapshot: doc,
       });
       setDoc(result.document);
       setIsDirty(false);
@@ -469,6 +473,7 @@ export const SandrinoDocResult = () => {
         generatedContent: draftContent,
         visualModelId: draftSettings.visualModelId,
         presentationSettings: draftSettings,
+        documentSnapshot: doc,
       });
       setDoc(result.document);
       setIsDirty(false);
@@ -1231,11 +1236,14 @@ export const SandrinoDocResult = () => {
                       {matchedImg ? (
                         <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-white h-32">
                           <img
-                            src={`/api/doc-images/${encodeURIComponent(
-                              matchedImg.id
-                            )}?userId=${encodeURIComponent(user.id)}&t=${encodeURIComponent(
-                              matchedImg.createdAt || ''
-                            )}`}
+                            src={
+                              matchedImg.dataUrl ||
+                              `/api/doc-images/${encodeURIComponent(
+                                matchedImg.id
+                              )}?userId=${encodeURIComponent(user.id)}&t=${encodeURIComponent(
+                                matchedImg.createdAt || ''
+                              )}`
+                            }
                             alt={slot.label}
                             className="w-full h-full object-cover"
                           />
@@ -1261,7 +1269,7 @@ export const SandrinoDocResult = () => {
                           <span>{matchedImg ? 'Remplacer par mon image' : 'Importer / Coller image'}</span>
                           <input
                             type="file"
-                            accept="image/png,image/jpeg,image/webp"
+                            accept="image/*"
                             disabled={isBusy}
                             className="hidden"
                             onChange={(e) => {

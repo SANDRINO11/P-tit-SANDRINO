@@ -1,8 +1,12 @@
-import { supabase, isSupabaseAvailable } from './supabase';
+import {
+  supabase,
+  isSupabaseAvailable,
+  ensureSupabaseReady,
+  formatSupabaseWriteError,
+} from './supabase';
 import { Service, SERVICES } from '../types/sandrino';
 
 const LOCAL_SERVICES_KEY = 'sandrino_services_catalog';
-const LOCAL_SERVICES_CUSTOMIZED_KEY = 'sandrino_services_customized';
 
 function emitCatalogUpdate(): void {
   try {
@@ -27,12 +31,9 @@ function readLocalServices(): Service[] {
   return SERVICES;
 }
 
-function writeLocalServices(items: Service[], markCustomized = false): void {
+function writeLocalServices(items: Service[]): void {
   try {
     localStorage.setItem(LOCAL_SERVICES_KEY, JSON.stringify(items));
-    if (markCustomized) {
-      localStorage.setItem(LOCAL_SERVICES_CUSTOMIZED_KEY, '1');
-    }
     emitCatalogUpdate();
   } catch (err) {
     console.warn('Unable to store services in localStorage:', err);
@@ -50,7 +51,11 @@ function fileToDataUrl(file: File): Promise<string> {
 
 async function compressCoverToDataUrl(file: File): Promise<string> {
   const rawUrl = await fileToDataUrl(file);
-  if (!file.type.startsWith('image/')) return rawUrl;
+  const looksLikeImage =
+    !file.type ||
+    file.type.startsWith('image/') ||
+    /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif)$/i.test(file.name);
+  if (!looksLikeImage) return rawUrl;
 
   return await new Promise((resolve) => {
     const img = new Image();
@@ -59,8 +64,8 @@ async function compressCoverToDataUrl(file: File): Promise<string> {
       let { width, height } = img;
       if (width > maxDim || height > maxDim) {
         const ratio = Math.min(maxDim / width, maxDim / height);
-        width = Math.round(width * ratio);
-        height = Math.round(height * ratio);
+        width = Math.max(1, Math.round(width * ratio));
+        height = Math.max(1, Math.round(height * ratio));
       }
       const canvas = document.createElement('canvas');
       canvas.width = width;
@@ -70,9 +75,11 @@ async function compressCoverToDataUrl(file: File): Promise<string> {
         resolve(rawUrl);
         return;
       }
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, width, height);
       ctx.drawImage(img, 0, 0, width, height);
       try {
-        resolve(canvas.toDataURL('image/jpeg', 0.82));
+        resolve(canvas.toDataURL('image/jpeg', 0.8));
       } catch {
         resolve(rawUrl);
       }
@@ -100,13 +107,30 @@ export const serviceService = {
   },
 
   async getAllServices(): Promise<Service[]> {
-    const isCustomizedLocally = (() => {
+    const ready = await ensureSupabaseReady();
+
+    if (ready && isSupabaseAvailable()) {
       try {
-        return localStorage.getItem(LOCAL_SERVICES_CUSTOMIZED_KEY) === '1';
+        const { data, error } = await supabase
+          .from('payment_settings')
+          .select('settings')
+          .eq('id', 'services_catalog')
+          .maybeSingle();
+
+        if (!error) {
+          if (data?.settings && Array.isArray(data.settings.items)) {
+            writeLocalServices(data.settings.items);
+            return data.settings.items as Service[];
+          }
+          if (data === null) {
+            writeLocalServices([]);
+            return [];
+          }
+        }
       } catch {
-        return false;
+        // fallback below
       }
-    })();
+    }
 
     try {
       const res = await fetch('/api/services', { cache: 'no-store' });
@@ -119,23 +143,6 @@ export const serviceService = {
       }
     } catch {
       // ignore and fall back below
-    }
-
-    if (isSupabaseAvailable() && !isCustomizedLocally) {
-      try {
-        const { data } = await supabase
-          .from('payment_settings')
-          .select('settings')
-          .eq('id', 'services_catalog')
-          .maybeSingle();
-
-        if (data?.settings && Array.isArray(data.settings.items)) {
-          writeLocalServices(data.settings.items);
-          return data.settings.items as Service[];
-        }
-      } catch {
-        // fallback below
-      }
     }
 
     return readLocalServices();
@@ -151,10 +158,11 @@ export const serviceService = {
       throw new Error('La couverture du service dépasse la limite de 10 Mo.');
     }
 
-    const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+    const ready = await ensureSupabaseReady();
+    const ext = (file.name.split('.').pop()?.toLowerCase() || 'jpg').replace(/[^a-z0-9]/g, '') || 'jpg';
     const path = `services/${serviceId}-${Date.now()}.${ext}`;
 
-    if (isSupabaseAvailable()) {
+    if (ready && isSupabaseAvailable()) {
       try {
         const { error: uploadErr } = await supabase.storage
           .from('product-covers')
@@ -174,49 +182,51 @@ export const serviceService = {
     return await compressCoverToDataUrl(file);
   },
 
-  async saveService(service: Service, adminEmail = 'admin'): Promise<Service> {
-    const current = readLocalServices();
+  async saveService(service: Service, adminEmail = 'petitsandrino1@gmail.com'): Promise<Service> {
+    const ready = await ensureSupabaseReady();
+    const current = ready && isSupabaseAvailable() ? await this.getAllServices() : readLocalServices();
     const exists = current.some((s) => s.id === service.id);
     const updated = exists
       ? current.map((s) => (s.id === service.id ? service : s))
       : [service, ...current];
-    writeLocalServices(updated, true);
 
-    await syncServicesToServer(updated, adminEmail);
-
-    if (isSupabaseAvailable()) {
-      try {
-        await supabase.from('payment_settings').upsert({
-          id: 'services_catalog',
-          settings: { items: updated },
-          updated_at: new Date().toISOString(),
-          updated_by: adminEmail,
-        });
-      } catch {
-        // non-fatal
+    if (ready && isSupabaseAvailable()) {
+      const { error } = await supabase.from('payment_settings').upsert({
+        id: 'services_catalog',
+        settings: { items: updated },
+        updated_at: new Date().toISOString(),
+        updated_by: adminEmail,
+      });
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'ce service'));
       }
     }
+
+    writeLocalServices(updated);
+    await syncServicesToServer(updated, adminEmail);
 
     return service;
   },
 
-  async deleteService(serviceId: string, adminEmail = 'admin'): Promise<void> {
-    const updated = readLocalServices().filter((s) => s.id !== serviceId);
-    writeLocalServices(updated, true);
+  async deleteService(serviceId: string, adminEmail = 'petitsandrino1@gmail.com'): Promise<void> {
+    const ready = await ensureSupabaseReady();
+    const current = ready && isSupabaseAvailable() ? await this.getAllServices() : readLocalServices();
+    const updated = current.filter((s) => s.id !== serviceId);
 
-    await syncServicesToServer(updated, adminEmail);
-
-    if (isSupabaseAvailable()) {
-      try {
-        await supabase.from('payment_settings').upsert({
-          id: 'services_catalog',
-          settings: { items: updated },
-          updated_at: new Date().toISOString(),
-          updated_by: adminEmail,
-        });
-      } catch {
-        // ignore
+    if (ready && isSupabaseAvailable()) {
+      const { error } = await supabase.from('payment_settings').upsert({
+        id: 'services_catalog',
+        settings: { items: updated },
+        updated_at: new Date().toISOString(),
+        updated_by: adminEmail,
+      });
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'la suppression de ce service'));
       }
     }
+
+    writeLocalServices(updated);
+    await syncServicesToServer(updated, adminEmail);
   },
 };
+

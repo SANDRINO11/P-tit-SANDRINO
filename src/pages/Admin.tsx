@@ -413,6 +413,7 @@ export const AdminPage = () => {
 
   const handleCoverFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setProductModalError(null);
     setUploadingCover(true);
@@ -455,6 +456,7 @@ export const AdminPage = () => {
     pageNumber: 1 | 2 | 3
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setProductModalError(null);
     setUploadingPreviewPage(pageNumber);
@@ -568,9 +570,14 @@ export const AdminPage = () => {
   };
 
   const handleDeleteProduct = async (id: string) => {
-    await productService.deleteProduct(id, user?.email || 'petitsandrino1@gmail.com');
-    setActionSuccessMsg('Produit supprimé du catalogue.');
-    await loadAdminData();
+    setActionErrorMsg(null);
+    try {
+      await productService.deleteProduct(id, user?.email || 'petitsandrino1@gmail.com');
+      setActionSuccessMsg('Produit supprimé du catalogue.');
+      await loadAdminData();
+    } catch (err: any) {
+      setActionErrorMsg(err?.message || 'Impossible de supprimer ce produit.');
+    }
   };
 
   const resetServiceForm = () => {
@@ -610,6 +617,7 @@ export const AdminPage = () => {
 
   const handleServiceCoverChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setActionErrorMsg(null);
     setUploadingServiceCover(true);
@@ -629,6 +637,7 @@ export const AdminPage = () => {
     e.preventDefault();
     if (!serviceForm.title.trim()) return;
     setSavingService(true);
+    setActionErrorMsg(null);
     try {
       const isEditing = Boolean(serviceForm.id && services.some((s) => s.id === serviceForm.id));
       const serviceId = serviceForm.id || `serv-${Date.now()}`;
@@ -653,24 +662,31 @@ export const AdminPage = () => {
         idealFor: serviceForm.idealFor.trim() || 'Entrepreneurs, porteurs de projets et professionnels.',
         whatsappGroupLink: serviceForm.whatsappGroupLink.trim() || undefined,
       };
-      await serviceService.saveService(item, user?.email || 'admin');
+      await serviceService.saveService(item, user?.email || 'petitsandrino1@gmail.com');
       resetServiceForm();
       setActionSuccessMsg(
         isEditing ? `Service « ${item.title} » mis à jour.` : `Service « ${item.title} » ajouté.`
       );
       await loadAdminData();
+    } catch (err: any) {
+      setActionErrorMsg(err?.message || "Impossible d'enregistrer ce service.");
     } finally {
       setSavingService(false);
     }
   };
 
   const handleDeleteService = async (id: string) => {
-    await serviceService.deleteService(id, user?.email || 'admin');
-    if (serviceForm.id === id) {
-      resetServiceForm();
+    setActionErrorMsg(null);
+    try {
+      await serviceService.deleteService(id, user?.email || 'petitsandrino1@gmail.com');
+      if (serviceForm.id === id) {
+        resetServiceForm();
+      }
+      setActionSuccessMsg('Service supprimé.');
+      await loadAdminData();
+    } catch (err: any) {
+      setActionErrorMsg(err?.message || 'Impossible de supprimer ce service.');
     }
-    setActionSuccessMsg('Service supprimé.');
-    await loadAdminData();
   };
 
   const handleSavePaymentSettings = async (e: React.FormEvent) => {

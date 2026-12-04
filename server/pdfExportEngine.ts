@@ -15,7 +15,7 @@ import {
   shouldUseCoverPage,
   shouldUseSectionPageBreaks,
 } from '../src/types/sandrino.js';
-import { getSectionImageBuffer } from './docImagesEngine.js';
+import { decodeDataUrlImage, getSectionImageBuffer } from './docImagesEngine.js';
 
 type PdfDocInstance = InstanceType<typeof PDFDocument>;
 
@@ -816,7 +816,11 @@ export async function generateDocumentPdfBufferWithMeta(params: {
     const heroH = Math.min(440, Math.max(320, Math.round(usableH * (leadBlocks.length > 0 ? 0.64 : 0.78))));
     const heroY = Math.max(marginPt + 12, marginPt + Math.round((usableH - heroH - (leadBlocks.length > 0 ? 90 : 0)) * 0.35));
 
-    const coverBuf = coverSectionImage ? getSectionImageBuffer(coverSectionImage.id, doc.userId) : null;
+    const coverBuf = coverSectionImage
+      ? getSectionImageBuffer(coverSectionImage.id, doc.userId) ||
+        decodeDataUrlImage(coverSectionImage.dataUrl)?.buffer ||
+        null
+      : null;
     const coverSubtitle =
       (settings.coverSubtitle || '').trim() ||
       [doc.categoryName, doc.templateName].filter(Boolean).join(' · ');
@@ -929,7 +933,10 @@ export async function generateDocumentPdfBufferWithMeta(params: {
   };
 
   const drawSectionImageCard = (img: DocSectionImage, x: number, width: number) => {
-    const pngBuf = getSectionImageBuffer(img.id, doc.userId);
+    const pngBuf =
+      getSectionImageBuffer(img.id, doc.userId) ||
+      decodeDataUrlImage(img.dataUrl)?.buffer ||
+      null;
     if (!pngBuf) return;
 
     const maxImgW = Math.min(width, width * 0.92);

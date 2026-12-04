@@ -34,6 +34,7 @@ import {
 } from '../src/types/sandrino.js';
 import {
   buildCompositeCoverPngBuffer,
+  decodeDataUrlImage,
   getSectionImageBinary,
   getSectionImageBuffer,
 } from './docImagesEngine.js';
@@ -316,7 +317,10 @@ export async function generateDocumentDocxBuffer(params: {
   const matchedImgIds = new Set<string>(coverImage ? [coverImage.id] : []);
 
   if (useCoverPage) {
-    const coverBinary = coverImage ? getSectionImageBinary(coverImage.id, doc.userId) : null;
+    const coverBinary = coverImage
+      ? getSectionImageBinary(coverImage.id, doc.userId) ||
+        decodeDataUrlImage(coverImage.dataUrl)
+      : null;
     const coverSubtitle =
       (settings.coverSubtitle || '').trim() ||
       [doc.categoryName, doc.templateName].filter(Boolean).join(' · ');
@@ -428,7 +432,10 @@ export async function generateDocumentDocxBuffer(params: {
       })
     );
     if (coverImage) {
-      const covBuf = getSectionImageBuffer(coverImage.id, doc.userId);
+      const covBuf =
+        getSectionImageBuffer(coverImage.id, doc.userId) ||
+        decodeDataUrlImage(coverImage.dataUrl)?.buffer ||
+        null;
       if (covBuf) {
         const covImgType: 'png' | 'jpg' =
           covBuf[0] === 0x89 && covBuf[1] === 0x50 && covBuf[2] === 0x4e && covBuf[3] === 0x47
@@ -583,7 +590,10 @@ export async function generateDocumentDocxBuffer(params: {
 
       const secImg = findSectionImage(h2Text);
       if (secImg) {
-        const secBuf = getSectionImageBuffer(secImg.id, doc.userId);
+        const secBuf =
+          getSectionImageBuffer(secImg.id, doc.userId) ||
+          decodeDataUrlImage(secImg.dataUrl)?.buffer ||
+          null;
         if (secBuf) {
           const secImgType: 'png' | 'jpg' =
             secBuf[0] === 0x89 && secBuf[1] === 0x50 && secBuf[2] === 0x4e && secBuf[3] === 0x47

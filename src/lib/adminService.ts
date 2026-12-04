@@ -864,15 +864,14 @@ export const adminService = {
     }
 
     if (isSupabaseAvailable()) {
-      try {
-        await supabase.from('payment_settings').upsert({
-          id: 'default',
-          settings: merged,
-          updated_at: new Date().toISOString(),
-          updated_by: adminUser.email,
-        });
-      } catch {
-        // non-fatal
+      const { error } = await supabase.from('payment_settings').upsert({
+        id: 'default',
+        settings: merged,
+        updated_at: new Date().toISOString(),
+        updated_by: adminUser.email,
+      });
+      if (error) {
+        throw new Error(error.message || "Erreur Supabase lors de la sauvegarde des paramètres Mobile Money.");
       }
     }
 

@@ -1,4 +1,4 @@
-import { supabase, isSupabaseAvailable } from './supabase';
+import { supabase, isSupabaseAvailable, ensureSupabaseReady } from './supabase';
 import {
   DEFAULT_PAYMENT_SETTINGS,
   PaymentSettings,
@@ -43,6 +43,30 @@ function writeLocalList<T>(key: string, items: T[]): void {
 
 export const deliveryService = {
   async getPaymentSettings(): Promise<PaymentSettings> {
+    const ready = await ensureSupabaseReady();
+
+    if (ready && isSupabaseAvailable()) {
+      try {
+        const { data, error } = await supabase
+          .from('payment_settings')
+          .select('settings')
+          .eq('id', 'default')
+          .maybeSingle();
+
+        if (!error && data?.settings) {
+          const merged = { ...DEFAULT_PAYMENT_SETTINGS, ...data.settings };
+          try {
+            localStorage.setItem(LOCAL_PAYMENT_SETTINGS_KEY, JSON.stringify(merged));
+          } catch {
+            // ignore
+          }
+          return merged;
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
     try {
       const res = await fetch('/api/payment-settings', { cache: 'no-store' });
       if (res.ok) {
@@ -59,24 +83,6 @@ export const deliveryService = {
       }
     } catch {
       // fallback below
-    }
-
-    if (isSupabaseAvailable()) {
-      try {
-        const { data } = await supabase
-          .from('payment_settings')
-          .select('settings')
-          .eq('id', 'default')
-          .maybeSingle();
-
-        if (data?.settings) {
-          const merged = { ...DEFAULT_PAYMENT_SETTINGS, ...data.settings };
-          localStorage.setItem(LOCAL_PAYMENT_SETTINGS_KEY, JSON.stringify(merged));
-          return merged;
-        }
-      } catch {
-        // fallback below
-      }
     }
 
     try {
@@ -291,6 +297,38 @@ export const deliveryService = {
   },
 
   async getMemberOrders(userId: string): Promise<Order[]> {
+    const ready = await ensureSupabaseReady();
+
+    if (ready && isSupabaseAvailable() && isValidUuid(userId)) {
+      try {
+        const { data, error } = await supabase
+          .from('orders')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false });
+
+        if (!error && Array.isArray(data)) {
+          const mapped: Order[] = data.map((o: any) => ({
+            id: o.id,
+            orderNumber: o.order_number,
+            userId: o.user_id,
+            items: Array.isArray(o.items) ? o.items : [],
+            totalAmount: Number(o.total_amount) || 0,
+            orderStatus: o.order_status || 'pending',
+            paymentStatus: o.payment_status || 'pending_payment',
+            paymentMethod: o.payment_method || undefined,
+            paymentDetails: o.payment_details || undefined,
+            createdAt: o.created_at,
+            updatedAt: o.updated_at,
+          }));
+          writeLocalList(LOCAL_ORDERS_KEY, mapped);
+          return mapped;
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
     let list: Order[] = [];
 
     try {
@@ -305,38 +343,6 @@ export const deliveryService = {
       }
     } catch {
       // ignore
-    }
-
-    if (isSupabaseAvailable() && isValidUuid(userId)) {
-      try {
-        const { data, error } = await supabase
-          .from('orders')
-          .select('*')
-          .eq('user_id', userId)
-          .order('created_at', { ascending: false });
-
-        if (!error && data) {
-          for (const o of data as any[]) {
-            if (!list.some((x) => x.orderNumber === o.order_number || x.id === o.id)) {
-              list.push({
-                id: o.id,
-                orderNumber: o.order_number,
-                userId: o.user_id,
-                items: Array.isArray(o.items) ? o.items : [],
-                totalAmount: Number(o.total_amount) || 0,
-                orderStatus: o.order_status || 'pending',
-                paymentStatus: o.payment_status || 'pending_payment',
-                paymentMethod: o.payment_method || undefined,
-                paymentDetails: o.payment_details || undefined,
-                createdAt: o.created_at,
-                updatedAt: o.updated_at,
-              });
-            }
-          }
-        }
-      } catch {
-        // ignore
-      }
     }
 
     const local = readLocalList<Order>(LOCAL_ORDERS_KEY).filter((o) => o.userId === userId);
@@ -354,15 +360,15 @@ export const deliveryService = {
       throw new Error('Vous ne pouvez supprimer que vos propres commandes.');
     }
 
-    const res = await fetch(
-      `/api/orders/${encodeURIComponent(order.id)}?userId=${encodeURIComponent(
-        userId
-      )}&orderNumber=${encodeURIComponent(order.orderNumber)}`,
-      { method: 'DELETE' }
-    );
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.ok) {
-      throw new Error(json?.error || 'Impossible de supprimer cette commande.');
+    try {
+      await fetch(
+        `/api/orders/${encodeURIComponent(order.id)}?userId=${encodeURIComponent(
+          userId
+        )}&orderNumber=${encodeURIComponent(order.orderNumber)}`,
+        { method: 'DELETE' }
+      );
+    } catch {
+      // non-fatal across Vercel lambdas; Supabase deletion below is authoritative
     }
 
     const nextOrders = readLocalList<Order>(LOCAL_ORDERS_KEY).filter(

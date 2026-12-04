@@ -1,8 +1,12 @@
-import { supabase, isSupabaseAvailable } from './supabase';
+import {
+  supabase,
+  isSupabaseAvailable,
+  ensureSupabaseReady,
+  formatSupabaseWriteError,
+} from './supabase';
 import { Product, PRODUCTS } from '../types/sandrino';
 
 const LOCAL_PRODUCTS_KEY = 'sandrino_products_catalog';
-const LOCAL_PRODUCTS_CUSTOMIZED_KEY = 'sandrino_products_customized';
 
 function emitCatalogUpdate(): void {
   try {
@@ -27,12 +31,9 @@ function readLocalProducts(): Product[] {
   return PRODUCTS;
 }
 
-function writeLocalProducts(items: Product[], markCustomized = false): void {
+function writeLocalProducts(items: Product[]): void {
   try {
     localStorage.setItem(LOCAL_PRODUCTS_KEY, JSON.stringify(items));
-    if (markCustomized) {
-      localStorage.setItem(LOCAL_PRODUCTS_CUSTOMIZED_KEY, '1');
-    }
     emitCatalogUpdate();
   } catch (err) {
     console.warn('Unable to store products in localStorage:', err);
@@ -50,7 +51,11 @@ function fileToDataUrl(file: File): Promise<string> {
 
 async function compressCoverToDataUrl(file: File): Promise<string> {
   const rawUrl = await fileToDataUrl(file);
-  if (!file.type.startsWith('image/')) return rawUrl;
+  const looksLikeImage =
+    !file.type ||
+    file.type.startsWith('image/') ||
+    /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif)$/i.test(file.name);
+  if (!looksLikeImage) return rawUrl;
 
   return await new Promise((resolve) => {
     const img = new Image();
@@ -59,8 +64,8 @@ async function compressCoverToDataUrl(file: File): Promise<string> {
       let { width, height } = img;
       if (width > maxDim || height > maxDim) {
         const ratio = Math.min(maxDim / width, maxDim / height);
-        width = Math.round(width * ratio);
-        height = Math.round(height * ratio);
+        width = Math.max(1, Math.round(width * ratio));
+        height = Math.max(1, Math.round(height * ratio));
       }
       const canvas = document.createElement('canvas');
       canvas.width = width;
@@ -70,9 +75,11 @@ async function compressCoverToDataUrl(file: File): Promise<string> {
         resolve(rawUrl);
         return;
       }
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, width, height);
       ctx.drawImage(img, 0, 0, width, height);
       try {
-        resolve(canvas.toDataURL('image/jpeg', 0.82));
+        resolve(canvas.toDataURL('image/jpeg', 0.8));
       } catch {
         resolve(rawUrl);
       }
@@ -100,30 +107,10 @@ export const productService = {
   },
 
   async getAllProducts(): Promise<Product[]> {
-    const isCustomizedLocally = (() => {
-      try {
-        return localStorage.getItem(LOCAL_PRODUCTS_CUSTOMIZED_KEY) === '1';
-      } catch {
-        return false;
-      }
-    })();
+    const ready = await ensureSupabaseReady();
 
-    // 1. Check server catalog endpoint (always authoritative for this deployment)
-    try {
-      const res = await fetch('/api/products', { cache: 'no-store' });
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json?.items)) {
-          writeLocalProducts(json.items);
-          return json.items as Product[];
-        }
-      }
-    } catch {
-      // ignore and fall back below
-    }
-
-    // 2. If Supabase is available and no pending local override, load from Supabase
-    if (isSupabaseAvailable() && !isCustomizedLocally) {
+    // 1. Supabase est la source de vérité permanente (survive aux redémarrages Vercel)
+    if (ready && isSupabaseAvailable()) {
       try {
         const { data, error } = await supabase
           .from('products')
@@ -149,14 +136,26 @@ export const productService = {
             explanationVideoUrl: p.explanation_video_url || undefined,
             previewPages: Array.isArray(p.preview_pages) ? p.preview_pages : undefined,
           }));
-          if (mapped.length > 0) {
-            writeLocalProducts(mapped);
-            return mapped;
-          }
+          writeLocalProducts(mapped);
+          return mapped;
         }
       } catch {
         // fallback below
       }
+    }
+
+    // 2. Fallback vers l'API serveur si Supabase est indisponible
+    try {
+      const res = await fetch('/api/products', { cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json?.items)) {
+          writeLocalProducts(json.items);
+          return json.items as Product[];
+        }
+      }
+    } catch {
+      // ignore and fall back below
     }
 
     return readLocalProducts();
@@ -182,10 +181,11 @@ export const productService = {
       throw new Error('L’image de couverture dépasse la limite de 10 Mo.');
     }
 
-    const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+    const ready = await ensureSupabaseReady();
+    const ext = (file.name.split('.').pop()?.toLowerCase() || 'jpg').replace(/[^a-z0-9]/g, '') || 'jpg';
     const path = `covers/${productId}-${Date.now()}.${ext}`;
 
-    if (isSupabaseAvailable()) {
+    if (ready && isSupabaseAvailable()) {
       try {
         const { error: uploadErr } = await supabase.storage
           .from('product-covers')
@@ -209,10 +209,11 @@ export const productService = {
     file: File,
     productId: string
   ): Promise<{ filePath: string; fileUrl?: string; fileName: string; fileSize: number }> {
+    const ready = await ensureSupabaseReady();
     const ext = file.name.split('.').pop()?.toLowerCase() || 'pdf';
     const storagePath = `products/${productId}.${ext}`;
 
-    if (isSupabaseAvailable()) {
+    if (ready && isSupabaseAvailable()) {
       try {
         const { error: uploadErr } = await supabase.storage
           .from('digital-products')
@@ -251,10 +252,11 @@ export const productService = {
     if (file.size > 10 * 1024 * 1024) {
       throw new Error("L'image de prévisualisation dépasse la limite de 10 Mo.");
     }
-    const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+    const ready = await ensureSupabaseReady();
+    const ext = (file.name.split('.').pop()?.toLowerCase() || 'jpg').replace(/[^a-z0-9]/g, '') || 'jpg';
     const path = `previews/${productId}-page${pageNumber}-${Date.now()}.${ext}`;
 
-    if (isSupabaseAvailable()) {
+    if (ready && isSupabaseAvailable()) {
       try {
         const { error: uploadErr } = await supabase.storage
           .from('product-covers')
@@ -275,61 +277,72 @@ export const productService = {
   },
 
   async saveProduct(product: Product, adminEmail = 'petitsandrino1@gmail.com'): Promise<Product> {
+    const ready = await ensureSupabaseReady();
+
+    if (ready && isSupabaseAvailable()) {
+      const basePayload = {
+        id: product.id,
+        name: product.name,
+        category: product.category,
+        short_description: product.shortDescription,
+        full_description: product.fullDescription,
+        price: product.price,
+        image: product.image,
+        format: product.format,
+        what_will_you_learn: product.whatWillYouLearn,
+        advantages: product.advantages,
+        file_url: product.fileUrl || null,
+        file_path: product.filePath || null,
+        file_name: product.fileName || null,
+        file_size: product.fileSize || null,
+        updated_at: new Date().toISOString(),
+      };
+      const { error } = await supabase.from('products').upsert({
+        ...basePayload,
+        explanation_video_url: product.explanationVideoUrl || null,
+        preview_pages: product.previewPages || [],
+      });
+      if (error) {
+        const msg = String(error.message || '').toLowerCase();
+        const isMissingOptionalCol =
+          error.code === '42703' ||
+          error.code === 'PGRST204' ||
+          msg.includes('explanation_video_url') ||
+          msg.includes('preview_pages');
+        if (isMissingOptionalCol) {
+          const retry = await supabase.from('products').upsert(basePayload);
+          if (retry.error) {
+            throw new Error(formatSupabaseWriteError(retry.error, 'ce produit'));
+          }
+        } else {
+          throw new Error(formatSupabaseWriteError(error, 'ce produit'));
+        }
+      }
+    }
+
     const list = readLocalProducts();
     const index = list.findIndex((p) => p.id === product.id);
     const updated =
       index >= 0 ? list.map((p, idx) => (idx === index ? product : p)) : [product, ...list];
-    writeLocalProducts(updated, true);
-
+    writeLocalProducts(updated);
     await syncProductsToServer(updated, adminEmail);
-
-    if (isSupabaseAvailable()) {
-      try {
-        const basePayload = {
-          id: product.id,
-          name: product.name,
-          category: product.category,
-          short_description: product.shortDescription,
-          full_description: product.fullDescription,
-          price: product.price,
-          image: product.image,
-          format: product.format,
-          what_will_you_learn: product.whatWillYouLearn,
-          advantages: product.advantages,
-          file_url: product.fileUrl || null,
-          file_path: product.filePath || null,
-          file_name: product.fileName || null,
-          file_size: product.fileSize || null,
-          updated_at: new Date().toISOString(),
-        };
-        const { error } = await supabase.from('products').upsert({
-          ...basePayload,
-          explanation_video_url: product.explanationVideoUrl || null,
-          preview_pages: product.previewPages || [],
-        });
-        if (error) {
-          await supabase.from('products').upsert(basePayload);
-        }
-      } catch {
-        // non-fatal local+server fallback kept
-      }
-    }
 
     return product;
   },
 
   async deleteProduct(productId: string, adminEmail = 'petitsandrino1@gmail.com'): Promise<void> {
-    const list = readLocalProducts().filter((p) => p.id !== productId);
-    writeLocalProducts(list, true);
+    const ready = await ensureSupabaseReady();
 
-    await syncProductsToServer(list, adminEmail);
-
-    if (isSupabaseAvailable()) {
-      try {
-        await supabase.from('products').delete().eq('id', productId);
-      } catch {
-        // ignore
+    if (ready && isSupabaseAvailable()) {
+      const { error } = await supabase.from('products').delete().eq('id', productId);
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'la suppression de ce produit'));
       }
     }
+
+    const list = readLocalProducts().filter((p) => p.id !== productId);
+    writeLocalProducts(list);
+    await syncProductsToServer(list, adminEmail);
   },
 };
+

@@ -968,6 +968,7 @@ export interface DocSectionImage {
   width: number;
   height: number;
   source: 'gemini-image' | 'gemini-vector' | 'editorial-render' | 'custom-upload';
+  dataUrl?: string;
   createdAt: string;
 }
 

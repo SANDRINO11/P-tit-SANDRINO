@@ -962,7 +962,10 @@ async function generateSingleRealImageWithGemini(
   ai: GoogleGenAI,
   visualPrompt: string,
   timeoutMs = 24000
-): Promise<{ buffer: Buffer; mimeType: 'image/png' | 'image/jpeg'; width: number; height: number } | null> {
+): Promise<{
+  image: { buffer: Buffer; mimeType: 'image/png' | 'image/jpeg'; width: number; height: number } | null;
+  lastError?: { status?: number; message: string; model: string };
+}> {
   const imageModels: Array<{ model: string; config: Record<string, any> }> = [
     {
       model: 'gemini-3.1-flash-lite-image',
@@ -974,13 +977,16 @@ async function generateSingleRealImageWithGemini(
     },
   ];
 
+  let lastError: { status?: number; message: string; model: string } | undefined;
+
   for (const candidate of imageModels) {
     try {
+      const promptText = `${visualPrompt}. Aspect ratio 16:9, ultra sharp realistic editorial photography or clean 3D illustration, clean composition, NO text, NO letters, NO words, NO title overlay, NO watermark.`;
       const genPromise = ai.models.generateContent({
         model: candidate.model,
-        contents: [
-          `${visualPrompt}. Aspect ratio 16:9, ultra sharp realistic editorial photography or clean 3D illustration, clean composition, NO text, NO letters, NO words, NO title overlay, NO watermark.`,
-        ],
+        contents: {
+          parts: [{ text: promptText }],
+        },
         config: candidate.config,
       });
 
@@ -1001,26 +1007,38 @@ async function generateSingleRealImageWithGemini(
             const mimeType: 'image/png' | 'image/jpeg' =
               rawMime.includes('jpeg') || rawMime.includes('jpg') ? 'image/jpeg' : 'image/png';
             const dims = readImageDimensions(buffer, mimeType);
-            return { buffer, mimeType, width: dims.width, height: dims.height };
+            return {
+              image: { buffer, mimeType, width: dims.width, height: dims.height },
+            };
           }
         }
       }
+      lastError = {
+        model: candidate.model,
+        message: 'Le modèle IA n’a renvoyé aucune image exploitable.',
+      };
     } catch (err: any) {
       const safeMsg = String(err?.message || '')
-        .slice(0, 180)
+        .slice(0, 220)
         .replace(/AIza[A-Za-z0-9_-]+/g, '[redacted]');
-      console.warn(`[AI][GeminiImage:${candidate.model}] status=${err?.status || 'none'} msg=${safeMsg}`);
+      const errStatus = typeof err?.status === 'number' ? err.status : undefined;
+      lastError = {
+        status: errStatus,
+        message: safeMsg,
+        model: candidate.model,
+      };
+      console.warn(`[AI][GeminiImage:${candidate.model}] status=${errStatus || 'none'} msg=${safeMsg}`);
       recordSystemError({
         category: 'ai',
         severity: 'warning',
         source: `generateSingleRealImageWithGemini:${candidate.model}`,
-        errorCode: `GEMINI_IMG_${err?.status || 'ERR'}`,
+        errorCode: `GEMINI_IMG_${errStatus || 'ERR'}`,
         message: `Échec génération image IA (${candidate.model})`,
         details: safeMsg,
       });
     }
   }
-  return null;
+  return { image: null, lastError };
 }
 
 /**
@@ -1106,8 +1124,8 @@ export async function generateSectionImagesForDocument(params: {
         batch.map(async (sec, offset) => {
           const idx = start + offset;
           const brief = findBrief(sec.heading, idx);
-          const img = await generateSingleRealImageWithGemini(ai, brief.imagePrompt);
-          return { idx, img };
+          const outcome = await generateSingleRealImageWithGemini(ai, brief.imagePrompt);
+          return { idx, img: outcome.image };
         })
       );
       for (const item of settled) {
@@ -1192,9 +1210,34 @@ export async function generateSingleRealImageForSlot(params: {
   };
 
   const ai = buildAiClient();
-  const raster = await generateSingleRealImageWithGemini(ai, chosenBrief.imagePrompt);
+  const outcome = await generateSingleRealImageWithGemini(ai, chosenBrief.imagePrompt);
+  const raster = outcome.image;
   if (!raster) {
-    return null;
+    const err = outcome.lastError;
+    const rawMsg = String(err?.message || '').toLowerCase();
+    if (err?.status === 429 || rawMsg.includes('quota') || rawMsg.includes('billing') || rawMsg.includes('resource_exhausted')) {
+      throw new Error(
+        'Quota ou facturation Gemini dépassé (HTTP 429) : la génération d’images IA nécessite une clé GEMINI_API_KEY avec facturation active sur Google AI Studio. Vous pouvez importer votre propre image PNG/JPG juste à côté.'
+      );
+    }
+    if (err?.status === 401 || err?.status === 403 || rawMsg.includes('api_key') || rawMsg.includes('permission')) {
+      throw new Error(
+        'Clé GEMINI_API_KEY invalide ou non autorisée pour les modèles d’images (HTTP 403). Vérifiez vos variables Vercel ou importez votre propre image PNG/JPG.'
+      );
+    }
+    if (err?.status === 404 || rawMsg.includes('not_found')) {
+      throw new Error(
+        'Modèle de génération d’image IA indisponible pour cette clé API. Vous pouvez importer votre propre image PNG/JPG juste à côté.'
+      );
+    }
+    if (rawMsg.includes('timeout')) {
+      throw new Error(
+        'Le moteur d’images IA a expiré (délai dépassé). Réessayez ou importez votre propre image PNG/JPG.'
+      );
+    }
+    throw new Error(
+      `Échec de la génération d’image IA${err?.status ? ` (HTTP ${err.status})` : ''}. Vous pouvez importer votre propre image PNG/JPG juste à côté.`
+    );
   }
 
   const caption = isCover
