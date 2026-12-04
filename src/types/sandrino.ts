@@ -332,7 +332,7 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
     "Composez *155*1*1*92395727*montant# sur votre ligne Moov Africa, confirmez l'envoi puis notez la référence de transaction.",
   whatsappNumber: '+22892395727',
   smsAlertNumber: '+22873278696',
-  supportEmail: 'petitsandrino1@gmail.com',
+  supportEmail: 'contact@sandrino.tg',
 };
 
 export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [

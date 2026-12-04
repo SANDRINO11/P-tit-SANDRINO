@@ -170,7 +170,7 @@ export const ProductPreOrderPreview: React.FC<ProductPreOrderPreviewProps> = ({
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-brand-green inline-flex items-center gap-1.5 mb-1">
                 <PlayCircle size={14} />
-                Démonstration avant achat
+                Présentation vidéo du produit
               </span>
               <h2 className="text-lg font-extrabold text-brand-navy uppercase tracking-tight">
                 Vidéo explicative : comment utiliser ce produit

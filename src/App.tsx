@@ -3,39 +3,65 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { Component, useEffect } from 'react';
+import React, { Component, Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { RefreshCw } from 'lucide-react';
+import { Loader2, RefreshCw } from 'lucide-react';
 import { MainLayout } from './components/layout/MainLayout';
 import { Home } from './pages/Home';
-import { About } from './pages/About';
-import { Domains } from './pages/Domains';
-import { Shop } from './pages/Shop';
-import { ProductDetail } from './pages/ProductDetail';
-import { Services } from './pages/Services';
-import { ServiceDetail } from './pages/ServiceDetail';
-import { SandrinoDocs } from './pages/SandrinoDocs';
-import { SandrinoDocsCatalog } from './pages/SandrinoDocsCatalog';
-import { SandrinoDocsAssistant } from './pages/SandrinoDocsAssistant';
-import { SandrinoDocPrepare } from './pages/SandrinoDocPrepare';
-import { SandrinoDocResult } from './pages/SandrinoDocResult';
-import { ReferralProgramPage } from './pages/ReferralProgramPage';
-import { SandrinoAffiliation } from './pages/SandrinoAffiliation';
-import { Subscriptions } from './pages/Subscriptions';
-import { Checkout } from './pages/Checkout';
-import { Login } from './pages/Login';
-import { Register } from './pages/Register';
-import { ResetPassword } from './pages/ResetPassword';
-import { Dashboard } from './pages/Dashboard';
-import { Contact } from './pages/Contact';
-import { Legal } from './pages/Legal';
-import { AdminPage } from './pages/Admin';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { AdminRoute } from './components/auth/AdminRoute';
 import { ScrollToTop } from './components/common/ScrollToTop';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { referralLoyaltyService } from './lib/referralLoyaltyService';
 import { affiliationService } from './lib/affiliationService';
+
+function lazyNamed<T extends Record<string, React.ComponentType<any>>, K extends keyof T>(
+  loader: () => Promise<T>,
+  exportName: K
+): React.LazyExoticComponent<T[K]> {
+  return lazy(async () => {
+    try {
+      const mod = await loader();
+      return { default: mod[exportName] };
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      const mod = await loader();
+      return { default: mod[exportName] };
+    }
+  });
+}
+
+const About = lazyNamed(() => import('./pages/About'), 'About');
+const Domains = lazyNamed(() => import('./pages/Domains'), 'Domains');
+const Shop = lazyNamed(() => import('./pages/Shop'), 'Shop');
+const ProductDetail = lazyNamed(() => import('./pages/ProductDetail'), 'ProductDetail');
+const Services = lazyNamed(() => import('./pages/Services'), 'Services');
+const ServiceDetail = lazyNamed(() => import('./pages/ServiceDetail'), 'ServiceDetail');
+const SandrinoDocs = lazyNamed(() => import('./pages/SandrinoDocs'), 'SandrinoDocs');
+const SandrinoDocsCatalog = lazyNamed(() => import('./pages/SandrinoDocsCatalog'), 'SandrinoDocsCatalog');
+const SandrinoDocsAssistant = lazyNamed(() => import('./pages/SandrinoDocsAssistant'), 'SandrinoDocsAssistant');
+const SandrinoDocPrepare = lazyNamed(() => import('./pages/SandrinoDocPrepare'), 'SandrinoDocPrepare');
+const SandrinoDocResult = lazyNamed(() => import('./pages/SandrinoDocResult'), 'SandrinoDocResult');
+const ReferralProgramPage = lazyNamed(() => import('./pages/ReferralProgramPage'), 'ReferralProgramPage');
+const SandrinoAffiliation = lazyNamed(() => import('./pages/SandrinoAffiliation'), 'SandrinoAffiliation');
+const Subscriptions = lazyNamed(() => import('./pages/Subscriptions'), 'Subscriptions');
+const Checkout = lazyNamed(() => import('./pages/Checkout'), 'Checkout');
+const Login = lazyNamed(() => import('./pages/Login'), 'Login');
+const Register = lazyNamed(() => import('./pages/Register'), 'Register');
+const ResetPassword = lazyNamed(() => import('./pages/ResetPassword'), 'ResetPassword');
+const Dashboard = lazyNamed(() => import('./pages/Dashboard'), 'Dashboard');
+const Contact = lazyNamed(() => import('./pages/Contact'), 'Contact');
+const Legal = lazyNamed(() => import('./pages/Legal'), 'Legal');
+const AdminPage = lazyNamed(() => import('./pages/Admin'), 'AdminPage');
+
+const PageLoader = () => (
+  <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 bg-brand-grey/40 px-6">
+    <Loader2 size={28} className="animate-spin text-brand-green" />
+    <p className="text-xs font-bold uppercase tracking-wider text-brand-navy/60">
+      Chargement...
+    </p>
+  </div>
+);
 
 interface RouteErrorBoundaryState {
   hasError: boolean;
@@ -163,57 +189,59 @@ export default function App() {
         <ReferralUrlCapture />
         <MainLayout>
           <RouteErrorBoundary>
-            <Routes>
-              <Route path="/" element={<Home />} />
-              <Route path="/about" element={<About />} />
-              <Route path="/domains" element={<Domains />} />
-              <Route path="/shop" element={<Shop />} />
-              <Route path="/shop/:id" element={<ProductDetail />} />
-              <Route path="/produit/:id" element={<ProductDetail />} />
-              <Route path="/services" element={<Services />} />
-              <Route path="/services/:id" element={<ServiceDetail />} />
-              <Route path="/docs" element={<SandrinoDocs />} />
-              <Route path="/docs/catalogue" element={<SandrinoDocsCatalog />} />
-              <Route path="/docs/assistant" element={<SandrinoDocsAssistant />} />
-              <Route path="/docs/creer/:docId" element={<SandrinoDocPrepare />} />
-              <Route path="/docs/document/:generatedId" element={<SandrinoDocResult />} />
-              <Route path="/parrainage" element={<ReferralProgramPage />} />
-              <Route path="/docs/parrainage" element={<ReferralProgramPage />} />
-              <Route path="/affiliation" element={<SandrinoAffiliation />} />
-              <Route path="/a/:code" element={<AffiliateShortRedirect />} />
-              <Route path="/subscriptions" element={<Subscriptions />} />
-              <Route path="/checkout" element={<Checkout />} />
-              <Route path="/contact" element={<Contact />} />
-              <Route path="/legal" element={<Legal />} />
-              <Route path="/login" element={<Login />} />
-              <Route path="/register" element={<Register />} />
-              <Route path="/reset-password" element={<ResetPassword />} />
-              <Route
-                path="/dashboard"
-                element={
-                  <ProtectedRoute>
-                    <Dashboard />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/profile"
-                element={
-                  <ProtectedRoute>
-                    <Dashboard />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/admin"
-                element={
-                  <AdminRoute>
-                    <AdminPage />
-                  </AdminRoute>
-                }
-              />
-              <Route path="*" element={<Home />} />
-            </Routes>
+            <Suspense fallback={<PageLoader />}>
+              <Routes>
+                <Route path="/" element={<Home />} />
+                <Route path="/about" element={<About />} />
+                <Route path="/domains" element={<Domains />} />
+                <Route path="/shop" element={<Shop />} />
+                <Route path="/shop/:id" element={<ProductDetail />} />
+                <Route path="/produit/:id" element={<ProductDetail />} />
+                <Route path="/services" element={<Services />} />
+                <Route path="/services/:id" element={<ServiceDetail />} />
+                <Route path="/docs" element={<SandrinoDocs />} />
+                <Route path="/docs/catalogue" element={<SandrinoDocsCatalog />} />
+                <Route path="/docs/assistant" element={<SandrinoDocsAssistant />} />
+                <Route path="/docs/creer/:docId" element={<SandrinoDocPrepare />} />
+                <Route path="/docs/document/:generatedId" element={<SandrinoDocResult />} />
+                <Route path="/parrainage" element={<ReferralProgramPage />} />
+                <Route path="/docs/parrainage" element={<ReferralProgramPage />} />
+                <Route path="/affiliation" element={<SandrinoAffiliation />} />
+                <Route path="/a/:code" element={<AffiliateShortRedirect />} />
+                <Route path="/subscriptions" element={<Subscriptions />} />
+                <Route path="/checkout" element={<Checkout />} />
+                <Route path="/contact" element={<Contact />} />
+                <Route path="/legal" element={<Legal />} />
+                <Route path="/login" element={<Login />} />
+                <Route path="/register" element={<Register />} />
+                <Route path="/reset-password" element={<ResetPassword />} />
+                <Route
+                  path="/dashboard"
+                  element={
+                    <ProtectedRoute>
+                      <Dashboard />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/profile"
+                  element={
+                    <ProtectedRoute>
+                      <Dashboard />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin"
+                  element={
+                    <AdminRoute>
+                      <AdminPage />
+                    </AdminRoute>
+                  }
+                />
+                <Route path="*" element={<Home />} />
+              </Routes>
+            </Suspense>
           </RouteErrorBoundary>
         </MainLayout>
       </Router>

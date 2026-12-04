@@ -14,7 +14,7 @@ const fastFetch: typeof fetch = (input, init = {}) => {
     return fetch(input, init);
   }
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 3000);
+  const timeout = setTimeout(() => controller.abort(), 6000);
   return fetch(input, { ...init, signal: controller.signal }).finally(() =>
     clearTimeout(timeout)
   );
@@ -59,36 +59,62 @@ export function isNetworkFetchError(err: unknown): boolean {
 
 export async function checkSupabaseHealth(): Promise<boolean> {
   if (!healthCheckPromise) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2000);
-    healthCheckPromise = fetch('/api/supabase-status', {
-      credentials: 'same-origin',
-      cache: 'no-store',
-      signal: controller.signal,
-    })
-      .then((res) => (res.ok ? res.json() : { configured: false, reachable: false }))
-      .then((json) => {
-        if (
-          !runtimeHydrated &&
-          json?.configured &&
-          json?.publicConfig?.url &&
-          json?.publicConfig?.anonKey
-        ) {
-          supabase = createClient(json.publicConfig.url, json.publicConfig.anonKey, {
-            global: { fetch: fastFetch },
-          });
-          isSupabaseConfigured = true;
-          runtimeHydrated = true;
-        }
-        const ok = Boolean(json?.configured && json?.reachable);
-        supabaseOnline = ok;
-        return ok;
+    if (isSupabaseConfigured && envSupabaseUrl && envSupabaseAnonKey) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4000);
+      healthCheckPromise = fetch(`${envSupabaseUrl}/auth/v1/health`, {
+        headers: { apikey: envSupabaseAnonKey },
+        signal: controller.signal,
       })
-      .catch(() => {
-        supabaseOnline = false;
-        return false;
+        .then((res) => {
+          const ok = res.status < 500;
+          supabaseOnline = ok;
+          return ok;
+        })
+        .catch(() => {
+          supabaseOnline = true;
+          return true;
+        })
+        .finally(() => clearTimeout(timer));
+    } else {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4500);
+      healthCheckPromise = fetch('/api/supabase-status', {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        signal: controller.signal,
       })
-      .finally(() => clearTimeout(timer));
+        .then(async (res) => {
+          if (!res.ok) {
+            healthCheckPromise = null;
+            return { configured: false, reachable: false };
+          }
+          return res.json();
+        })
+        .then((json) => {
+          if (
+            !runtimeHydrated &&
+            json?.configured &&
+            json?.publicConfig?.url &&
+            json?.publicConfig?.anonKey
+          ) {
+            supabase = createClient(json.publicConfig.url, json.publicConfig.anonKey, {
+              global: { fetch: fastFetch },
+            });
+            isSupabaseConfigured = true;
+            runtimeHydrated = true;
+          }
+          const ok = Boolean(json?.configured && json?.reachable);
+          supabaseOnline = ok;
+          return ok;
+        })
+        .catch(() => {
+          healthCheckPromise = null;
+          supabaseOnline = false;
+          return false;
+        })
+        .finally(() => clearTimeout(timer));
+    }
   }
 
   return healthCheckPromise;

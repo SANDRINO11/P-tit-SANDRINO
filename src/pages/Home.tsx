@@ -158,6 +158,7 @@ export const Home = () => {
             alt="SANDRINO Espace Professionnel"
             referrerPolicy="no-referrer"
             decoding="async"
+            fetchPriority="high"
             className="h-full w-full object-cover opacity-35"
           />
           <div className="absolute inset-0 bg-gradient-to-b from-brand-navy/85 via-brand-navy/70 to-brand-navy/95" />
@@ -550,7 +551,7 @@ export const Home = () => {
               className="relative aspect-video rounded-3xl overflow-hidden shadow-2xl border border-white/10 bg-slate-900"
             >
               <img
-                src="/assets/aistudio/7e6f3df8-0391-490d-a90c-74df06c6cbf1_22f71846.png"
+                src="/assets/sandrino-vision.jpg"
                 alt="Vision SANDRINO"
                 referrerPolicy="no-referrer"
                 loading="lazy"

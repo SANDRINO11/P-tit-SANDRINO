@@ -253,8 +253,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [session, setSession] = useState<Session | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [cloudActive, setCloudActive] = useState(false);
+  const [loading, setLoading] = useState(() => hasAnyStoredAuthSession() && !hasSessionIdleExpired());
+  const [cloudActive, setCloudActive] = useState(isSupabaseConfigured);
 
   const persistLocalSession = (nextUser: User, nextProfile: Profile) => {
     clearSessionExpiredNotice();
@@ -377,87 +377,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let active = true;
     let subscription: { unsubscribe: () => void } | null = null;
 
-    const initAuth = async () => {
-      const sessionPresentOnDisk = hasAnyStoredAuthSession();
-      const expiredOnArrival = sessionPresentOnDisk && hasSessionIdleExpired();
-
-      if (expiredOnArrival) {
-        markSessionExpiredNotice();
-        clearAllAuthSessionStorage();
-        setUser(null);
-        setProfile(null);
-        setSession(null);
-        if (isSupabaseConfigured) {
-          try {
-            await supabase.auth.signOut();
-          } catch {
-            // ignore offline error
-          }
-        }
-      }
-
-      if (!expiredOnArrival) {
-        // Restore cached local session immediately for fast UI render while checking cloud
-        restoreLocalSession();
-      }
-
-      const reachable = await checkSupabaseHealth();
-      if (!active) return;
-
-      const effectiveCloud = reachable && isSupabaseConfigured;
-      setCloudActive(effectiveCloud);
-
-      if (!effectiveCloud) {
-        if (!expiredOnArrival && hasAnyStoredAuthSession()) {
-          writeLastActivityAt();
-        }
-        setLoading(false);
-        return;
-      }
-
-      try {
-        const {
-          data: { session: initialSession },
-        } = await supabase.auth.getSession();
-
-        if (!active) return;
-
-        if (initialSession?.user && hasSessionIdleExpired()) {
-          markSessionExpiredNotice();
-          clearAllAuthSessionStorage();
-          try {
-            await supabase.auth.signOut();
-          } catch {
-            // ignore
-          }
-          if (!active) return;
-          setSession(null);
-          setUser(null);
-          setProfile(null);
-          setLoading(false);
-        } else {
-          setSession(initialSession);
-          setUser(initialSession?.user ?? null);
-          if (initialSession?.user) {
-            writeLastActivityAt();
-            setLoading(true);
-            await fetchProfile(initialSession.user.id, initialSession.user);
-          } else {
-            setLoading(false);
-          }
-        }
-      } catch (err) {
-        if (!active) return;
-        if (isNetworkFetchError(err)) {
-          markSupabaseOffline();
-          setCloudActive(false);
-          if (!expiredOnArrival) {
-            restoreLocalSession();
-          }
-        }
-        setLoading(false);
-      }
-
+    const attachAuthListener = () => {
+      if (subscription || !active) return;
       const authListener = supabase.auth.onAuthStateChange((event, nextSession) => {
         if (!active) return;
         if (event === 'SIGNED_OUT') {
@@ -493,7 +414,98 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       subscription = authListener.data.subscription;
     };
 
-    initAuth();
+    const syncCloudSession = async () => {
+      try {
+        const {
+          data: { session: initialSession },
+        } = await supabase.auth.getSession();
+
+        if (!active) return;
+
+        if (initialSession?.user && hasSessionIdleExpired()) {
+          markSessionExpiredNotice();
+          clearAllAuthSessionStorage();
+          supabase.auth.signOut().catch(() => {});
+          setSession(null);
+          setUser(null);
+          setProfile(null);
+          setLoading(false);
+        } else {
+          setSession(initialSession);
+          setUser(initialSession?.user ?? null);
+          if (initialSession?.user) {
+            writeLastActivityAt();
+            await fetchProfile(initialSession.user.id, initialSession.user);
+          } else {
+            setLoading(false);
+          }
+        }
+      } catch (err) {
+        if (!active) return;
+        if (isNetworkFetchError(err)) {
+          markSupabaseOffline();
+          setCloudActive(false);
+          restoreLocalSession();
+        }
+        setLoading(false);
+      }
+      attachAuthListener();
+    };
+
+    const initAuth = async () => {
+      const sessionPresentOnDisk = hasAnyStoredAuthSession();
+      const expiredOnArrival = sessionPresentOnDisk && hasSessionIdleExpired();
+
+      if (expiredOnArrival) {
+        markSessionExpiredNotice();
+        clearAllAuthSessionStorage();
+        setUser(null);
+        setProfile(null);
+        setSession(null);
+        setLoading(false);
+        if (isSupabaseConfigured) {
+          supabase.auth.signOut().catch(() => {});
+        }
+      } else if (sessionPresentOnDisk) {
+        // Restore cached local session immediately for instant UI render while syncing cloud
+        restoreLocalSession();
+      } else {
+        setLoading(false);
+      }
+
+      if (isSupabaseConfigured) {
+        setCloudActive(true);
+        if (!expiredOnArrival && sessionPresentOnDisk) {
+          await syncCloudSession();
+        } else {
+          attachAuthListener();
+        }
+        return;
+      }
+
+      // Runtime hydration from /api/supabase-status without blocking initial public page render
+      const reachable = await checkSupabaseHealth();
+      if (!active) return;
+
+      const effectiveCloud = reachable && isSupabaseConfigured;
+      setCloudActive(effectiveCloud);
+
+      if (!effectiveCloud) {
+        if (!expiredOnArrival && hasAnyStoredAuthSession()) {
+          writeLastActivityAt();
+        }
+        setLoading(false);
+        return;
+      }
+
+      if (!expiredOnArrival && sessionPresentOnDisk) {
+        await syncCloudSession();
+      } else {
+        attachAuthListener();
+      }
+    };
+
+    void initAuth();
 
     return () => {
       active = false;
@@ -661,7 +673,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw new Error('Veuillez saisir votre adresse e-mail et votre mot de passe.');
     }
 
-    if (cloudActive) {
+    let useCloud = cloudActive || isSupabaseConfigured;
+    if (!useCloud) {
+      const reachable = await checkSupabaseHealth();
+      useCloud = reachable && isSupabaseConfigured;
+      if (useCloud) {
+        setCloudActive(true);
+      }
+    }
+
+    if (useCloud) {
       setLoading(true);
       try {
         const { data, error: authError } = await supabase.auth.signInWithPassword({
@@ -761,7 +782,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const cleanName = params.fullName.trim();
     const cleanPhone = params.phone.trim();
 
-    if (cloudActive) {
+    let useCloud = cloudActive || isSupabaseConfigured;
+    if (!useCloud) {
+      const reachable = await checkSupabaseHealth();
+      useCloud = reachable && isSupabaseConfigured;
+      if (useCloud) {
+        setCloudActive(true);
+      }
+    }
+
+    if (useCloud) {
       try {
         const { data: authData, error: authError } = await supabase.auth.signUp({
           email: normalizedEmail,

@@ -216,7 +216,7 @@ export const Register = () => {
                     name="fullName"
                     value={formData.fullName}
                     onChange={handleChange}
-                    placeholder="Ex: Pétit SANDRINO"
+                    placeholder="Ex: Kofi Mensah"
                     className="w-full pl-12 pr-4 py-4 bg-brand-grey border-none rounded-2xl text-brand-navy focus:ring-2 focus:ring-brand-green/20 outline-none transition-all"
                   />
                 </div>
