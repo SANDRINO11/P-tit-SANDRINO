@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolveDataDirPath, resolveDataFilePath } from './runtimePaths';
+import { resolveDataDirPath, resolveDataFilePath } from './runtimePaths.js';
 import {
   AlignmentType,
   BorderStyle,
@@ -31,12 +31,12 @@ import {
   resolveReadableDocTextColor,
   shouldUseCoverPage,
   shouldUseSectionPageBreaks,
-} from '../src/types/sandrino';
+} from '../src/types/sandrino.js';
 import {
   buildCompositeCoverPngBuffer,
   getSectionImageBinary,
   getSectionImageBuffer,
-} from './docImagesEngine';
+} from './docImagesEngine.js';
 
 const EXTRA_EXPORTS_META_FILE = resolveDataFilePath('.sandrino-doc-exports-extra.json');
 const PRIVATE_EXTRA_EXPORTS_DIR = resolveDataDirPath('.sandrino-private-doc-exports');

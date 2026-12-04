@@ -5,7 +5,7 @@ import {
   AdminAffiliateReportsPayload,
   AffiliateWithdrawalReceiptPayload,
   DocsPaymentRequest,
-} from '../src/types/sandrino';
+} from '../src/types/sandrino.js';
 
 function resolveFonts(): { regular: string; bold: string; isBuiltin?: boolean } {
   const candidates = [

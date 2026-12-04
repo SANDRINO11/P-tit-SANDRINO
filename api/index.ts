@@ -8,7 +8,7 @@ export default async function handler(
 ): Promise<void> {
   try {
     if (!cachedAppPromise) {
-      cachedAppPromise = import('../server')
+      cachedAppPromise = import('../server.js')
         .then((mod) => mod.createServerApp())
         .catch((err) => {
           cachedAppPromise = null;

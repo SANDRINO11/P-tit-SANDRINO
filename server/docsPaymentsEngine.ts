@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolveDataDirPath, resolveDataFilePath } from './runtimePaths';
+import { resolveDataDirPath, resolveDataFilePath } from './runtimePaths.js';
 import {
   AdminDocsPaymentsOverview,
   DEFAULT_PAYMENT_SETTINGS,
@@ -11,18 +11,18 @@ import {
   MemberNotificationCategory,
   PaymentSettings,
   SubscriptionPlan,
-} from '../src/types/sandrino';
+} from '../src/types/sandrino.js';
 import {
   activateSubscriptionFromOrder,
   getPlanById,
   markPendingSubscriptionOrderRejected,
   registerPendingSubscriptionOrder,
-} from './docsCreditsEngine';
+} from './docsCreditsEngine.js';
 import {
   addAdminNotification,
   isMemberNotificationCategoryEnabled,
   upsertMemberRegistry,
-} from './docsNotificationsEngine';
+} from './docsNotificationsEngine.js';
 
 const PAYMENTS_STORE_FILE = resolveDataFilePath('.sandrino-docs-payments.json');
 const PAYMENT_SETTINGS_FILE = resolveDataFilePath('.sandrino-payment-settings.json');

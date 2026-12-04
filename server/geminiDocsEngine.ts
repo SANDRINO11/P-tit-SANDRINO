@@ -7,13 +7,13 @@ import {
   AiThinkingChoice,
   DocSectionImage,
   inferDocVisualFamily,
-} from '../src/types/sandrino';
-import { getAiConfig } from './aiAdminConfigEngine';
-import { recordSystemError } from './systemControlEngine';
+} from '../src/types/sandrino.js';
+import { getAiConfig } from './aiAdminConfigEngine.js';
+import { recordSystemError } from './systemControlEngine.js';
 import {
   replaceSlotSectionImageBuffer,
   saveSectionImageBuffer,
-} from './docImagesEngine';
+} from './docImagesEngine.js';
 
 const SENSITIVE_CATEGORIES = new Set([
   'entrepreneuriat-business',

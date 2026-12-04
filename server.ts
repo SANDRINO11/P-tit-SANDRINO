@@ -22,7 +22,7 @@ import {
   inferDocVisualFamily,
   calculateCreditsForPageCount,
   calculateMaxAffordablePages,
-} from './src/types/sandrino';
+} from './src/types/sandrino.js';
 import {
   generateDocumentFromPromptWithGemini,
   generateDocumentWithGemini,
@@ -32,7 +32,7 @@ import {
   isAiProviderConfigured,
   isGeminiConfigured,
   runAiAssistantWithGemini,
-} from './server/geminiDocsEngine';
+} from './server/geminiDocsEngine.js';
 import {
   checkAiRateLimitAndQuota,
   getAdminAiStats,
@@ -44,25 +44,25 @@ import {
   listMemberAiHistory,
   recordAiHistory,
   updateAiConfig,
-} from './server/aiAdminConfigEngine';
+} from './server/aiAdminConfigEngine.js';
 import {
   createAndStoreExtraDocExport,
   deleteExtraExportById,
   deleteExtraExportsForDoc,
   getAuthorizedExtraExportFile,
   listMemberExtraExports,
-} from './server/docExportFormatsEngine';
+} from './server/docExportFormatsEngine.js';
 import {
   deleteImagesByIds,
   deleteImagesForDoc,
   getAuthorizedDocImage,
   upsertCustomSectionImageFromDataUrl,
-} from './server/docImagesEngine';
+} from './server/docImagesEngine.js';
 import {
   buildPdfFileName,
   generateDocumentPdfBuffer,
   generateDocumentPdfBufferWithMeta,
-} from './server/pdfExportEngine';
+} from './server/pdfExportEngine.js';
 import {
   acquireUserGenerationLock,
   activateMemberPlanByAdmin,
@@ -82,7 +82,7 @@ import {
   renewMemberSubscriptionByAdmin,
   setMemberSubscriptionStatusByAdmin,
   upsertPlan,
-} from './server/docsCreditsEngine';
+} from './server/docsCreditsEngine.js';
 import {
   addServerMemberNotification,
   broadcastFeatureAnnouncementToMembers,
@@ -102,7 +102,7 @@ import {
   toggleServerMemberNotificationRead,
   updateServerPaymentSettings,
   validateDocsPaymentByAdmin,
-} from './server/docsPaymentsEngine';
+} from './server/docsPaymentsEngine.js';
 import {
   addAdminNotification,
   deleteMemberFromRegistry,
@@ -122,12 +122,12 @@ import {
   updateNotificationSettings,
   updateSupportMirrorStatus,
   upsertMemberRegistry,
-} from './server/docsNotificationsEngine';
+} from './server/docsNotificationsEngine.js';
 import {
   generateAffiliateProgramReportPdfBuffer,
   generateAffiliateWithdrawalReceiptPdfBuffer,
   generateValidatedPaymentReceiptPdfBuffer,
-} from './server/receiptPdfEngine';
+} from './server/receiptPdfEngine.js';
 import {
   countAllDownloadEvents,
   listAdminDocsActions,
@@ -136,7 +136,7 @@ import {
   recordAdminDocsAction,
   recordAdminDocsConsultation,
   recordDocActivity,
-} from './server/docsActivityEngine';
+} from './server/docsActivityEngine.js';
 import {
   addInternalNoteAdmin,
   createSupportTicketServer,
@@ -154,7 +154,7 @@ import {
   updateSupportCommSettings,
   updateSupportTicketAdmin,
   upsertAdminFaq,
-} from './server/docsSupportEngine';
+} from './server/docsSupportEngine.js';
 import {
   applyManualRewardCorrectionByAdmin,
   bindReferralOnRegistration,
@@ -173,14 +173,14 @@ import {
   trackReferralClick,
   updateLoyaltyProgramConfig,
   updateReferralProgramConfig,
-} from './server/referralLoyaltyEngine';
+} from './server/referralLoyaltyEngine.js';
 import {
   buildFullSystemBackupSnapshot,
   clearSystemErrors,
   recordSystemError,
   restoreSystemFromBackupSnapshot,
   runLiveSystemHealthAudit,
-} from './server/systemControlEngine';
+} from './server/systemControlEngine.js';
 import {
   AffiliationEngineError,
   addAffiliateDossierCommentByAdmin,
@@ -225,7 +225,7 @@ import {
   updateAffiliatePublicDisplayName,
   upsertAffiliateOfferRuleByAdmin,
   upsertAffiliatePersonalGoal,
-} from './server/affiliationEngine';
+} from './server/affiliationEngine.js';
 import type {
   AdminDocsActionCategory,
   AdminDocsDashboardPayload,
@@ -238,12 +238,12 @@ import type {
   MemberRegistryRecord,
   SupportTicketPriority,
   SupportTicketStatus,
-} from './src/types/sandrino';
+} from './src/types/sandrino.js';
 
 import {
   resolveDataDirPath,
   resolveDataFilePath,
-} from './server/runtimePaths';
+} from './server/runtimePaths.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -6751,7 +6751,7 @@ export async function createServerApp(): Promise<express.Express> {
     try {
       const format = String(req.query.format || 'csv').trim().toLowerCase();
       const rawType = String(req.query.reportType || 'summary').trim();
-      const reportType: import('./src/types/sandrino').AdminAffiliateReportType =
+      const reportType: import('./src/types/sandrino.js').AdminAffiliateReportType =
         rawType === 'affiliates' ||
         rawType === 'registrations' ||
         rawType === 'clicks' ||

@@ -1,12 +1,12 @@
 import fs from 'node:fs';
-import { resolveDataFilePath } from './runtimePaths';
+import { resolveDataFilePath } from './runtimePaths.js';
 import {
   AdminDocsActionCategory,
   AdminDocsActionLog,
   AdminDocsConsultationLog,
   DocActivityAction,
   DocActivityEvent,
-} from '../src/types/sandrino';
+} from '../src/types/sandrino.js';
 
 const ACTIVITIES_FILE = resolveDataFilePath('.sandrino-doc-activities.json');
 const ADMIN_CONSULT_FILE = resolveDataFilePath('.sandrino-docs-admin-consultations.json');

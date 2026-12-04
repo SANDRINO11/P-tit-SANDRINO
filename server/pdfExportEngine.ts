@@ -14,8 +14,8 @@ import {
   resolveReadableDocTextColor,
   shouldUseCoverPage,
   shouldUseSectionPageBreaks,
-} from '../src/types/sandrino';
-import { getSectionImageBuffer } from './docImagesEngine';
+} from '../src/types/sandrino.js';
+import { getSectionImageBuffer } from './docImagesEngine.js';
 
 type PdfDocInstance = InstanceType<typeof PDFDocument>;
 

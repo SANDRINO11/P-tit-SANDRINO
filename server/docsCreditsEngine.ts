@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { resolveDataFilePath } from './runtimePaths';
+import { resolveDataFilePath } from './runtimePaths.js';
 import {
   AdminDocsSubscriptionsOverview,
   BonusCreditGrant,
@@ -11,7 +11,7 @@ import {
   PendingSubscriptionOrder,
   SUBSCRIPTION_PLANS,
   SubscriptionPlan,
-} from '../src/types/sandrino';
+} from '../src/types/sandrino.js';
 
 const CREDITS_STORE_FILE = resolveDataFilePath('.sandrino-docs-credits.json');
 const SUBSCRIPTION_PLANS_FILE = resolveDataFilePath('.sandrino-subscription-plans.json');

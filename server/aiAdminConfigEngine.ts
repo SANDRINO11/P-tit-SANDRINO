@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { resolveDataFilePath } from './runtimePaths';
+import { resolveDataFilePath } from './runtimePaths.js';
 import {
   AI_ASSISTANT_ACTIONS,
   AI_AVAILABLE_MODELS,
@@ -11,7 +11,7 @@ import {
   AiRequestHistoryEntry,
   AiThinkingChoice,
   DEFAULT_AI_MODULE_CONFIG,
-} from '../src/types/sandrino';
+} from '../src/types/sandrino.js';
 
 const AI_CONFIG_FILE = resolveDataFilePath('.sandrino-ai-config.json');
 const AI_HISTORY_FILE = resolveDataFilePath('.sandrino-ai-history.json');

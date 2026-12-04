@@ -68,11 +68,11 @@ import {
   Product,
   Service,
   SubscriptionPlan,
-} from '../src/types/sandrino';
-import { resolveDataDirPath, resolveDataFilePath } from './runtimePaths';
-import { addServerMemberNotification } from './docsPaymentsEngine';
-import { addAdminNotification, upsertMemberRegistry } from './docsNotificationsEngine';
-import { recordAdminDocsAction } from './docsActivityEngine';
+} from '../src/types/sandrino.js';
+import { resolveDataDirPath, resolveDataFilePath } from './runtimePaths.js';
+import { addServerMemberNotification } from './docsPaymentsEngine.js';
+import { addAdminNotification, upsertMemberRegistry } from './docsNotificationsEngine.js';
+import { recordAdminDocsAction } from './docsActivityEngine.js';
 
 const AFFILIATIONS_FILE = resolveDataFilePath('.sandrino-affiliations.json');
 const AFFILIATE_LINKS_FILE = resolveDataFilePath('.sandrino-affiliate-links.json');

@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { resolveDataFilePath } from './runtimePaths';
+import { resolveDataFilePath } from './runtimePaths.js';
 import {
   AdminReferralLoyaltyOverview,
   LeaderboardSponsorEntry,
@@ -16,24 +16,24 @@ import {
   ReferralCodeRecord,
   ReferralProgramConfig,
   RewardHistoryEntry,
-} from '../src/types/sandrino';
+} from '../src/types/sandrino.js';
 import {
   adjustBonusCreditsByAdmin,
   getAdminSubscriptionsOverview,
   getMemberCreditsBreakdown,
   getPlans,
   grantBonusCredits,
-} from './docsCreditsEngine';
+} from './docsCreditsEngine.js';
 import {
   addServerMemberNotification,
   listAllDocsPaymentsAdmin,
-} from './docsPaymentsEngine';
+} from './docsPaymentsEngine.js';
 import {
   addAdminNotification,
   getMemberRegistryRecord,
   listMembersRegistry,
   upsertMemberRegistry,
-} from './docsNotificationsEngine';
+} from './docsNotificationsEngine.js';
 
 const REFERRAL_CONFIG_FILE = resolveDataFilePath('.sandrino-referral-config.json');
 const LOYALTY_CONFIG_FILE = resolveDataFilePath('.sandrino-loyalty-config.json');

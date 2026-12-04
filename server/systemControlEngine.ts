@@ -3,13 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import PDFDocument from 'pdfkit';
 import { Document as DocxDocument, Packer, Paragraph, TextRun } from 'docx';
-import type { AiModuleConfig, DocGenerationLog } from '../src/types/sandrino';
-import { getServerPaymentSettings, listAllDocsPaymentsAdmin } from './docsPaymentsEngine';
+import type { AiModuleConfig, DocGenerationLog } from '../src/types/sandrino.js';
+import { getServerPaymentSettings, listAllDocsPaymentsAdmin } from './docsPaymentsEngine.js';
 import {
   DATA_ROOT_DIR as ROOT_DIR,
   resolveDataDirPath,
   resolveDataFilePath,
-} from './runtimePaths';
+} from './runtimePaths.js';
 
 const SYSTEM_ERRORS_FILE = resolveDataFilePath('.sandrino-system-errors.json');
 const SYSTEM_META_FILE = resolveDataFilePath('.sandrino-system-meta.json');

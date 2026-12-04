@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { DocSectionImage } from '../src/types/sandrino';
-import { resolveDataDirPath, resolveDataFilePath } from './runtimePaths';
+import { DocSectionImage } from '../src/types/sandrino.js';
+import { resolveDataDirPath, resolveDataFilePath } from './runtimePaths.js';
 
 const requireFromHere = createRequire(import.meta.url);
 function loadResvgClass(): any {

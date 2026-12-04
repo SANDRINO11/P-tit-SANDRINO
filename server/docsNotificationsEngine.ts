@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { resolveDataFilePath } from './runtimePaths';
+import { resolveDataFilePath } from './runtimePaths.js';
 import {
   AdminNotification,
   AdminNotificationType,
@@ -11,7 +11,7 @@ import {
   MemberRegistryRecord,
   NotificationSettings,
   SupportTicketMirror,
-} from '../src/types/sandrino';
+} from '../src/types/sandrino.js';
 
 const ADMIN_NOTIFS_FILE = resolveDataFilePath('.sandrino-admin-notifications.json');
 const NOTIF_SETTINGS_FILE = resolveDataFilePath('.sandrino-notification-settings.json');

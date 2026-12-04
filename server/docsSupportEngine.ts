@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolveDataDirPath, resolveDataFilePath } from './runtimePaths';
+import { resolveDataDirPath, resolveDataFilePath } from './runtimePaths.js';
 import {
   DOCS_SUPPORT_CATEGORIES,
   FAQ_CATEGORIES,
@@ -9,16 +9,16 @@ import {
   SupportInternalNote,
   SupportTicketPriority,
   SupportTicketStatus,
-} from '../src/types/sandrino';
+} from '../src/types/sandrino.js';
 import {
   addAdminNotification,
   mirrorSupportTicketCreated,
   updateSupportMirrorStatus,
-} from './docsNotificationsEngine';
+} from './docsNotificationsEngine.js';
 import {
   addServerMemberNotification,
   getServerPaymentSettings,
-} from './docsPaymentsEngine';
+} from './docsPaymentsEngine.js';
 
 const SUPPORT_TICKETS_FILE = resolveDataFilePath('.sandrino-support-tickets.json');
 const SUPPORT_MESSAGES_FILE = resolveDataFilePath('.sandrino-support-messages.json');
