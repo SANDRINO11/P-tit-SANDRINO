@@ -325,28 +325,84 @@ export async function generateDocumentDocxBuffer(params: {
       (settings.authorName || '').trim() ||
       (doc.userName || '').trim();
 
-    const compositeCoverPng = buildCompositeCoverPngBuffer({
-      coverBuf: coverBinary?.buffer || null,
-      coverMimeType: coverBinary?.mimeType || 'image/png',
-      title: doc.title || doc.templateName,
-      subtitle: coverSubtitle,
-      author: coverAuthor,
-      accentHex: `#${safeAccent}`,
-    });
+    let compositeCoverPng: Buffer | null = null;
+    try {
+      compositeCoverPng = buildCompositeCoverPngBuffer({
+        coverBuf: coverBinary?.buffer || null,
+        coverMimeType: coverBinary?.mimeType || 'image/png',
+        title: doc.title || doc.templateName,
+        subtitle: coverSubtitle,
+        author: coverAuthor,
+        accentHex: `#${safeAccent}`,
+      });
+    } catch {
+      compositeCoverPng = coverBinary?.buffer || null;
+    }
 
-    children.push(
-      new Paragraph({
-        alignment: AlignmentType.CENTER,
-        spacing: { before: 320, after: 320 },
-        children: [
-          new ImageRun({
-            data: compositeCoverPng,
-            type: 'png',
-            transformation: { width: 580, height: 348 },
-          }),
-        ],
-      })
-    );
+    if (compositeCoverPng && compositeCoverPng.length > 0) {
+      children.push(
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 320, after: 320 },
+          children: [
+            new ImageRun({
+              data: compositeCoverPng,
+              type: coverBinary?.mimeType === 'image/jpeg' && compositeCoverPng === coverBinary.buffer ? 'jpg' : 'png',
+              transformation: { width: 580, height: 348 },
+            }),
+          ],
+        })
+      );
+    } else {
+      children.push(
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 420, after: 140 },
+          children: [
+            new TextRun({
+              text: (doc.title || doc.templateName).toUpperCase(),
+              bold: true,
+              size: 40,
+              color: safeAccent,
+              font: fontName,
+            }),
+          ],
+        }),
+        ...(coverSubtitle
+          ? [
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { before: 60, after: 120 },
+                children: [
+                  new TextRun({
+                    text: coverSubtitle,
+                    size: 24,
+                    color: '475569',
+                    font: fontName,
+                  }),
+                ],
+              }),
+            ]
+          : []),
+        ...(coverAuthor
+          ? [
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { before: 60, after: 280 },
+                children: [
+                  new TextRun({
+                    text: `Préparé par : ${coverAuthor}`,
+                    italics: true,
+                    size: 22,
+                    color: '0F172A',
+                    font: fontName,
+                  }),
+                ],
+              }),
+            ]
+          : [])
+      );
+    }
   } else {
     // En-tête propre sans sous-titre ni nom d'auteur
     children.push(

@@ -4,8 +4,11 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const CANDIDATE_DIR = path.resolve(__dirname, '..');
 
-export const PROJECT_ROOT_DIR = path.resolve(__dirname, '..');
+export const PROJECT_ROOT_DIR = fs.existsSync(path.resolve(process.cwd(), 'package.json'))
+  ? process.cwd()
+  : CANDIDATE_DIR;
 export const IS_VERCEL_RUNTIME = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
 export const DATA_ROOT_DIR = IS_VERCEL_RUNTIME
   ? path.resolve('/tmp', 'sandrino-data')

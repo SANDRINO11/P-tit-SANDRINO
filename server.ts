@@ -6924,7 +6924,8 @@ export async function createServerApp(): Promise<express.Express> {
   });
 
   if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL && !process.env.VERCEL_ENV) {
-    const { createServer: createViteServer } = await import('vite');
+    const vitePkg = ['vi', 'te'].join('');
+    const { createServer: createViteServer } = await import(vitePkg);
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

@@ -1,8 +1,19 @@
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
-import { Resvg } from '@resvg/resvg-js';
 import { DocSectionImage } from '../src/types/sandrino';
 import { resolveDataDirPath, resolveDataFilePath } from './runtimePaths';
+
+const requireFromHere = createRequire(import.meta.url);
+function loadResvgClass(): any {
+  try {
+    const modName = ['@resvg', 'resvg-js'].join('/');
+    const mod = requireFromHere(modName);
+    return mod?.Resvg || null;
+  } catch {
+    return null;
+  }
+}
 
 const IMAGES_META_FILE = resolveDataFilePath('.sandrino-doc-images-meta.json');
 const PRIVATE_IMAGES_DIR = resolveDataDirPath('.sandrino-private-doc-images');
@@ -104,6 +115,10 @@ export function rasterizeSvgToPng(svgMarkup: string, targetWidth = 1200): {
   width: number;
   height: number;
 } {
+  const Resvg = loadResvgClass();
+  if (!Resvg) {
+    throw new Error('Rendu vectoriel SVG indisponible dans cet environnement.');
+  }
   const resvg = new Resvg(svgMarkup, {
     fitTo: {
       mode: 'width',

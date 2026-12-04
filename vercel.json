@@ -1,11 +1,6 @@
 {
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "functions": {
-    "api/index.ts": {
-      "includeFiles": ".sandrino-*.json"
-    }
-  },
   "rewrites": [
     {
       "source": "/api/(.*)",

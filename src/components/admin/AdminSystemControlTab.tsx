@@ -140,7 +140,7 @@ async function parseJsonResponseSafely<T>(res: Response, fallbackError: string):
         `Le serveur backend (/api) n'a pas répondu correctement (HTTP ${res.status} : « ${trimmed.slice(0, 48)} »). Assurez-vous que l'application tourne bien sur son serveur Node.js (npm start / server.ts) et non sur un hébergement statique seul, ou actualisez si le serveur redémarre.`
       );
     }
-    throw new Error(`${fallbackError} (Réponse non JSON — HTTP ${res.status}).`);
+    throw new Error(`${fallbackError} (Réponse non JSON — HTTP ${res.status} : « ${trimmed.slice(0, 70)} »).`);
   }
 }
 
