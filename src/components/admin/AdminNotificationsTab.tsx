@@ -171,6 +171,23 @@ export const AdminNotificationsTab: React.FC<AdminNotificationsTabProps> = ({
     }
   };
 
+  const handleClearAllNotifications = async () => {
+    if (items.length === 0) return;
+    setDeletingAllRead(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await adminService.clearAllAdminNotifications(adminEmail);
+      setItems([]);
+      onUnreadCountChange?.(0);
+      setSuccessMsg(`${res.deletedCount} notification(s) supprimée(s).`);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Impossible de vider les notifications.');
+    } finally {
+      setDeletingAllRead(false);
+    }
+  };
+
   const handleBroadcastFeature = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -298,6 +315,17 @@ export const AdminNotificationsTab: React.FC<AdminNotificationsTabProps> = ({
                 <Trash2 size={14} className="mr-1.5" />
               )}
               Supprimer les déjà lues ({readCount})
+            </Button>
+            <Button
+              type="button"
+              onClick={handleClearAllNotifications}
+              disabled={deletingAllRead || items.length === 0}
+              variant="outline"
+              size="sm"
+              className="rounded-xl text-xs font-bold text-red-700 border-red-300 bg-red-50/60 hover:bg-red-100 whitespace-nowrap shrink-0 disabled:opacity-45"
+            >
+              <Trash2 size={14} className="mr-1.5" />
+              Tout vider ({items.length})
             </Button>
           </div>
         </div>

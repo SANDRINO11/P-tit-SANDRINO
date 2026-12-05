@@ -14,7 +14,7 @@ const fastFetch: typeof fetch = (input, init = {}) => {
     return fetch(input, init);
   }
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 6000);
+  const timeout = setTimeout(() => controller.abort(), 12000);
   return fetch(input, { ...init, signal: controller.signal }).finally(() =>
     clearTimeout(timeout)
   );
@@ -57,11 +57,15 @@ export function isNetworkFetchError(err: unknown): boolean {
   );
 }
 
-export async function checkSupabaseHealth(): Promise<boolean> {
+export async function checkSupabaseHealth(forceRetry = false): Promise<boolean> {
+  if (forceRetry) {
+    healthCheckPromise = null;
+  }
+
   if (!healthCheckPromise) {
     if (isSupabaseConfigured && envSupabaseUrl && envSupabaseAnonKey) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4000);
+      const timer = setTimeout(() => controller.abort(), 6000);
       healthCheckPromise = fetch(`${envSupabaseUrl}/auth/v1/health`, {
         headers: { apikey: envSupabaseAnonKey },
         signal: controller.signal,
@@ -69,16 +73,18 @@ export async function checkSupabaseHealth(): Promise<boolean> {
         .then((res) => {
           const ok = res.status < 500;
           supabaseOnline = ok;
+          if (!ok) healthCheckPromise = null;
           return ok;
         })
         .catch(() => {
           supabaseOnline = true;
+          healthCheckPromise = null;
           return true;
         })
         .finally(() => clearTimeout(timer));
     } else {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4500);
+      const timer = setTimeout(() => controller.abort(), 6000);
       healthCheckPromise = fetch('/api/supabase-status', {
         credentials: 'same-origin',
         cache: 'no-store',
@@ -106,6 +112,7 @@ export async function checkSupabaseHealth(): Promise<boolean> {
           }
           const ok = Boolean(json?.configured && json?.reachable);
           supabaseOnline = ok;
+          if (!ok) healthCheckPromise = null;
           return ok;
         })
         .catch(() => {
@@ -120,9 +127,13 @@ export async function checkSupabaseHealth(): Promise<boolean> {
   return healthCheckPromise;
 }
 
-export async function ensureSupabaseReady(): Promise<boolean> {
-  if (isSupabaseAvailable()) return true;
-  return await checkSupabaseHealth();
+export async function ensureSupabaseReady(forceRetry = false): Promise<boolean> {
+  if (!forceRetry && isSupabaseAvailable()) return true;
+  if (forceRetry && isSupabaseConfigured) {
+    supabaseOnline = true;
+    return await checkSupabaseHealth(true);
+  }
+  return await checkSupabaseHealth(forceRetry);
 }
 
 export function formatSupabaseWriteError(err: unknown, contextLabel = 'cet élément'): string {

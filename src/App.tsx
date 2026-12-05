@@ -8,6 +8,15 @@ import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavig
 import { Loader2, RefreshCw } from 'lucide-react';
 import { MainLayout } from './components/layout/MainLayout';
 import { Home } from './pages/Home';
+import { About } from './pages/About';
+import { Domains } from './pages/Domains';
+import { Shop } from './pages/Shop';
+import { Services } from './pages/Services';
+import { Subscriptions } from './pages/Subscriptions';
+import { Contact } from './pages/Contact';
+import { Legal } from './pages/Legal';
+import { Login } from './pages/Login';
+import { Register } from './pages/Register';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { AdminRoute } from './components/auth/AdminRoute';
 import { ScrollToTop } from './components/common/ScrollToTop';
@@ -24,18 +33,14 @@ function lazyNamed<T extends Record<string, React.ComponentType<any>>, K extends
       const mod = await loader();
       return { default: mod[exportName] };
     } catch {
-      await new Promise((resolve) => setTimeout(resolve, 350));
+      await new Promise((resolve) => setTimeout(resolve, 250));
       const mod = await loader();
       return { default: mod[exportName] };
     }
   });
 }
 
-const About = lazyNamed(() => import('./pages/About'), 'About');
-const Domains = lazyNamed(() => import('./pages/Domains'), 'Domains');
-const Shop = lazyNamed(() => import('./pages/Shop'), 'Shop');
 const ProductDetail = lazyNamed(() => import('./pages/ProductDetail'), 'ProductDetail');
-const Services = lazyNamed(() => import('./pages/Services'), 'Services');
 const ServiceDetail = lazyNamed(() => import('./pages/ServiceDetail'), 'ServiceDetail');
 const SandrinoDocs = lazyNamed(() => import('./pages/SandrinoDocs'), 'SandrinoDocs');
 const SandrinoDocsCatalog = lazyNamed(() => import('./pages/SandrinoDocsCatalog'), 'SandrinoDocsCatalog');
@@ -44,15 +49,23 @@ const SandrinoDocPrepare = lazyNamed(() => import('./pages/SandrinoDocPrepare'),
 const SandrinoDocResult = lazyNamed(() => import('./pages/SandrinoDocResult'), 'SandrinoDocResult');
 const ReferralProgramPage = lazyNamed(() => import('./pages/ReferralProgramPage'), 'ReferralProgramPage');
 const SandrinoAffiliation = lazyNamed(() => import('./pages/SandrinoAffiliation'), 'SandrinoAffiliation');
-const Subscriptions = lazyNamed(() => import('./pages/Subscriptions'), 'Subscriptions');
 const Checkout = lazyNamed(() => import('./pages/Checkout'), 'Checkout');
-const Login = lazyNamed(() => import('./pages/Login'), 'Login');
-const Register = lazyNamed(() => import('./pages/Register'), 'Register');
 const ResetPassword = lazyNamed(() => import('./pages/ResetPassword'), 'ResetPassword');
 const Dashboard = lazyNamed(() => import('./pages/Dashboard'), 'Dashboard');
-const Contact = lazyNamed(() => import('./pages/Contact'), 'Contact');
-const Legal = lazyNamed(() => import('./pages/Legal'), 'Legal');
 const AdminPage = lazyNamed(() => import('./pages/Admin'), 'AdminPage');
+
+if (typeof window !== 'undefined') {
+  const prefetchChunks = () => {
+    void import('./pages/SandrinoDocs').catch(() => {});
+    void import('./pages/SandrinoDocsCatalog').catch(() => {});
+    void import('./pages/SandrinoAffiliation').catch(() => {});
+  };
+  if ('requestIdleCallback' in window) {
+    (window as any).requestIdleCallback(prefetchChunks, { timeout: 2500 });
+  } else {
+    setTimeout(prefetchChunks, 1200);
+  }
+}
 
 const PageLoader = () => (
   <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 bg-brand-grey/40 px-6">

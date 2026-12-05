@@ -143,59 +143,46 @@ export const Dashboard = () => {
 
   const loadMemberData = async () => {
     if (!user) return;
-    if (orders.length === 0 && downloads.length === 0) {
-      setLoadingData(true);
+    const cachedServices = serviceService.getLocalServicesSync();
+    if (cachedServices.length > 0 && servicesCatalog.length === 0) {
+      setServicesCatalog(cachedServices);
     }
-    try {
-      const [
-        ords,
-        prods,
-        notifs,
-        drafts,
-        genDocs,
-        exportedPdfs,
-        exportedExtras,
-        memberAiHist,
-        credits,
-        activities,
-        memberPayments,
-        allPlans,
-        allServices,
-      ] = await Promise.all([
-        deliveryService.getMemberOrders(user.id),
-        deliveryService.getPurchasedProducts(user.id),
-        deliveryService.getNotifications(user.id),
-        docDraftsService.listUserDrafts(user.id),
-        docGenerationService.listUserGeneratedDocs(user.id),
-        docPdfService.listUserPdfExports(user.id),
-        docsAiService.listMemberExtraExports(user.id),
-        docsAiService.listMemberAiHistory(user.id),
-        subscriptionService.getMemberCreditSummary(
+
+    const corePromise = Promise.allSettled([
+      deliveryService.getMemberOrders(user.id).then((ords) => setOrders(ords)),
+      deliveryService.getPurchasedProducts(user.id).then((prods) => setDownloads(prods)),
+      deliveryService.getNotifications(user.id).then((notifs) => setNotifications(notifs)),
+      docGenerationService.listUserGeneratedDocs(user.id).then((genDocs) => setGeneratedDocs(genDocs)),
+      subscriptionService
+        .getMemberCreditSummary(
           user.id,
           user.email || undefined,
           profile?.full_name || undefined
-        ),
-        docActivityService.listUserActivities(user.id),
-        subscriptionService.getMemberDocsPayments(user.id),
-        subscriptionService.getAllPlans(false),
-        serviceService.getAllServices(),
-      ]);
-      setOrders(ords);
-      setDownloads(prods);
-      setNotifications(notifs);
-      setDocDrafts(drafts);
-      setGeneratedDocs(genDocs);
-      setPdfExports(exportedPdfs);
-      setExtraExports(exportedExtras);
-      setAiHistory(memberAiHist);
-      setCreditSummary(credits);
-      setDocActivities(activities);
-      setDocsPayments(memberPayments);
-      if (allPlans.length > 0) setDocsPlans(allPlans);
-      if (allServices.length > 0) setServicesCatalog(allServices);
+        )
+        .then((credits) => setCreditSummary(credits)),
+    ]);
+
+    const secondaryPromise = Promise.allSettled([
+      docDraftsService.listUserDrafts(user.id).then((drafts) => setDocDrafts(drafts)),
+      docPdfService.listUserPdfExports(user.id).then((exportedPdfs) => setPdfExports(exportedPdfs)),
+      docsAiService.listMemberExtraExports(user.id).then((exportedExtras) => setExtraExports(exportedExtras)),
+      docsAiService.listMemberAiHistory(user.id).then((memberAiHist) => setAiHistory(memberAiHist)),
+      docActivityService.listUserActivities(user.id).then((activities) => setDocActivities(activities)),
+      subscriptionService.getMemberDocsPayments(user.id).then((memberPayments) => setDocsPayments(memberPayments)),
+      subscriptionService.getAllPlans(false).then((allPlans) => {
+        if (allPlans.length > 0) setDocsPlans(allPlans);
+      }),
+      serviceService.getAllServices().then((allServices) => {
+        if (allServices.length > 0) setServicesCatalog(allServices);
+      }),
+    ]);
+
+    try {
+      await corePromise;
     } finally {
       setLoadingData(false);
     }
+    await secondaryPromise;
   };
 
   useEffect(() => {

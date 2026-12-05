@@ -105,6 +105,7 @@ import {
 } from './server/docsPaymentsEngine.js';
 import {
   addAdminNotification,
+  clearAllAdminNotifications,
   deleteMemberFromRegistry,
   deleteReadAdminNotificationById,
   deleteReadAdminNotifications,
@@ -634,7 +635,7 @@ export async function createServerApp(): Promise<express.Express> {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
   });
 
-  app.get('/api/supabase-status', async (_req, res) => {
+  app.get('/api/supabase-status', async (req, res) => {
     const supabaseUrl = process.env.VITE_SUPABASE_URL?.trim();
     const supabaseAnonKey = process.env.VITE_SUPABASE_ANON_KEY?.trim();
     const configured = Boolean(
@@ -642,7 +643,12 @@ export async function createServerApp(): Promise<express.Express> {
         supabaseAnonKey &&
         supabaseUrl !== 'https://your-project-id.supabase.co'
     );
-    const reachable = configured ? await isSupabaseServerReachable(supabaseUrl) : false;
+    const shouldProbe = req.query.probe === '1';
+    const reachable = configured
+      ? shouldProbe
+        ? await isSupabaseServerReachable(supabaseUrl)
+        : true
+      : false;
     res.set('Cache-Control', 'no-store');
     res.json({
       configured,
@@ -4438,6 +4444,21 @@ export async function createServerApp(): Promise<express.Express> {
     });
   });
 
+  app.delete('/api/admin/notifications/all', (req, res) => {
+    const adminEmail = String(req.body?.adminEmail || req.query.adminEmail || '').trim().toLowerCase();
+    if (adminEmail !== 'petitsandrino1@gmail.com') {
+      res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+      return;
+    }
+    const result = clearAllAdminNotifications();
+    res.json({
+      ok: true,
+      deletedCount: result.deletedCount,
+      items: [],
+      unreadCount: 0,
+    });
+  });
+
   app.delete('/api/admin/notifications/:id', (req, res) => {
     const adminEmail = String(req.body?.adminEmail || req.query.adminEmail || '').trim().toLowerCase();
     if (adminEmail !== 'petitsandrino1@gmail.com') {
@@ -6976,8 +6997,25 @@ export async function createServerApp(): Promise<express.Express> {
     });
     const distDir = path.resolve(__dirname, 'dist');
     if (fs.existsSync(distDir)) {
-      app.use(express.static(distDir, { maxAge: '1h' }));
+      app.use(
+        '/assets',
+        express.static(path.join(distDir, 'assets'), {
+          maxAge: '1y',
+          immutable: true,
+        })
+      );
+      app.use(
+        express.static(distDir, {
+          maxAge: '10m',
+          setHeaders: (res, filePath) => {
+            if (filePath.endsWith('index.html')) {
+              res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            }
+          },
+        })
+      );
       app.get('*', (_req, res) => {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
         res.sendFile(path.join(distDir, 'index.html'));
       });
     }

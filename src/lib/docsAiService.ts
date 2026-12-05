@@ -14,6 +14,13 @@ import {
   MemberCreditSummary,
 } from '../types/sandrino';
 import { docGenerationService } from './docGenerationService';
+import {
+  supabase,
+  isSupabaseConfigured,
+  isSupabaseAvailable,
+  ensureSupabaseReady,
+  formatSupabaseWriteError,
+} from './supabase';
 
 export interface PublicAiStatus {
   configured: boolean;
@@ -238,40 +245,114 @@ export const docsAiService = {
     adminEmail: string
   ): Promise<{ aiConfigured: boolean; config: AiModuleConfig } | null> {
     if (!adminEmail) return null;
-    const res = await fetch(
-      `/api/admin/docs-ai/config?adminEmail=${encodeURIComponent(adminEmail)}`,
-      { cache: 'no-store' }
-    );
-    if (!res.ok) return null;
-    const json = await res.json();
-    if (!json?.ok || !json?.config) return null;
-    return {
-      aiConfigured: Boolean(json.aiConfigured),
-      config: json.config as AiModuleConfig,
-    };
+    const ready = await ensureSupabaseReady();
+    let supabaseConfig: AiModuleConfig | null = null;
+    if (ready && isSupabaseAvailable()) {
+      try {
+        const { data, error } = await supabase
+          .from('ai_module_config')
+          .select('config')
+          .eq('id', 'default')
+          .maybeSingle();
+        if (!error && data?.config) {
+          supabaseConfig = { ...DEFAULT_AI_MODULE_CONFIG, ...data.config };
+        }
+      } catch {
+        // ignore
+      }
+    }
+    try {
+      const res = await fetch(
+        `/api/admin/docs-ai/config?adminEmail=${encodeURIComponent(adminEmail)}`,
+        { cache: 'no-store' }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.ok && json?.config) {
+          return {
+            aiConfigured: Boolean(json.aiConfigured),
+            config: (supabaseConfig || json.config) as AiModuleConfig,
+          };
+        }
+      }
+    } catch {
+      // ignore
+    }
+    if (supabaseConfig) {
+      return { aiConfigured: false, config: supabaseConfig };
+    }
+    return null;
   },
 
   async updateAdminAiConfig(
     adminEmail: string,
     config: Partial<AiModuleConfig>
   ): Promise<{ aiConfigured: boolean; config: AiModuleConfig }> {
-    const res = await fetch('/api/admin/docs-ai/config', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ adminEmail, config }),
-    });
-    const json = await res.json();
-    if (!res.ok || !json?.ok || !json?.config) {
-      throw new Error(json?.error || "Impossible d'enregistrer la configuration IA.");
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'la configuration IA'));
     }
+
+    const mergedConfig: AiModuleConfig = {
+      ...DEFAULT_AI_MODULE_CONFIG,
+      ...config,
+      updatedAt: new Date().toISOString(),
+      updatedBy: adminEmail,
+    };
+
+    if (ready && isSupabaseAvailable()) {
+      const { error } = await supabase.from('ai_module_config').upsert({
+        id: 'default',
+        config: mergedConfig,
+        updated_at: mergedConfig.updatedAt,
+        updated_by: adminEmail,
+      });
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'la configuration IA'));
+      }
+    }
+
+    try {
+      const res = await fetch('/api/admin/docs-ai/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminEmail, config: mergedConfig }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok && json?.config) {
+        return {
+          aiConfigured: Boolean(json.aiConfigured),
+          config: json.config as AiModuleConfig,
+        };
+      }
+    } catch {
+      // non-fatal across Vercel lambdas
+    }
+
     return {
-      aiConfigured: Boolean(json.aiConfigured),
-      config: json.config as AiModuleConfig,
+      aiConfigured: false,
+      config: mergedConfig,
     };
   },
 
   async getAdminAiStats(adminEmail: string): Promise<AdminAiStatsPayload | null> {
     if (!adminEmail) return null;
+    const ready = await ensureSupabaseReady();
+    let supabaseConfig: AiModuleConfig | null = null;
+    if (ready && isSupabaseAvailable()) {
+      try {
+        const { data } = await supabase
+          .from('ai_module_config')
+          .select('config')
+          .eq('id', 'default')
+          .maybeSingle();
+        if (data?.config) {
+          supabaseConfig = { ...DEFAULT_AI_MODULE_CONFIG, ...data.config };
+        }
+      } catch {
+        // ignore
+      }
+    }
     try {
       const res = await fetch(
         `/api/admin/docs-ai/stats?adminEmail=${encodeURIComponent(adminEmail)}`,
@@ -280,7 +361,11 @@ export const docsAiService = {
       if (res.ok) {
         const json = await res.json();
         if (json?.ok) {
-          return json as AdminAiStatsPayload;
+          const payload = json as AdminAiStatsPayload;
+          if (supabaseConfig) {
+            payload.config = supabaseConfig;
+          }
+          return payload;
         }
       }
     } catch {

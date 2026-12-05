@@ -13,6 +13,7 @@ import {
   Save,
   Search,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import {
   AdminDocsSubscriptionsOverview,
@@ -60,8 +61,8 @@ export const AdminDocsSubscriptionsTab = ({
   const [statusReason, setStatusReason] = useState('');
   const [processingUser, setProcessingUser] = useState(false);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const data = await subscriptionService.getAdminSubscriptionsOverview(adminUser.email);
       if (data) {
@@ -73,13 +74,13 @@ export const AdminDocsSubscriptionsTab = ({
         setDraftPlans(map);
       }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadData();
-    const onUpdated = () => loadData();
+    const onUpdated = () => void loadData(true);
     window.addEventListener('sandrino:credits-updated', onUpdated);
     return () => window.removeEventListener('sandrino:credits-updated', onUpdated);
   }, [adminUser.email]);
@@ -100,18 +101,57 @@ export const AdminDocsSubscriptionsTab = ({
     setSavingPlanId(planId);
     try {
       const saved = await subscriptionService.savePlan(draft, adminUser.email);
-      await adminService.logAudit({
-        action: `Formule SANDRINO DOCS mise à jour : ${saved.name} (${saved.price} FCFA, ${saved.credits} crédits)`,
-        target_type: 'subscription',
-        target_id: saved.id,
-        admin_id: adminUser.id,
-        admin_email: adminUser.email,
-        details: saved,
-      });
+      setOverview((prev) =>
+        prev
+          ? {
+              ...prev,
+              plans: prev.plans.map((p) => (p.id === saved.id ? saved : p)),
+            }
+          : prev
+      );
+      void adminService
+        .logAudit({
+          action: `Formule SANDRINO DOCS mise à jour : ${saved.name} (${saved.price} FCFA, ${saved.credits} crédits)`,
+          target_type: 'subscription',
+          target_id: saved.id,
+          admin_id: adminUser.id,
+          admin_email: adminUser.email,
+          details: saved,
+        })
+        .catch(() => {});
       onNotifySuccess(`Formule « ${saved.name} » enregistrée.`);
-      await loadData();
+      void loadData(true);
     } catch (err: any) {
       onNotifyError(err?.message || 'Erreur lors de la sauvegarde de la formule.');
+    } finally {
+      setSavingPlanId(null);
+    }
+  };
+
+  const handleDeletePlan = async (plan: SubscriptionPlan) => {
+    if (plan.id === 'free') {
+      onNotifyError('La formule gratuite par défaut ne peut pas être supprimée.');
+      return;
+    }
+    setSavingPlanId(plan.id);
+    try {
+      await subscriptionService.deletePlan(plan.id, adminUser.email);
+      setOverview((prev) =>
+        prev
+          ? {
+              ...prev,
+              plans: prev.plans.filter((p) => p.id !== plan.id),
+            }
+          : prev
+      );
+      setDraftPlans((prev) => {
+        const next = { ...prev };
+        delete next[plan.id];
+        return next;
+      });
+      onNotifySuccess(`Formule « ${plan.name} » supprimée définitivement.`);
+    } catch (err: any) {
+      onNotifyError(err?.message || 'Impossible de supprimer cette formule.');
     } finally {
       setSavingPlanId(null);
     }
@@ -154,14 +194,20 @@ export const AdminDocsSubscriptionsTab = ({
         },
         adminUser.email
       );
-      await adminService.logAudit({
-        action: `Nouvelle formule SANDRINO DOCS créée : ${created.name}`,
-        target_type: 'subscription',
-        target_id: created.id,
-        admin_id: adminUser.id,
-        admin_email: adminUser.email,
-        details: created,
-      });
+      setOverview((prev) =>
+        prev ? { ...prev, plans: [...prev.plans, created] } : prev
+      );
+      setDraftPlans((prev) => ({ ...prev, [created.id]: { ...created } }));
+      void adminService
+        .logAudit({
+          action: `Nouvelle formule SANDRINO DOCS créée : ${created.name}`,
+          target_type: 'subscription',
+          target_id: created.id,
+          admin_id: adminUser.id,
+          admin_email: adminUser.email,
+          details: created,
+        })
+        .catch(() => {});
       setShowNewPlanForm(false);
       setNewPlan({
         name: '',
@@ -172,7 +218,7 @@ export const AdminDocsSubscriptionsTab = ({
         isHighlighted: false,
       });
       onNotifySuccess(`Nouvelle formule « ${created.name} » créée.`);
-      await loadData();
+      void loadData(true);
     } catch (err: any) {
       onNotifyError(err?.message || 'Impossible de créer la formule.');
     } finally {
@@ -237,7 +283,7 @@ export const AdminDocsSubscriptionsTab = ({
     const qty = Math.max(1, Math.trunc(Math.abs(adjustDelta || 0)));
     setProcessingUser(true);
     try {
-      await subscriptionService.adjustMemberCredits({
+      const summary = await subscriptionService.adjustMemberCredits({
         adminEmail: adminUser.email,
         userId: acc.userId,
         userEmail: acc.userEmail,
@@ -245,20 +291,40 @@ export const AdminDocsSubscriptionsTab = ({
         delta: sign * qty,
         reason: cleanReason,
       });
-      await adminService.logAudit({
-        action: `Crédits SANDRINO DOCS ${sign > 0 ? `+${qty}` : `-${qty}`} pour ${acc.userEmail || acc.userId}`,
-        target_type: 'subscription',
-        target_id: acc.userId,
-        admin_id: adminUser.id,
-        admin_email: adminUser.email,
-        details: { delta: sign * qty, reason: cleanReason },
-      });
+      void adminService
+        .logAudit({
+          action: `Crédits SANDRINO DOCS ${sign > 0 ? `+${qty}` : `-${qty}`} pour ${acc.userEmail || acc.userId}`,
+          target_type: 'subscription',
+          target_id: acc.userId,
+          admin_id: adminUser.id,
+          admin_email: adminUser.email,
+          details: { delta: sign * qty, reason: cleanReason },
+        })
+        .catch(() => {});
+      setOverview((prev) =>
+        prev
+          ? {
+              ...prev,
+              accounts: prev.accounts.some((a) => a.userId === summary.account.userId)
+                ? prev.accounts.map((a) =>
+                    a.userId === summary.account.userId ? summary.account : a
+                  )
+                : [summary.account, ...prev.accounts],
+              transactions: [
+                ...summary.transactions.filter(
+                  (t) => !prev.transactions.some((pt) => pt.id === t.id)
+                ),
+                ...prev.transactions,
+              ],
+            }
+          : prev
+      );
       onNotifySuccess(
         `${sign > 0 ? `+${qty}` : `-${qty}`} crédit(s) appliqué(s) au compte ${acc.userName || acc.userEmail || acc.userId}.`
       );
       setAdjustReason('');
       setSelectedUserId(null);
-      await loadData();
+      void loadData(true);
     } catch (err: any) {
       onNotifyError(err?.message || "Impossible d'ajuster les crédits.");
     } finally {
@@ -281,7 +347,7 @@ export const AdminDocsSubscriptionsTab = ({
 
     setProcessingUser(true);
     try {
-      await subscriptionService.setMemberSubscriptionStatus({
+      const summary = await subscriptionService.setMemberSubscriptionStatus({
         adminEmail: adminUser.email,
         userId: acc.userId,
         userEmail: acc.userEmail,
@@ -289,14 +355,26 @@ export const AdminDocsSubscriptionsTab = ({
         status: targetStatus,
         reason: cleanReason,
       });
-      await adminService.logAudit({
-        action: `Abonnement SANDRINO DOCS ${targetStatus === 'suspended' ? 'suspendu' : 'réactivé'} : ${acc.userEmail || acc.userId}`,
-        target_type: 'subscription',
-        target_id: acc.userId,
-        admin_id: adminUser.id,
-        admin_email: adminUser.email,
-        details: { status: targetStatus, reason: cleanReason },
-      });
+      void adminService
+        .logAudit({
+          action: `Abonnement SANDRINO DOCS ${targetStatus === 'suspended' ? 'suspendu' : 'réactivé'} : ${acc.userEmail || acc.userId}`,
+          target_type: 'subscription',
+          target_id: acc.userId,
+          admin_id: adminUser.id,
+          admin_email: adminUser.email,
+          details: { status: targetStatus, reason: cleanReason },
+        })
+        .catch(() => {});
+      setOverview((prev) =>
+        prev
+          ? {
+              ...prev,
+              accounts: prev.accounts.map((a) =>
+                a.userId === summary.account.userId ? summary.account : a
+              ),
+            }
+          : prev
+      );
       onNotifySuccess(
         `Abonnement de ${acc.userName || acc.userEmail || acc.userId} ${
           targetStatus === 'suspended' ? 'suspendu' : 'réactivé'
@@ -304,7 +382,7 @@ export const AdminDocsSubscriptionsTab = ({
       );
       setStatusReason('');
       setSelectedUserId(null);
-      await loadData();
+      void loadData(true);
     } catch (err: any) {
       onNotifyError(err?.message || 'Impossible de modifier le statut.');
     } finally {
@@ -340,7 +418,7 @@ export const AdminDocsSubscriptionsTab = ({
               type="button"
               variant="outline"
               size="sm"
-              onClick={loadData}
+              onClick={() => loadData(false)}
               className="rounded-xl text-xs"
             >
               <RefreshCw size={14} className={`mr-1.5 ${loading ? 'animate-spin' : ''}`} />
@@ -558,21 +636,34 @@ export const AdminDocsSubscriptionsTab = ({
                       Mettre en avant
                     </label>
 
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      disabled={savingPlanId === plan.id}
-                      onClick={() => handleSavePlan(plan.id)}
-                      className="rounded-xl text-xs"
-                    >
-                      {savingPlanId === plan.id ? (
-                        <Loader2 size={13} className="animate-spin mr-1.5" />
-                      ) : (
-                        <Save size={13} className="mr-1.5" />
+                    <div className="flex items-center gap-2">
+                      {plan.id !== 'free' && (
+                        <button
+                          type="button"
+                          disabled={savingPlanId === plan.id}
+                          onClick={() => handleDeletePlan(plan)}
+                          className="p-2 text-red-500 hover:bg-red-50 rounded-xl transition-colors"
+                          title="Supprimer cette formule"
+                        >
+                          <Trash2 size={14} />
+                        </button>
                       )}
-                      Enregistrer
-                    </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={savingPlanId === plan.id}
+                        onClick={() => handleSavePlan(plan.id)}
+                        className="rounded-xl text-xs"
+                      >
+                        {savingPlanId === plan.id ? (
+                          <Loader2 size={13} className="animate-spin mr-1.5" />
+                        ) : (
+                          <Save size={13} className="mr-1.5" />
+                        )}
+                        Enregistrer
+                      </Button>
+                    </div>
                   </div>
                 </div>
               );

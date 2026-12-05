@@ -31,7 +31,7 @@ import { PageBanner } from '../components/ui/PageBanner';
 export const Subscriptions = () => {
   const { user, profile } = useAuth();
   const [plans, setPlans] = useState<SubscriptionPlan[]>(SUBSCRIPTION_PLANS);
-  const [loadingPlans, setLoadingPlans] = useState(true);
+  const [loadingPlans, setLoadingPlans] = useState(false);
   const [creditSummary, setCreditSummary] = useState<MemberCreditSummary | null>(null);
   const [docsPayments, setDocsPayments] = useState<DocsPaymentRequest[]>([]);
   const [activeDiscount, setActiveDiscount] = useState<MemberLoyaltyDiscount | null>(null);
@@ -39,7 +39,6 @@ export const Subscriptions = () => {
   useEffect(() => {
     let active = true;
     const load = async () => {
-      setLoadingPlans(true);
       try {
         const [plansList, summary, memberPayments, discount] = await Promise.all([
           subscriptionService.getAllPlans(false),

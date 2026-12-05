@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Session, User } from '@supabase/supabase-js';
 import {
   supabase,
@@ -249,12 +249,35 @@ function trackMemberServer(
     .catch(() => {});
 }
 
+function formatSupabaseAuthError(err: unknown, fallbackMessage: string): string {
+  const msg = String((err as any)?.message || err || '').trim();
+  const lower = msg.toLowerCase();
+  if (!msg) return fallbackMessage;
+  if (lower.includes('invalid login credentials') || lower.includes('invalid credentials')) {
+    return 'Adresse e-mail ou mot de passe incorrect.';
+  }
+  if (lower.includes('email not confirmed')) {
+    return "Votre adresse e-mail n'est pas encore confirmée. Vérifiez votre boîte mail (et les spams) puis cliquez sur le lien de confirmation.";
+  }
+  if (lower.includes('already registered') || lower.includes('already been registered')) {
+    return 'Un compte existe déjà avec cette adresse e-mail.';
+  }
+  if (lower.includes('password should be at least')) {
+    return 'Le mot de passe doit contenir au moins 6 caractères.';
+  }
+  if (lower.includes('too many requests') || lower.includes('rate limit')) {
+    return 'Trop de tentatives de connexion. Veuillez patienter quelques instants avant de réessayer.';
+  }
+  return msg;
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(() => hasAnyStoredAuthSession() && !hasSessionIdleExpired());
   const [cloudActive, setCloudActive] = useState(isSupabaseConfigured);
+  const isExplicitAuthRef = useRef(false);
 
   const persistLocalSession = (nextUser: User, nextProfile: Profile) => {
     clearSessionExpiredNotice();
@@ -382,6 +405,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const authListener = supabase.auth.onAuthStateChange((event, nextSession) => {
         if (!active) return;
         if (event === 'SIGNED_OUT') {
+          if (isExplicitAuthRef.current) return;
           clearAllAuthSessionStorage();
           setSession(null);
           setUser(null);
@@ -389,19 +413,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setLoading(false);
           return;
         }
-        if (nextSession?.user && hasSessionIdleExpired()) {
+
+        if (isExplicitAuthRef.current) {
+          if (nextSession?.user) {
+            clearSessionExpiredNotice();
+            writeLastActivityAt();
+            setSession(nextSession);
+            setUser(nextSession.user);
+          }
+          return;
+        }
+
+        const isSessionRecoveryOrRefresh =
+          event === 'INITIAL_SESSION' || event === 'TOKEN_REFRESHED';
+
+        if (
+          nextSession?.user &&
+          isSessionRecoveryOrRefresh &&
+          hasSessionIdleExpired()
+        ) {
           markSessionExpiredNotice();
           clearAllAuthSessionStorage();
-          supabase.auth.signOut().catch(() => {});
+          supabase.auth.signOut({ scope: 'local' }).catch(() => {});
           setSession(null);
           setUser(null);
           setProfile(null);
           setLoading(false);
           return;
         }
+
         setSession(nextSession);
         setUser(nextSession?.user ?? null);
         if (nextSession?.user) {
+          clearSessionExpiredNotice();
           writeLastActivityAt();
           setLoading(true);
           fetchProfile(nextSession.user.id, nextSession.user);
@@ -425,7 +469,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (initialSession?.user && hasSessionIdleExpired()) {
           markSessionExpiredNotice();
           clearAllAuthSessionStorage();
-          supabase.auth.signOut().catch(() => {});
+          await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
           setSession(null);
           setUser(null);
           setProfile(null);
@@ -464,7 +508,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSession(null);
         setLoading(false);
         if (isSupabaseConfigured) {
-          supabase.auth.signOut().catch(() => {});
+          await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
         }
       } else if (sessionPresentOnDisk) {
         // Restore cached local session immediately for instant UI render while syncing cloud
@@ -683,7 +727,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     if (useCloud) {
+      isExplicitAuthRef.current = true;
       setLoading(true);
+      clearSessionExpiredNotice();
+      writeLastActivityAt();
       try {
         const { data, error: authError } = await supabase.auth.signInWithPassword({
           email: normalizedEmail,
@@ -697,11 +744,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setLoading(false);
             return await loginLocally(normalizedEmail, password);
           }
+          if (!user) {
+            try {
+              localStorage.removeItem(LAST_ACTIVITY_KEY);
+            } catch {
+              // ignore
+            }
+          }
           setLoading(false);
-          throw new Error(authError.message || 'Identifiants incorrects ou erreur de connexion.');
+          throw new Error(
+            formatSupabaseAuthError(authError, 'Identifiants incorrects ou erreur de connexion.')
+          );
         }
 
         if (!data.user) {
+          if (!user) {
+            try {
+              localStorage.removeItem(LAST_ACTIVITY_KEY);
+            } catch {
+              // ignore
+            }
+          }
           setLoading(false);
           throw new Error('Identifiants incorrects ou erreur de connexion.');
         }
@@ -721,6 +784,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         setLoading(false);
         throw err;
+      } finally {
+        isExplicitAuthRef.current = false;
       }
     }
 
@@ -792,6 +857,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     if (useCloud) {
+      isExplicitAuthRef.current = true;
+      clearSessionExpiredNotice();
+      writeLastActivityAt();
       try {
         const { data: authData, error: authError } = await supabase.auth.signUp({
           email: normalizedEmail,
@@ -810,7 +878,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setCloudActive(false);
             return await registerLocally(params);
           }
-          throw authError;
+          throw new Error(
+            formatSupabaseAuthError(authError, "Impossible de créer le compte pour le moment.")
+          );
         }
 
         if (authData.user) {
@@ -861,6 +931,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return await registerLocally(params);
         }
         throw err;
+      } finally {
+        isExplicitAuthRef.current = false;
       }
     }
 

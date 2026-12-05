@@ -252,34 +252,100 @@ export const AdminDocsCatalogTab = ({
   const loadAllDocsAdminData = async (silent = false) => {
     if (!silent) setLoadingDashboard(true);
     try {
-      const [dashData, catalogData, modelsData, genData, pdfData, aiStatsData] = await Promise.all([
-        docActivityService.getAdminDocsFullDashboard(effectiveAdmin.email),
-        docsCatalogService.getCatalog(),
-        docPresentationService.listModels(),
-        docGenerationService.getAdminGenerationStats(effectiveAdmin.email),
-        docPdfService.getAdminPdfExportStats(effectiveAdmin.email),
-        docsAiService.getAdminAiStats(effectiveAdmin.email),
+      const secondaryPromise = Promise.all([
+        docGenerationService.getAdminGenerationStats(effectiveAdmin.email).catch(() => null),
+        docPdfService.getAdminPdfExportStats(effectiveAdmin.email).catch(() => null),
+        docsAiService.getAdminAiStats(effectiveAdmin.email).catch(() => null),
+      ]).then(([genData, pdfData, aiStatsData]) => {
+        if (genData) setGenStats(genData);
+        if (pdfData) setPdfStats(pdfData);
+        if (aiStatsData) {
+          setAiStats(aiStatsData);
+          setDraftAiConfig(aiStatsData.config);
+        }
+      });
+
+      const [dashData, subOverview, catalogData, modelsData] = await Promise.all([
+        docActivityService.getAdminDocsFullDashboard(effectiveAdmin.email).catch(() => null),
+        subscriptionService.getAdminSubscriptionsOverview(effectiveAdmin.email).catch(() => null),
+        docsCatalogService.getCatalog().catch(() => null),
+        docPresentationService.listModels().catch(() => null),
       ]);
 
-      if (dashData) {
-        setDashboard(dashData);
-        setLibraryOverview(dashData.libraryOverview);
+      if (dashData || subOverview) {
+        const mergedPlans =
+          subOverview?.plans && subOverview.plans.length > 0
+            ? subOverview.plans
+            : dashData?.plans || [];
+        const mergedAccounts =
+          subOverview?.accounts && subOverview.accounts.length > 0
+            ? subOverview.accounts
+            : dashData?.accounts || [];
+        const mergedTxs =
+          subOverview?.transactions && subOverview.transactions.length > 0
+            ? subOverview.transactions
+            : dashData?.creditTransactions || [];
+
+        const nextDash: AdminDocsDashboardPayload = {
+          ...(dashData || {
+            totalDocsMembers: mergedAccounts.length,
+            totalDocumentsCreated: 0,
+            totalGeneratedDocs: 0,
+            totalDrafts: 0,
+            totalPdfExports: 0,
+            totalDownloadedDocs: 0,
+            activeSubscriptionsCount: mergedAccounts.filter((a) => a.status === 'active').length,
+            expiredSubscriptionsCount: mergedAccounts.filter((a) => a.status === 'expired').length,
+            suspendedSubscriptionsCount: mergedAccounts.filter((a) => a.status === 'suspended').length,
+            totalCreditsUsed: mergedAccounts.reduce((s, a) => s + a.creditsUsed, 0),
+            totalCreditsAvailable: mergedAccounts.reduce((s, a) => s + a.creditsAvailable, 0),
+            pendingOrdersCount: subOverview?.pendingOrders.length || 0,
+            confirmedDocsRevenueServer: 0,
+            aiConfigured: true,
+            totalErrors: 0,
+            plans: mergedPlans,
+            accounts: mergedAccounts,
+            pendingOrders: subOverview?.pendingOrders || [],
+            creditTransactions: mergedTxs,
+            libraryOverview: {
+              totalDocumentsCreated: 0,
+              totalGeneratedDocs: 0,
+              totalDrafts: 0,
+              totalPdfExports: 0,
+              totalErrors: 0,
+              activeMembersCount: 0,
+              byTemplate: [],
+              byCategory: [],
+              members: [],
+              items: [],
+              recentErrors: [],
+              consultationLogs: [],
+            },
+            actionLogs: [],
+          }),
+          plans: mergedPlans,
+          accounts: mergedAccounts,
+          creditTransactions: mergedTxs,
+          pendingOrders:
+            subOverview?.pendingOrders && subOverview.pendingOrders.length > 0
+              ? subOverview.pendingOrders
+              : dashData?.pendingOrders || [],
+        };
+
+        setDashboard(nextDash);
+        if (nextDash.libraryOverview) setLibraryOverview(nextDash.libraryOverview);
         const planMap: Record<string, SubscriptionPlan> = {};
-        dashData.plans.forEach((p) => {
+        mergedPlans.forEach((p) => {
           planMap[p.id] = { ...p };
         });
         setDraftPlans(planMap);
       }
       if (catalogData) setCatalog(catalogData);
       if (modelsData && modelsData.length > 0) setPresentationModels(modelsData);
-      if (genData) setGenStats(genData);
-      if (pdfData) setPdfStats(pdfData);
-      if (aiStatsData) {
-        setAiStats(aiStatsData);
-        setDraftAiConfig(aiStatsData.config);
-      }
+
+      void secondaryPromise;
     } finally {
-      setLoadingDashboard(false);
+      if (!silent) setLoadingDashboard(false);
     }
   };
 
@@ -290,7 +356,7 @@ export const AdminDocsCatalogTab = ({
       const res = await docsAiService.updateAdminAiConfig(effectiveAdmin.email, draftAiConfig);
       setDraftAiConfig(res.config);
       onNotifySuccess('Paramètres de l’Assistant IA SANDRINO DOCS enregistrés.');
-      await loadAllDocsAdminData(true);
+      void loadAllDocsAdminData(true);
     } catch (err: any) {
       onNotifyError(err?.message || 'Impossible de sauvegarder la configuration IA.');
     } finally {
@@ -517,7 +583,7 @@ export const AdminDocsCatalogTab = ({
     const qty = Math.max(1, Math.trunc(Math.abs(creditDelta || 0)));
     setProcessingAction(true);
     try {
-      await subscriptionService.adjustMemberCredits({
+      const summary = await subscriptionService.adjustMemberCredits({
         adminEmail: effectiveAdmin.email,
         userId: acc.userId,
         userEmail: acc.userEmail,
@@ -525,19 +591,39 @@ export const AdminDocsCatalogTab = ({
         delta: sign * qty,
         reason,
       });
-      await adminService.logAudit({
-        action: `Crédits DOCS ${sign > 0 ? `+${qty}` : `-${qty}`} pour ${acc.userEmail || acc.userId}`,
-        target_type: 'subscription',
-        target_id: acc.userId,
-        admin_id: effectiveAdmin.id,
-        admin_email: effectiveAdmin.email,
-        details: { delta: sign * qty, reason },
-      });
+      void adminService
+        .logAudit({
+          action: `Crédits DOCS ${sign > 0 ? `+${qty}` : `-${qty}`} pour ${acc.userEmail || acc.userId}`,
+          target_type: 'subscription',
+          target_id: acc.userId,
+          admin_id: effectiveAdmin.id,
+          admin_email: effectiveAdmin.email,
+          details: { delta: sign * qty, reason },
+        })
+        .catch(() => {});
+      setDashboard((prev) =>
+        prev
+          ? {
+              ...prev,
+              accounts: prev.accounts.some((a) => a.userId === summary.account.userId)
+                ? prev.accounts.map((a) =>
+                    a.userId === summary.account.userId ? summary.account : a
+                  )
+                : [summary.account, ...prev.accounts],
+              creditTransactions: [
+                ...summary.transactions.filter(
+                  (t) => !prev.creditTransactions.some((pt) => pt.id === t.id)
+                ),
+                ...prev.creditTransactions,
+              ],
+            }
+          : prev
+      );
       onNotifySuccess(
         `${sign > 0 ? `+${qty}` : `-${qty}`} crédit(s) appliqué(s) à ${acc.userName || acc.userEmail || acc.userId}.`
       );
       setCreditReason('');
-      await loadAllDocsAdminData(true);
+      void loadAllDocsAdminData(true);
     } catch (err: any) {
       onNotifyError(err?.message || "Impossible d'ajuster les crédits.");
     } finally {
@@ -556,7 +642,7 @@ export const AdminDocsCatalogTab = ({
     }
     setProcessingAction(true);
     try {
-      await subscriptionService.setMemberSubscriptionStatus({
+      const summary = await subscriptionService.setMemberSubscriptionStatus({
         adminEmail: effectiveAdmin.email,
         userId: acc.userId,
         userEmail: acc.userEmail,
@@ -564,19 +650,31 @@ export const AdminDocsCatalogTab = ({
         status: targetStatus,
         reason,
       });
-      await adminService.logAudit({
-        action: `Abonnement DOCS ${targetStatus === 'suspended' ? 'suspendu' : 'réactivé'} (${acc.userEmail || acc.userId})`,
-        target_type: 'subscription',
-        target_id: acc.userId,
-        admin_id: effectiveAdmin.id,
-        admin_email: effectiveAdmin.email,
-        details: { status: targetStatus, reason },
-      });
+      void adminService
+        .logAudit({
+          action: `Abonnement DOCS ${targetStatus === 'suspended' ? 'suspendu' : 'réactivé'} (${acc.userEmail || acc.userId})`,
+          target_type: 'subscription',
+          target_id: acc.userId,
+          admin_id: effectiveAdmin.id,
+          admin_email: effectiveAdmin.email,
+          details: { status: targetStatus, reason },
+        })
+        .catch(() => {});
+      setDashboard((prev) =>
+        prev
+          ? {
+              ...prev,
+              accounts: prev.accounts.map((a) =>
+                a.userId === summary.account.userId ? summary.account : a
+              ),
+            }
+          : prev
+      );
       onNotifySuccess(
         `Accès SANDRINO DOCS ${targetStatus === 'suspended' ? 'suspendu' : 'réactivé'} pour ${acc.userName || acc.userEmail || acc.userId}.`
       );
       setActionReason('');
-      await loadAllDocsAdminData(true);
+      void loadAllDocsAdminData(true);
     } catch (err: any) {
       onNotifyError(err?.message || 'Impossible de modifier le statut.');
     } finally {
@@ -593,7 +691,7 @@ export const AdminDocsCatalogTab = ({
     const days = Math.max(1, Math.trunc(Number(extendDays) || 0));
     setProcessingAction(true);
     try {
-      await subscriptionService.extendMemberSubscription({
+      const summary = await subscriptionService.extendMemberSubscription({
         adminEmail: effectiveAdmin.email,
         userId: acc.userId,
         userEmail: acc.userEmail,
@@ -601,17 +699,29 @@ export const AdminDocsCatalogTab = ({
         extraDays: days,
         reason,
       });
-      await adminService.logAudit({
-        action: `Prolongation abonnement DOCS (+${days} jours) pour ${acc.userEmail || acc.userId}`,
-        target_type: 'subscription',
-        target_id: acc.userId,
-        admin_id: effectiveAdmin.id,
-        admin_email: effectiveAdmin.email,
-        details: { extraDays: days, reason },
-      });
+      void adminService
+        .logAudit({
+          action: `Prolongation abonnement DOCS (+${days} jours) pour ${acc.userEmail || acc.userId}`,
+          target_type: 'subscription',
+          target_id: acc.userId,
+          admin_id: effectiveAdmin.id,
+          admin_email: effectiveAdmin.email,
+          details: { extraDays: days, reason },
+        })
+        .catch(() => {});
+      setDashboard((prev) =>
+        prev
+          ? {
+              ...prev,
+              accounts: prev.accounts.map((a) =>
+                a.userId === summary.account.userId ? summary.account : a
+              ),
+            }
+          : prev
+      );
       onNotifySuccess(`Abonnement prolongé de +${days} jour(s).`);
       setActionReason('');
-      await loadAllDocsAdminData(true);
+      void loadAllDocsAdminData(true);
     } catch (err: any) {
       onNotifyError(err?.message || 'Prolongation impossible.');
     } finally {
@@ -627,7 +737,7 @@ export const AdminDocsCatalogTab = ({
     }
     setProcessingAction(true);
     try {
-      await subscriptionService.renewMemberSubscription({
+      const summary = await subscriptionService.renewMemberSubscription({
         adminEmail: effectiveAdmin.email,
         userId: acc.userId,
         userEmail: acc.userEmail,
@@ -635,17 +745,29 @@ export const AdminDocsCatalogTab = ({
         planId: planId || acc.planId,
         reason,
       });
-      await adminService.logAudit({
-        action: `Renouvellement abonnement DOCS (${planId || acc.planId}) pour ${acc.userEmail || acc.userId}`,
-        target_type: 'subscription',
-        target_id: acc.userId,
-        admin_id: effectiveAdmin.id,
-        admin_email: effectiveAdmin.email,
-        details: { planId: planId || acc.planId, reason },
-      });
+      void adminService
+        .logAudit({
+          action: `Renouvellement abonnement DOCS (${planId || acc.planId}) pour ${acc.userEmail || acc.userId}`,
+          target_type: 'subscription',
+          target_id: acc.userId,
+          admin_id: effectiveAdmin.id,
+          admin_email: effectiveAdmin.email,
+          details: { planId: planId || acc.planId, reason },
+        })
+        .catch(() => {});
+      setDashboard((prev) =>
+        prev
+          ? {
+              ...prev,
+              accounts: prev.accounts.map((a) =>
+                a.userId === summary.account.userId ? summary.account : a
+              ),
+            }
+          : prev
+      );
       onNotifySuccess(`Abonnement renouvelé pour ${acc.userName || acc.userEmail || acc.userId}.`);
       setActionReason('');
-      await loadAllDocsAdminData(true);
+      void loadAllDocsAdminData(true);
     } catch (err: any) {
       onNotifyError(err?.message || 'Renouvellement impossible.');
     } finally {
@@ -661,7 +783,7 @@ export const AdminDocsCatalogTab = ({
     }
     setProcessingAction(true);
     try {
-      await subscriptionService.activateMemberPlanManually({
+      const summary = await subscriptionService.activateMemberPlanManually({
         adminEmail: effectiveAdmin.email,
         userId: acc.userId,
         userEmail: acc.userEmail,
@@ -669,19 +791,33 @@ export const AdminDocsCatalogTab = ({
         planId: selectedPlanIdForAction,
         reason,
       });
-      await adminService.logAudit({
-        action: `Activation manuelle formule (${selectedPlanIdForAction}) pour ${acc.userEmail || acc.userId}`,
-        target_type: 'subscription',
-        target_id: acc.userId,
-        admin_id: effectiveAdmin.id,
-        admin_email: effectiveAdmin.email,
-        details: { planId: selectedPlanIdForAction, reason },
-      });
+      void adminService
+        .logAudit({
+          action: `Activation manuelle formule (${selectedPlanIdForAction}) pour ${acc.userEmail || acc.userId}`,
+          target_type: 'subscription',
+          target_id: acc.userId,
+          admin_id: effectiveAdmin.id,
+          admin_email: effectiveAdmin.email,
+          details: { planId: selectedPlanIdForAction, reason },
+        })
+        .catch(() => {});
+      setDashboard((prev) =>
+        prev
+          ? {
+              ...prev,
+              accounts: prev.accounts.some((a) => a.userId === summary.account.userId)
+                ? prev.accounts.map((a) =>
+                    a.userId === summary.account.userId ? summary.account : a
+                  )
+                : [summary.account, ...prev.accounts],
+            }
+          : prev
+      );
       onNotifySuccess(
         `Formule activée pour ${acc.userName || acc.userEmail || acc.userId}.`
       );
       setActionReason('');
-      await loadAllDocsAdminData(true);
+      void loadAllDocsAdminData(true);
     } catch (err: any) {
       onNotifyError(err?.message || "Impossible d'activer la formule.");
     } finally {
@@ -707,8 +843,8 @@ export const AdminDocsCatalogTab = ({
         });
       }
       onNotifySuccess(`Paiement ${row.orderNumber} confirmé et crédits activés.`);
-      if (onReloadAdminData) await onReloadAdminData();
-      await loadAllDocsAdminData(true);
+      if (onReloadAdminData) void onReloadAdminData();
+      void loadAllDocsAdminData(true);
     } catch (err: any) {
       onNotifyError(err?.message || 'Erreur lors de la validation du paiement.');
     } finally {
@@ -726,8 +862,8 @@ export const AdminDocsCatalogTab = ({
         await subscriptionService.rejectSubscriptionOrder(row.orderNumber, effectiveAdmin.email);
       }
       onNotifySuccess(`Paiement ${row.orderNumber} marqué comme refusé.`);
-      if (onReloadAdminData) await onReloadAdminData();
-      await loadAllDocsAdminData(true);
+      if (onReloadAdminData) void onReloadAdminData();
+      void loadAllDocsAdminData(true);
     } catch (err: any) {
       onNotifyError(err?.message || 'Erreur lors du refus du paiement.');
     } finally {
@@ -742,8 +878,16 @@ export const AdminDocsCatalogTab = ({
     setSavingPlanId(planId);
     try {
       const saved = await subscriptionService.savePlan(draft, effectiveAdmin.email);
+      setDashboard((prev) =>
+        prev
+          ? {
+              ...prev,
+              plans: prev.plans.map((p) => (p.id === saved.id ? saved : p)),
+            }
+          : prev
+      );
       onNotifySuccess(`Formule « ${saved.name} » enregistrée.`);
-      await loadAllDocsAdminData(true);
+      void loadAllDocsAdminData(true);
     } catch (err: any) {
       onNotifyError(err?.message || 'Erreur lors de la sauvegarde.');
     } finally {
@@ -785,6 +929,10 @@ export const AdminDocsCatalogTab = ({
         },
         effectiveAdmin.email
       );
+      setDashboard((prev) =>
+        prev ? { ...prev, plans: [...prev.plans, created] } : prev
+      );
+      setDraftPlans((prev) => ({ ...prev, [created.id]: { ...created } }));
       setShowNewPlanForm(false);
       setNewPlan({
         name: '',
@@ -795,7 +943,7 @@ export const AdminDocsCatalogTab = ({
         isHighlighted: false,
       });
       onNotifySuccess(`Nouvelle formule « ${created.name} » créée.`);
-      await loadAllDocsAdminData(true);
+      void loadAllDocsAdminData(true);
     } catch (err: any) {
       onNotifyError(err?.message || 'Impossible de créer la formule.');
     } finally {
@@ -936,7 +1084,6 @@ export const AdminDocsCatalogTab = ({
           ? `Modèle « ${nextTemplate.name} » et ses champs enregistrés.`
           : `Modèle « ${nextTemplate.name} » ajouté au catalogue SANDRINO DOCS.`
       );
-      await loadAllDocsAdminData(true);
     } catch (err: any) {
       onNotifyError(err?.message || 'Impossible de sauvegarder le modèle.');
     } finally {
@@ -968,7 +1115,6 @@ export const AdminDocsCatalogTab = ({
       setCatalog(updated);
       setCategoryForm(EMPTY_CATEGORY_FORM);
       onNotifySuccess(`Catégorie « ${nextCat.code}. ${nextCat.name} » enregistrée.`);
-      await loadAllDocsAdminData(true);
     } catch (err: any) {
       onNotifyError(err?.message || 'Impossible de sauvegarder la catégorie.');
     }
@@ -984,7 +1130,6 @@ export const AdminDocsCatalogTab = ({
       );
       setPresentationModels(updated);
       onNotifySuccess('Modèles de présentation visuelle enregistrés.');
-      await loadAllDocsAdminData(true);
     } catch (err: any) {
       onNotifyError(err?.message || 'Erreur lors de la sauvegarde des présentations.');
     } finally {

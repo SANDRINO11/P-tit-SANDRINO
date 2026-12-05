@@ -298,6 +298,13 @@ export function deleteReadAdminNotificationById(
   return { deleted: true };
 }
 
+export function clearAllAdminNotifications(): { deletedCount: number } {
+  const deletedCount = adminNotifsStore.length;
+  adminNotifsStore = [];
+  writeJsonArray(ADMIN_NOTIFS_FILE, []);
+  return { deletedCount };
+}
+
 export function upsertMemberRegistry(params: {
   userId: string;
   fullName?: string;

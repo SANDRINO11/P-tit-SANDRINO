@@ -314,6 +314,11 @@ create policy "Profiles insert policy" on public.profiles for insert with check 
   (auth.uid() = id and role = 'member' and status = 'active') or public.is_admin()
 );
 
+drop policy if exists "Profiles delete policy" on public.profiles;
+create policy "Profiles delete policy" on public.profiles for delete using (
+  public.is_admin() and lower(email) <> 'petitsandrino1@gmail.com'
+);
+
 -- ORDERS POLICIES
 drop policy if exists "Orders read policy" on public.orders;
 create policy "Orders read policy" on public.orders for select using (
@@ -331,6 +336,11 @@ create policy "Orders update policy" on public.orders for update using (
   public.is_admin()
 );
 
+drop policy if exists "Orders delete policy" on public.orders;
+create policy "Orders delete policy" on public.orders for delete using (
+  auth.uid() = user_id or public.is_admin()
+);
+
 -- PAYMENT DECLARATIONS POLICIES
 drop policy if exists "Declarations select" on public.payment_declarations;
 create policy "Declarations select" on public.payment_declarations for select using (
@@ -345,6 +355,11 @@ create policy "Declarations insert" on public.payment_declarations for insert wi
 drop policy if exists "Declarations update" on public.payment_declarations;
 create policy "Declarations update" on public.payment_declarations for update using (
   public.is_admin()
+);
+
+drop policy if exists "Declarations delete" on public.payment_declarations;
+create policy "Declarations delete" on public.payment_declarations for delete using (
+  public.is_admin() or auth.uid() = user_id
 );
 
 -- PURCHASED PRODUCTS POLICIES
@@ -377,6 +392,16 @@ create policy "Notifications select" on public.member_notifications for select u
 
 drop policy if exists "Notifications update own" on public.member_notifications;
 create policy "Notifications update own" on public.member_notifications for update using (
+  auth.uid() = user_id
+);
+
+drop policy if exists "Notifications delete own" on public.member_notifications;
+create policy "Notifications delete own" on public.member_notifications for delete using (
+  auth.uid() = user_id
+);
+
+drop policy if exists "Notifications insert own" on public.member_notifications;
+create policy "Notifications insert own" on public.member_notifications for insert with check (
   auth.uid() = user_id
 );
 

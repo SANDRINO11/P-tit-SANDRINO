@@ -1,4 +1,10 @@
-import { supabase, isSupabaseAvailable } from './supabase';
+import {
+  supabase,
+  isSupabaseConfigured,
+  isSupabaseAvailable,
+  ensureSupabaseReady,
+  formatSupabaseWriteError,
+} from './supabase';
 import {
   AdminMemberActivityDetail,
   AdminNotification,
@@ -66,6 +72,22 @@ function writeLocalList<T>(key: string, items: T[]): void {
   }
 }
 
+function mapAdminNotificationRow(row: any): AdminNotification {
+  return {
+    id: row.id,
+    type: row.type,
+    title: row.title,
+    message: row.message,
+    targetUserId: row.target_user_id || undefined,
+    targetUserName: row.target_user_name || undefined,
+    targetUserEmail: row.target_user_email || undefined,
+    referenceId: row.reference_id || undefined,
+    isRead: Boolean(row.is_read),
+    dedupeKey: row.dedupe_key || undefined,
+    createdAt: row.created_at,
+  };
+}
+
 export const adminService = {
   async getOverview() {
     const [members, orders, declarations] = await Promise.all([
@@ -101,15 +123,31 @@ export const adminService = {
       created_at: new Date().toISOString(),
     };
 
+    const ready = await ensureSupabaseReady();
     const list: MemberProfile[] = [];
+    let supabaseLoadedProfiles = false;
 
-    if (!isSupabaseAvailable()) {
+    if (!ready || !isSupabaseAvailable()) {
       try {
         const raw = localStorage.getItem('sandrino_local_accounts');
         if (raw) {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed)) {
-            parsed.forEach((a: any) => {
+            const cleanAccounts = parsed.filter((a: any) => {
+              const id = String(a?.id || '').toLowerCase();
+              const email = String(a?.email || '').toLowerCase();
+              return (
+                !id.startsWith('e2e-') &&
+                !id.startsWith('p10-') &&
+                !id.startsWith('test-aff-') &&
+                !email.endsWith('@example.com') &&
+                !email.endsWith('@test.local')
+              );
+            });
+            if (cleanAccounts.length !== parsed.length) {
+              localStorage.setItem('sandrino_local_accounts', JSON.stringify(cleanAccounts));
+            }
+            cleanAccounts.forEach((a: any) => {
               list.push({
                 id: a.id,
                 full_name: a.full_name || 'Membre',
@@ -135,7 +173,8 @@ export const adminService = {
           .select('*')
           .order('created_at', { ascending: false });
 
-        if (!error && data) {
+        if (!error && Array.isArray(data)) {
+          supabaseLoadedProfiles = true;
           data.forEach((p: any) => {
             list.push({
               id: p.id,
@@ -181,7 +220,8 @@ export const adminService = {
                       ? list[existingIdx].phone
                       : rm.phone || 'N/A',
                 };
-              } else {
+              } else if (!supabaseLoadedProfiles) {
+                // Ne réinjecter depuis le registre /tmp que si Supabase n'a pas déjà fourni la liste autoritaire
                 list.push({
                   id: rm.userId,
                   full_name: rm.fullName || 'Membre SANDRINO',
@@ -213,6 +253,11 @@ export const adminService = {
     newStatus: 'active' | 'suspended',
     adminUser: { id: string; email: string }
   ) {
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'ce membre'));
+    }
+
     if (!isSupabaseAvailable()) {
       try {
         const raw = localStorage.getItem('sandrino_local_accounts');
@@ -234,17 +279,19 @@ export const adminService = {
         .update({ status: newStatus })
         .eq('id', memberId);
 
-      if (error) throw error;
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'le statut de ce membre'));
+      }
     }
 
-    await this.logAudit({
+    this.logAudit({
       action: `Statut membre modifié : ${newStatus}`,
       target_type: 'member',
       target_id: memberId,
       admin_id: adminUser.id,
       admin_email: adminUser.email,
       details: { newStatus },
-    });
+    }).catch(() => {});
 
     return true;
   },
@@ -257,16 +304,24 @@ export const adminService = {
       throw new Error('Impossible de supprimer le compte propriétaire.');
     }
 
-    const res = await fetch(
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'la suppression de ce compte'));
+    }
+
+    if (ready && isSupabaseAvailable()) {
+      const { error } = await supabase.from('profiles').delete().eq('id', member.id);
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'la suppression de ce compte membre'));
+      }
+    }
+
+    fetch(
       `/api/admin/members/${encodeURIComponent(member.id)}?adminEmail=${encodeURIComponent(
         adminUser.email
       )}`,
       { method: 'DELETE' }
-    );
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.ok) {
-      throw new Error(json?.error || 'Impossible de supprimer ce compte membre.');
-    }
+    ).catch(() => {});
 
     try {
       const raw = localStorage.getItem('sandrino_local_accounts');
@@ -283,22 +338,14 @@ export const adminService = {
       // ignore
     }
 
-    if (isSupabaseAvailable()) {
-      try {
-        await supabase.from('profiles').delete().eq('id', member.id);
-      } catch {
-        // non-fatal
-      }
-    }
-
-    await this.logAudit({
+    this.logAudit({
       action: `Compte membre supprimé : ${member.email}`,
       target_type: 'member',
       target_id: member.id,
       admin_id: adminUser.id,
       admin_email: adminUser.email,
       details: { email: member.email, status: member.status },
-    });
+    }).catch(() => {});
   },
 
   async deleteInactiveMember(
@@ -320,16 +367,29 @@ export const adminService = {
     );
     if (targets.length === 0) return 0;
 
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'la suppression des comptes inactifs'));
+    }
+
+    const targetIds = targets.map((m) => m.id);
+    if (ready && isSupabaseAvailable()) {
+      const { error } = await supabase.from('profiles').delete().in('id', targetIds);
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'la suppression des comptes inactifs'));
+      }
+    }
+
     for (const target of targets) {
-      await fetch(
+      fetch(
         `/api/admin/members/${encodeURIComponent(target.id)}?adminEmail=${encodeURIComponent(
           adminUser.email
         )}`,
         { method: 'DELETE' }
-      ).catch(() => null);
+      ).catch(() => {});
     }
 
-    const targetIds = new Set(targets.map((m) => m.id));
+    const targetIdSet = new Set(targetIds);
     const targetEmails = new Set(targets.map((m) => m.email.toLowerCase()));
 
     try {
@@ -339,7 +399,7 @@ export const adminService = {
         if (Array.isArray(accounts)) {
           const updated = accounts.filter(
             (a: any) =>
-              !targetIds.has(a.id) && !targetEmails.has((a.email || '').toLowerCase())
+              !targetIdSet.has(a.id) && !targetEmails.has((a.email || '').toLowerCase())
           );
           localStorage.setItem('sandrino_local_accounts', JSON.stringify(updated));
         }
@@ -348,29 +408,51 @@ export const adminService = {
       // ignore
     }
 
-    if (isSupabaseAvailable()) {
-      try {
-        await supabase.from('profiles').delete().in('id', Array.from(targetIds));
-      } catch {
-        // non-fatal
-      }
-    }
-
-    await this.logAudit({
+    this.logAudit({
       action: `${targets.length} compte(s) membre(s) inactif(s) supprimé(s)`,
       target_type: 'member',
       target_id: 'bulk_inactive_members',
       admin_id: adminUser.id,
       admin_email: adminUser.email,
       details: { count: targets.length },
-    });
+    }).catch(() => {});
 
     return targets.length;
   },
 
   async getAllOrders(adminEmail = 'petitsandrino1@gmail.com'): Promise<Order[]> {
-    let list: Order[] = [];
+    const ready = await ensureSupabaseReady();
 
+    if (ready && isSupabaseAvailable()) {
+      try {
+        const { data, error } = await supabase
+          .from('orders')
+          .select('*')
+          .order('created_at', { ascending: false });
+
+        if (!error && Array.isArray(data)) {
+          const mapped: Order[] = data.map((o: any) => ({
+            id: o.id,
+            orderNumber: o.order_number,
+            userId: o.user_id,
+            items: Array.isArray(o.items) ? o.items : [],
+            totalAmount: Number(o.total_amount) || 0,
+            orderStatus: o.order_status || 'pending',
+            paymentStatus: o.payment_status || 'pending_payment',
+            paymentMethod: o.payment_method || undefined,
+            paymentDetails: o.payment_details || undefined,
+            createdAt: o.created_at,
+            updatedAt: o.updated_at,
+          }));
+          writeLocalList(LOCAL_ORDERS_KEY, mapped);
+          return mapped;
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
+    let list: Order[] = [];
     try {
       const res = await fetch(
         `/api/orders?adminEmail=${encodeURIComponent(adminEmail)}`,
@@ -386,37 +468,6 @@ export const adminService = {
       // ignore
     }
 
-    if (isSupabaseAvailable()) {
-      try {
-        const { data, error } = await supabase
-          .from('orders')
-          .select('*')
-          .order('created_at', { ascending: false });
-
-        if (!error && data) {
-          for (const o of data as any[]) {
-            if (!list.some((x) => x.orderNumber === o.order_number || x.id === o.id)) {
-              list.push({
-                id: o.id,
-                orderNumber: o.order_number,
-                userId: o.user_id,
-                items: Array.isArray(o.items) ? o.items : [],
-                totalAmount: Number(o.total_amount) || 0,
-                orderStatus: o.order_status || 'pending',
-                paymentStatus: o.payment_status || 'pending_payment',
-                paymentMethod: o.payment_method || undefined,
-                paymentDetails: o.payment_details || undefined,
-                createdAt: o.created_at,
-                updatedAt: o.updated_at,
-              });
-            }
-          }
-        }
-      } catch {
-        // ignore
-      }
-    }
-
     const local = readLocalList<Order>(LOCAL_ORDERS_KEY);
     for (const item of local) {
       if (!list.some((o) => o.orderNumber === item.orderNumber || o.id === item.id)) {
@@ -430,8 +481,41 @@ export const adminService = {
   async getAllPaymentDeclarations(
     adminEmail = 'petitsandrino1@gmail.com'
   ): Promise<PaymentDeclaration[]> {
-    let list: PaymentDeclaration[] = [];
+    const ready = await ensureSupabaseReady();
 
+    if (ready && isSupabaseAvailable()) {
+      try {
+        const { data, error } = await supabase
+          .from('payment_declarations')
+          .select('*')
+          .order('created_at', { ascending: false });
+
+        if (!error && Array.isArray(data)) {
+          const mapped: PaymentDeclaration[] = data.map((d: any) => ({
+            id: d.id,
+            orderId: d.order_id,
+            orderNumber: d.order_number,
+            userId: d.user_id,
+            userEmail: d.user_email,
+            paymentMethod: d.payment_method,
+            senderPhone: d.sender_phone,
+            amountSent: Number(d.amount_sent) || 0,
+            transactionRef: d.transaction_ref,
+            paymentDate: d.payment_date,
+            receiptUrl: d.receipt_url,
+            status: d.status || 'payment_declared',
+            adminNote: d.admin_note,
+            createdAt: d.created_at,
+          }));
+          writeLocalList(LOCAL_DECLARATIONS_KEY, mapped);
+          return mapped;
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
+    let list: PaymentDeclaration[] = [];
     try {
       const res = await fetch(
         `/api/orders?adminEmail=${encodeURIComponent(adminEmail)}`,
@@ -445,44 +529,6 @@ export const adminService = {
       }
     } catch {
       // ignore
-    }
-
-    if (isSupabaseAvailable()) {
-      try {
-        const { data, error } = await supabase
-          .from('payment_declarations')
-          .select('*')
-          .order('created_at', { ascending: false });
-
-        if (!error && data) {
-          for (const d of data as any[]) {
-            if (
-              !list.some(
-                (x) => x.id === d.id || (x.orderNumber === d.order_number && x.createdAt === d.created_at)
-              )
-            ) {
-              list.push({
-                id: d.id,
-                orderId: d.order_id,
-                orderNumber: d.order_number,
-                userId: d.user_id,
-                userEmail: d.user_email,
-                paymentMethod: d.payment_method,
-                senderPhone: d.sender_phone,
-                amountSent: Number(d.amount_sent) || 0,
-                transactionRef: d.transaction_ref,
-                paymentDate: d.payment_date,
-                receiptUrl: d.receipt_url,
-                status: d.status || 'payment_declared',
-                adminNote: d.admin_note,
-                createdAt: d.created_at,
-              });
-            }
-          }
-        }
-      } catch {
-        // ignore
-      }
     }
 
     const local = readLocalList<PaymentDeclaration>(LOCAL_DECLARATIONS_KEY);
@@ -501,6 +547,29 @@ export const adminService = {
   ): Promise<void> {
     const now = new Date().toISOString();
     const safeAdminLabel = 'Administration SANDRINO';
+    const ready = await ensureSupabaseReady(true);
+
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'la validation du paiement'));
+    }
+
+    if (ready && isSupabaseAvailable()) {
+      const { error: declErr } = await supabase
+        .from('payment_declarations')
+        .update({ status: 'paid', admin_note: `Validé par ${safeAdminLabel}` })
+        .eq('id', declaration.id);
+      if (declErr) {
+        throw new Error(formatSupabaseWriteError(declErr, 'la validation de cette déclaration'));
+      }
+
+      const { error: ordErr } = await supabase
+        .from('orders')
+        .update({ payment_status: 'paid', order_status: 'delivered', updated_at: now })
+        .eq('order_number', declaration.orderNumber);
+      if (ordErr) {
+        throw new Error(formatSupabaseWriteError(ordErr, 'la mise à jour de la commande'));
+      }
+    }
 
     fetch(`/api/orders/${encodeURIComponent(declaration.orderId)}/status`, {
       method: 'PATCH',
@@ -514,22 +583,6 @@ export const adminService = {
         adminNote: `Validé par ${safeAdminLabel}`,
       }),
     }).catch(() => {});
-
-    if (isSupabaseAvailable()) {
-      try {
-        await supabase
-          .from('payment_declarations')
-          .update({ status: 'paid', admin_note: `Validé par ${safeAdminLabel}` })
-          .eq('id', declaration.id);
-
-        await supabase
-          .from('orders')
-          .update({ payment_status: 'paid', order_status: 'delivered', updated_at: now })
-          .eq('order_number', declaration.orderNumber);
-      } catch {
-        // non-fatal
-      }
-    }
 
     const decls = readLocalList<PaymentDeclaration>(LOCAL_DECLARATIONS_KEY).map((d) =>
       d.id === declaration.id ? { ...d, status: 'paid' as const, adminNote: `Validé par ${safeAdminLabel}` } : d
@@ -588,14 +641,14 @@ export const adminService = {
       adminEmail: adminUser.email,
     });
 
-    await this.logAudit({
+    this.logAudit({
       action: `Paiement validé pour ${declaration.orderNumber} (${declaration.amountSent.toLocaleString('fr-FR')} FCFA)`,
       target_type: 'payment',
       target_id: declaration.orderNumber,
       admin_id: adminUser.id,
       admin_email: adminUser.email,
       details: { paymentMethod: declaration.paymentMethod, senderPhone: declaration.senderPhone },
-    });
+    }).catch(() => {});
   },
 
   async rejectPaymentDeclaration(
@@ -604,22 +657,41 @@ export const adminService = {
     adminUser: { id: string; email: string }
   ): Promise<void> {
     const now = new Date().toISOString();
+    const ready = await ensureSupabaseReady(true);
 
-    if (isSupabaseAvailable()) {
-      try {
-        await supabase
-          .from('payment_declarations')
-          .update({ status: 'rejected', admin_note: reason })
-          .eq('id', declaration.id);
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'le refus du paiement'));
+    }
 
-        await supabase
-          .from('orders')
-          .update({ payment_status: 'rejected', updated_at: now })
-          .eq('order_number', declaration.orderNumber);
-      } catch {
-        // non-fatal
+    if (ready && isSupabaseAvailable()) {
+      const { error: declErr } = await supabase
+        .from('payment_declarations')
+        .update({ status: 'rejected', admin_note: reason })
+        .eq('id', declaration.id);
+      if (declErr) {
+        throw new Error(formatSupabaseWriteError(declErr, 'le refus de cette déclaration'));
+      }
+
+      const { error: ordErr } = await supabase
+        .from('orders')
+        .update({ payment_status: 'rejected', updated_at: now })
+        .eq('order_number', declaration.orderNumber);
+      if (ordErr) {
+        throw new Error(formatSupabaseWriteError(ordErr, 'la mise à jour de la commande'));
       }
     }
+
+    fetch(`/api/orders/${encodeURIComponent(declaration.orderId)}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        adminEmail: adminUser.email,
+        orderNumber: declaration.orderNumber,
+        paymentStatus: 'rejected',
+        declarationId: declaration.id,
+        adminNote: reason,
+      }),
+    }).catch(() => {});
 
     const decls = readLocalList<PaymentDeclaration>(LOCAL_DECLARATIONS_KEY).map((d) =>
       d.id === declaration.id ? { ...d, status: 'rejected' as const, adminNote: reason } : d
@@ -649,14 +721,14 @@ export const adminService = {
       message: `Votre déclaration de paiement n'a pas pu être validée : ${reason || 'Merci de vérifier la référence et de nous contacter.'}`,
     });
 
-    await this.logAudit({
+    this.logAudit({
       action: `Paiement refusé pour ${declaration.orderNumber}`,
       target_type: 'payment',
       target_id: declaration.orderNumber,
       admin_id: adminUser.id,
       admin_email: adminUser.email,
       details: { reason },
-    });
+    }).catch(() => {});
   },
 
   async deleteVerifiedDeclaration(
@@ -665,6 +737,21 @@ export const adminService = {
   ): Promise<void> {
     if (declaration.status !== 'paid' && declaration.status !== 'rejected') {
       throw new Error('Seuls les paiements déjà vérifiés (validés ou refusés) peuvent être supprimés.');
+    }
+
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'la suppression de ce paiement'));
+    }
+
+    if (ready && isSupabaseAvailable()) {
+      const { error } = await supabase
+        .from('payment_declarations')
+        .delete()
+        .eq('id', declaration.id);
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'la suppression de ce paiement'));
+      }
     }
 
     const decls = readLocalList<PaymentDeclaration>(LOCAL_DECLARATIONS_KEY).filter(
@@ -679,22 +766,14 @@ export const adminService = {
       { method: 'DELETE' }
     ).catch(() => {});
 
-    if (isSupabaseAvailable()) {
-      try {
-        await supabase.from('payment_declarations').delete().eq('id', declaration.id);
-      } catch {
-        // non-fatal
-      }
-    }
-
-    await this.logAudit({
+    this.logAudit({
       action: `Paiement vérifié supprimé : ${declaration.orderNumber}`,
       target_type: 'payment',
       target_id: declaration.orderNumber,
       admin_id: adminUser.id,
       admin_email: adminUser.email,
       details: { status: declaration.status, amountSent: declaration.amountSent },
-    });
+    }).catch(() => {});
   },
 
   async deleteAllVerifiedDeclarations(
@@ -705,6 +784,21 @@ export const adminService = {
       (d) => d.status === 'paid' || d.status === 'rejected'
     );
     if (targets.length === 0) return 0;
+
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'la suppression des paiements vérifiés'));
+    }
+
+    if (ready && isSupabaseAvailable()) {
+      const { error } = await supabase
+        .from('payment_declarations')
+        .delete()
+        .in('status', ['paid', 'rejected']);
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'la suppression des paiements vérifiés'));
+      }
+    }
 
     const targetIds = new Set(targets.map((d) => d.id));
     const remaining = readLocalList<PaymentDeclaration>(LOCAL_DECLARATIONS_KEY).filter(
@@ -717,25 +811,14 @@ export const adminService = {
       { method: 'DELETE' }
     ).catch(() => {});
 
-    if (isSupabaseAvailable()) {
-      try {
-        await supabase
-          .from('payment_declarations')
-          .delete()
-          .in('status', ['paid', 'rejected']);
-      } catch {
-        // non-fatal
-      }
-    }
-
-    await this.logAudit({
+    this.logAudit({
       action: `${targets.length} paiement(s) déjà vérifié(s) supprimé(s)`,
       target_type: 'payment',
       target_id: 'bulk_verified_declarations',
       admin_id: adminUser.id,
       admin_email: adminUser.email,
       details: { count: targets.length },
-    });
+    }).catch(() => {});
 
     return targets.length;
   },
@@ -746,6 +829,21 @@ export const adminService = {
     adminUser: { id: string; email: string }
   ): Promise<void> {
     const now = new Date().toISOString();
+    const ready = await ensureSupabaseReady(true);
+
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'la commande'));
+    }
+
+    if (ready && isSupabaseAvailable()) {
+      const { error } = await supabase
+        .from('orders')
+        .update({ order_status: orderStatus, updated_at: now })
+        .eq('order_number', order.orderNumber);
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'le statut de cette commande'));
+      }
+    }
 
     fetch(`/api/orders/${encodeURIComponent(order.id)}/status`, {
       method: 'PATCH',
@@ -756,17 +854,6 @@ export const adminService = {
         orderStatus,
       }),
     }).catch(() => {});
-
-    if (isSupabaseAvailable()) {
-      try {
-        await supabase
-          .from('orders')
-          .update({ order_status: orderStatus, updated_at: now })
-          .eq('order_number', order.orderNumber);
-      } catch {
-        // non-fatal
-      }
-    }
 
     const orders = readLocalList<Order>(LOCAL_ORDERS_KEY).map((o) =>
       o.id === order.id || o.orderNumber === order.orderNumber
@@ -779,30 +866,49 @@ export const adminService = {
       await deliveryService.unlockOrderItemsForMember(order, adminUser.email);
     }
 
-    await this.logAudit({
+    this.logAudit({
       action: `Statut commande ${order.orderNumber} -> ${orderStatus}`,
       target_type: 'order',
       target_id: order.orderNumber,
       admin_id: adminUser.id,
       admin_email: adminUser.email,
       details: { orderStatus },
-    });
+    }).catch(() => {});
   },
 
   async deleteOrder(
     order: Order,
     adminUser: { id: string; email: string }
   ): Promise<void> {
-    const res = await fetch(
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'la suppression de cette commande'));
+    }
+
+    if (ready && isSupabaseAvailable()) {
+      const { error: declErr } = await supabase
+        .from('payment_declarations')
+        .delete()
+        .eq('order_number', order.orderNumber);
+      if (declErr) {
+        throw new Error(formatSupabaseWriteError(declErr, 'la suppression de la déclaration liée'));
+      }
+
+      const { error: ordErr } = await supabase
+        .from('orders')
+        .delete()
+        .eq('order_number', order.orderNumber);
+      if (ordErr) {
+        throw new Error(formatSupabaseWriteError(ordErr, 'la suppression de cette commande'));
+      }
+    }
+
+    fetch(
       `/api/orders/${encodeURIComponent(order.id)}?adminEmail=${encodeURIComponent(
         adminUser.email
       )}&orderNumber=${encodeURIComponent(order.orderNumber)}`,
       { method: 'DELETE' }
-    );
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.ok) {
-      throw new Error(json?.error || 'Impossible de supprimer cette commande.');
-    }
+    ).catch(() => {});
 
     const nextOrders = readLocalList<Order>(LOCAL_ORDERS_KEY).filter(
       (o) => o.id !== order.id && o.orderNumber !== order.orderNumber
@@ -814,23 +920,14 @@ export const adminService = {
     );
     writeLocalList(LOCAL_DECLARATIONS_KEY, nextDecls);
 
-    if (isSupabaseAvailable()) {
-      try {
-        await supabase.from('payment_declarations').delete().eq('order_number', order.orderNumber);
-        await supabase.from('orders').delete().eq('order_number', order.orderNumber);
-      } catch {
-        // non-fatal
-      }
-    }
-
-    await this.logAudit({
+    this.logAudit({
       action: `Commande supprimée : ${order.orderNumber}`,
       target_type: 'order',
       target_id: order.orderNumber,
       admin_id: adminUser.id,
       admin_email: adminUser.email,
       details: { totalAmount: order.totalAmount, paymentStatus: order.paymentStatus },
-    });
+    }).catch(() => {});
   },
 
   async getPaymentSettings(): Promise<PaymentSettings> {
@@ -841,29 +938,14 @@ export const adminService = {
     settings: PaymentSettings,
     adminUser: { id: string; email: string }
   ): Promise<PaymentSettings> {
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'les paramètres Mobile Money'));
+    }
+
     let merged = { ...DEFAULT_PAYMENT_SETTINGS, ...settings };
 
-    const res = await fetch('/api/admin/payment-settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        adminEmail: adminUser.email,
-        settings: merged,
-      }),
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.ok || !json?.settings) {
-      throw new Error(json?.error || "Impossible d'enregistrer les paramètres Mobile Money.");
-    }
-    merged = { ...DEFAULT_PAYMENT_SETTINGS, ...json.settings };
-
-    try {
-      localStorage.setItem(LOCAL_PAYMENT_SETTINGS_KEY, JSON.stringify(merged));
-    } catch {
-      // ignore
-    }
-
-    if (isSupabaseAvailable()) {
+    if (ready && isSupabaseAvailable()) {
       const { error } = await supabase.from('payment_settings').upsert({
         id: 'default',
         settings: merged,
@@ -871,8 +953,31 @@ export const adminService = {
         updated_by: adminUser.email,
       });
       if (error) {
-        throw new Error(error.message || "Erreur Supabase lors de la sauvegarde des paramètres Mobile Money.");
+        throw new Error(formatSupabaseWriteError(error, 'les paramètres Mobile Money'));
       }
+    }
+
+    try {
+      const res = await fetch('/api/admin/payment-settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          adminEmail: adminUser.email,
+          settings: merged,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok && json?.settings) {
+        merged = { ...DEFAULT_PAYMENT_SETTINGS, ...json.settings };
+      }
+    } catch {
+      // non-fatal across Vercel lambdas; Supabase already persisted
+    }
+
+    try {
+      localStorage.setItem(LOCAL_PAYMENT_SETTINGS_KEY, JSON.stringify(merged));
+    } catch {
+      // ignore
     }
 
     await supportService.updateSettings(
@@ -883,7 +988,7 @@ export const adminService = {
       adminUser
     );
 
-    await this.logAudit({
+    this.logAudit({
       action: 'Paramètres Mobile Money mis à jour',
       target_type: 'settings',
       target_id: 'payment_settings',
@@ -895,41 +1000,40 @@ export const adminService = {
         moovEnabled: merged.moovEnabled,
         moovNumber: merged.moovNumber,
       },
-    });
+    }).catch(() => {});
 
     return merged;
   },
 
   async getAllSubscriptions(): Promise<UserSubscription[]> {
-    const list: UserSubscription[] = [];
+    const ready = await ensureSupabaseReady();
 
-    if (isSupabaseAvailable()) {
+    if (ready && isSupabaseAvailable()) {
       try {
         const { data, error } = await supabase
           .from('subscriptions')
           .select('*')
           .order('updated_at', { ascending: false });
 
-        if (!error && data) {
-          for (const s of data) {
-            list.push({
-              id: s.id,
-              userId: s.user_id,
-              planId: s.plan_id,
-              planName: s.plan_name,
-              price: Number(s.price) || 0,
-              status: s.status || 'active',
-              startDate: s.start_date,
-              expiryDate: s.expiry_date,
-              features: Array.isArray(s.features) ? s.features : [],
-            });
-          }
+        if (!error && Array.isArray(data)) {
+          return data.map((s: any) => ({
+            id: s.id,
+            userId: s.user_id,
+            planId: s.plan_id,
+            planName: s.plan_name,
+            price: Number(s.price) || 0,
+            status: s.status || 'active',
+            startDate: s.start_date,
+            expiryDate: s.expiry_date,
+            features: Array.isArray(s.features) ? s.features : [],
+          }));
         }
       } catch {
-        // ignore
+        // fallback below
       }
     }
 
+    const list: UserSubscription[] = [];
     try {
       const raw = localStorage.getItem(LOCAL_USER_SUBS_KEY);
       if (raw) {
@@ -987,7 +1091,8 @@ export const adminService = {
   },
 
   async getAuditLogs(): Promise<AuditLog[]> {
-    if (isSupabaseAvailable()) {
+    const ready = await ensureSupabaseReady();
+    if (ready && isSupabaseAvailable()) {
       try {
         const { data, error } = await supabase
           .from('admin_audit_logs')
@@ -995,7 +1100,7 @@ export const adminService = {
           .order('created_at', { ascending: false })
           .limit(100);
 
-        if (!error && data && data.length > 0) {
+        if (!error && Array.isArray(data)) {
           return data as AuditLog[];
         }
       } catch {
@@ -1009,6 +1114,27 @@ export const adminService = {
   async getAdminNotifications(
     adminEmail: string
   ): Promise<{ items: AdminNotification[]; unreadCount: number }> {
+    const ready = await ensureSupabaseReady();
+    if (ready && isSupabaseAvailable()) {
+      try {
+        const { data, error } = await supabase
+          .from('admin_notifications')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(200);
+
+        if (!error && Array.isArray(data)) {
+          const items = data.map(mapAdminNotificationRow);
+          return {
+            items,
+            unreadCount: items.filter((n) => !n.isRead).length,
+          };
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
     const res = await fetch(
       `/api/admin/notifications?adminEmail=${encodeURIComponent(adminEmail)}`,
       { cache: 'no-store' }
@@ -1028,39 +1154,125 @@ export const adminService = {
     notificationId: string,
     isRead?: boolean
   ): Promise<{ notification: AdminNotification; unreadCount: number }> {
-    const res = await fetch(
-      `/api/admin/notifications/${encodeURIComponent(notificationId)}/toggle`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ adminEmail, isRead }),
+    const ready = await ensureSupabaseReady(true);
+    let updatedNotif: AdminNotification | null = null;
+    let unreadCount = 0;
+
+    if (ready && isSupabaseAvailable()) {
+      const { data: existing, error: fetchErr } = await supabase
+        .from('admin_notifications')
+        .select('*')
+        .eq('id', notificationId)
+        .maybeSingle();
+
+      if (fetchErr) {
+        throw new Error(formatSupabaseWriteError(fetchErr, 'cette notification'));
       }
-    );
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.ok) {
-      throw new Error(json?.error || 'Impossible de mettre à jour cette notification.');
+      if (existing) {
+        const nextRead = typeof isRead === 'boolean' ? isRead : !existing.is_read;
+        const { data: updatedRow, error: updErr } = await supabase
+          .from('admin_notifications')
+          .update({ is_read: nextRead })
+          .eq('id', notificationId)
+          .select()
+          .single();
+        if (updErr) {
+          throw new Error(formatSupabaseWriteError(updErr, 'cette notification'));
+        }
+        updatedNotif = mapAdminNotificationRow(updatedRow);
+        const { count } = await supabase
+          .from('admin_notifications')
+          .select('id', { count: 'exact', head: true })
+          .eq('is_read', false);
+        unreadCount = Number(count) || 0;
+      }
     }
-    return {
-      notification: json.notification as AdminNotification,
-      unreadCount: Number(json.unreadCount) || 0,
-    };
+
+    try {
+      const res = await fetch(
+        `/api/admin/notifications/${encodeURIComponent(notificationId)}/toggle`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ adminEmail, isRead }),
+        }
+      );
+      const json = await res.json().catch(() => null);
+      if (!updatedNotif && res.ok && json?.ok) {
+        return {
+          notification: json.notification as AdminNotification,
+          unreadCount: Number(json.unreadCount) || 0,
+        };
+      }
+    } catch {
+      // ignore if Supabase already updated
+    }
+
+    if (updatedNotif) {
+      return { notification: updatedNotif, unreadCount };
+    }
+    throw new Error('Impossible de mettre à jour cette notification.');
   },
 
   async markAllAdminNotificationsRead(adminEmail: string): Promise<void> {
-    const res = await fetch('/api/admin/notifications/read-all', {
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'les notifications'));
+    }
+
+    if (ready && isSupabaseAvailable()) {
+      const { error } = await supabase
+        .from('admin_notifications')
+        .update({ is_read: true })
+        .eq('is_read', false);
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'les notifications'));
+      }
+    }
+
+    fetch('/api/admin/notifications/read-all', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ adminEmail }),
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.ok) {
-      throw new Error(json?.error || 'Impossible de tout marquer comme lu.');
-    }
+    }).catch(() => {});
   },
 
   async deleteReadAdminNotifications(
     adminEmail: string
   ): Promise<{ deletedCount: number; items: AdminNotification[]; unreadCount: number }> {
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'la suppression des notifications'));
+    }
+
+    if (ready && isSupabaseAvailable()) {
+      const { data: toDelete } = await supabase
+        .from('admin_notifications')
+        .select('id')
+        .eq('is_read', true);
+
+      const { error } = await supabase
+        .from('admin_notifications')
+        .delete()
+        .eq('is_read', true);
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'la suppression des notifications lues'));
+      }
+
+      fetch('/api/admin/notifications/read', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminEmail }),
+      }).catch(() => {});
+
+      const fresh = await this.getAdminNotifications(adminEmail);
+      return {
+        deletedCount: Array.isArray(toDelete) ? toDelete.length : 0,
+        items: fresh.items,
+        unreadCount: fresh.unreadCount,
+      };
+    }
+
     const res = await fetch('/api/admin/notifications/read', {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
@@ -1083,6 +1295,33 @@ export const adminService = {
     adminEmail: string,
     notificationId: string
   ): Promise<{ unreadCount: number }> {
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'la suppression de cette notification'));
+    }
+
+    if (ready && isSupabaseAvailable()) {
+      const { error } = await supabase
+        .from('admin_notifications')
+        .delete()
+        .eq('id', notificationId);
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'la suppression de cette notification'));
+      }
+
+      fetch(`/api/admin/notifications/${encodeURIComponent(notificationId)}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminEmail }),
+      }).catch(() => {});
+
+      const { count } = await supabase
+        .from('admin_notifications')
+        .select('id', { count: 'exact', head: true })
+        .eq('is_read', false);
+      return { unreadCount: Number(count) || 0 };
+    }
+
     const res = await fetch(
       `/api/admin/notifications/${encodeURIComponent(notificationId)}`,
       {
@@ -1100,6 +1339,45 @@ export const adminService = {
     return {
       unreadCount: Number(json.unreadCount) || 0,
     };
+  },
+
+  async clearAllAdminNotifications(adminEmail: string): Promise<{ deletedCount: number }> {
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'le vidage des notifications'));
+    }
+
+    if (ready && isSupabaseAvailable()) {
+      const { data: existing } = await supabase
+        .from('admin_notifications')
+        .select('id');
+      const { error } = await supabase
+        .from('admin_notifications')
+        .delete()
+        .neq('id', '__never__');
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'le vidage des notifications'));
+      }
+
+      fetch('/api/admin/notifications/all', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminEmail }),
+      }).catch(() => {});
+
+      return { deletedCount: Array.isArray(existing) ? existing.length : 0 };
+    }
+
+    const res = await fetch('/api/admin/notifications/all', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adminEmail }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      throw new Error(json?.error || 'Impossible de vider les notifications administratives.');
+    }
+    return { deletedCount: Number(json.deletedCount) || 0 };
   },
 
   async broadcastFeatureAnnouncement(
@@ -1120,6 +1398,22 @@ export const adminService = {
   },
 
   async getNotificationSettings(adminEmail: string): Promise<NotificationSettings> {
+    const ready = await ensureSupabaseReady();
+    if (ready && isSupabaseAvailable()) {
+      try {
+        const { data, error } = await supabase
+          .from('notification_settings')
+          .select('settings')
+          .eq('id', 'default')
+          .maybeSingle();
+        if (!error && data?.settings) {
+          return { ...DEFAULT_NOTIFICATION_SETTINGS, ...data.settings };
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
     const res = await fetch(
       `/api/admin/notification-settings?adminEmail=${encodeURIComponent(adminEmail)}`,
       { cache: 'no-store' }
@@ -1135,16 +1429,41 @@ export const adminService = {
     adminEmail: string,
     settings: Partial<NotificationSettings>
   ): Promise<NotificationSettings> {
-    const res = await fetch('/api/admin/notification-settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ adminEmail, settings }),
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.ok || !json?.settings) {
-      throw new Error(json?.error || "Impossible d'enregistrer les paramètres de notification.");
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'les paramètres de notification'));
     }
-    return json.settings as NotificationSettings;
+
+    const current = await this.getNotificationSettings(adminEmail);
+    const merged: NotificationSettings = { ...current, ...settings };
+
+    if (ready && isSupabaseAvailable()) {
+      const { error } = await supabase.from('notification_settings').upsert({
+        id: 'default',
+        settings: merged,
+        updated_at: new Date().toISOString(),
+        updated_by: adminEmail,
+      });
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'les paramètres de notification'));
+      }
+    }
+
+    try {
+      const res = await fetch('/api/admin/notification-settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminEmail, settings: merged }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok && json?.settings) {
+        return json.settings as NotificationSettings;
+      }
+    } catch {
+      // non-fatal across Vercel lambdas
+    }
+
+    return merged;
   },
 
   async getAdminMemberActivity(

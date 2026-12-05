@@ -1,5 +1,6 @@
 import {
   supabase,
+  isSupabaseConfigured,
   isSupabaseAvailable,
   ensureSupabaseReady,
   formatSupabaseWriteError,
@@ -35,8 +36,25 @@ function writeLocalServices(items: Service[]): void {
   try {
     localStorage.setItem(LOCAL_SERVICES_KEY, JSON.stringify(items));
     emitCatalogUpdate();
-  } catch (err) {
-    console.warn('Unable to store services in localStorage:', err);
+  } catch {
+    try {
+      const slim = items.map((s) => ({
+        ...s,
+        image:
+          typeof s.image === 'string' && s.image.startsWith('data:') && s.image.length > 40000
+            ? 'service_web_consulting'
+            : s.image,
+      }));
+      localStorage.setItem(LOCAL_SERVICES_KEY, JSON.stringify(slim));
+      emitCatalogUpdate();
+    } catch {
+      try {
+        localStorage.removeItem(LOCAL_SERVICES_KEY);
+      } catch {
+        // ignore
+      }
+      emitCatalogUpdate();
+    }
   }
 }
 
@@ -49,19 +67,28 @@ function fileToDataUrl(file: File): Promise<string> {
   });
 }
 
-async function compressCoverToDataUrl(file: File): Promise<string> {
+async function compressCoverForUpload(
+  file: File,
+  maxDim = 960,
+  quality = 0.82
+): Promise<{ blob: Blob; dataUrl: string }> {
   const rawUrl = await fileToDataUrl(file);
   const looksLikeImage =
     !file.type ||
     file.type.startsWith('image/') ||
     /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif)$/i.test(file.name);
-  if (!looksLikeImage) return rawUrl;
+  if (!looksLikeImage) {
+    throw new Error('Format non supporté. Utilisez une image PNG, JPG ou WEBP.');
+  }
 
-  return await new Promise((resolve) => {
+  return await new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
-      const maxDim = 960;
       let { width, height } = img;
+      if (!width || !height) {
+        reject(new Error("Dimensions de l'image invalides."));
+        return;
+      }
       if (width > maxDim || height > maxDim) {
         const ratio = Math.min(maxDim / width, maxDim / height);
         width = Math.max(1, Math.round(width * ratio));
@@ -72,19 +99,28 @@ async function compressCoverToDataUrl(file: File): Promise<string> {
       canvas.height = height;
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        resolve(rawUrl);
+        resolve({ blob: file, dataUrl: rawUrl });
         return;
       }
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, width, height);
       ctx.drawImage(img, 0, 0, width, height);
+      let dataUrl = rawUrl;
       try {
-        resolve(canvas.toDataURL('image/jpeg', 0.8));
+        dataUrl = canvas.toDataURL('image/jpeg', quality);
       } catch {
-        resolve(rawUrl);
+        dataUrl = rawUrl;
       }
+      canvas.toBlob(
+        (blob) => {
+          resolve({ blob: blob || file, dataUrl });
+        },
+        'image/jpeg',
+        quality
+      );
     };
-    img.onerror = () => resolve(rawUrl);
+    img.onerror = () =>
+      reject(new Error('Impossible de décoder cette image. Essayez une photo JPG, PNG ou WEBP.'));
     img.src = rawUrl;
   });
 }
@@ -158,15 +194,15 @@ export const serviceService = {
       throw new Error('La couverture du service dépasse la limite de 10 Mo.');
     }
 
+    const { blob, dataUrl } = await compressCoverForUpload(file, 960, 0.82);
     const ready = await ensureSupabaseReady();
-    const ext = (file.name.split('.').pop()?.toLowerCase() || 'jpg').replace(/[^a-z0-9]/g, '') || 'jpg';
-    const path = `services/${serviceId}-${Date.now()}.${ext}`;
+    const path = `services/${serviceId}-${Date.now()}.jpg`;
 
     if (ready && isSupabaseAvailable()) {
       try {
         const { error: uploadErr } = await supabase.storage
           .from('product-covers')
-          .upload(path, file, { upsert: true });
+          .upload(path, blob, { upsert: true, contentType: 'image/jpeg' });
 
         if (!uploadErr) {
           const { data } = supabase.storage.from('product-covers').getPublicUrl(path);
@@ -179,11 +215,16 @@ export const serviceService = {
       }
     }
 
-    return await compressCoverToDataUrl(file);
+    return dataUrl;
   },
 
   async saveService(service: Service, adminEmail = 'petitsandrino1@gmail.com'): Promise<Service> {
-    const ready = await ensureSupabaseReady();
+    const ready = await ensureSupabaseReady(true);
+
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'ce service'));
+    }
+
     const current = ready && isSupabaseAvailable() ? await this.getAllServices() : readLocalServices();
     const exists = current.some((s) => s.id === service.id);
     const updated = exists
@@ -203,13 +244,18 @@ export const serviceService = {
     }
 
     writeLocalServices(updated);
-    await syncServicesToServer(updated, adminEmail);
+    syncServicesToServer(updated, adminEmail).catch(() => {});
 
     return service;
   },
 
   async deleteService(serviceId: string, adminEmail = 'petitsandrino1@gmail.com'): Promise<void> {
-    const ready = await ensureSupabaseReady();
+    const ready = await ensureSupabaseReady(true);
+
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'la suppression de ce service'));
+    }
+
     const current = ready && isSupabaseAvailable() ? await this.getAllServices() : readLocalServices();
     const updated = current.filter((s) => s.id !== serviceId);
 
@@ -226,7 +272,7 @@ export const serviceService = {
     }
 
     writeLocalServices(updated);
-    await syncServicesToServer(updated, adminEmail);
+    syncServicesToServer(updated, adminEmail).catch(() => {});
   },
 };
 

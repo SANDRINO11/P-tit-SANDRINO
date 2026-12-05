@@ -180,51 +180,48 @@ export const AdminPage = () => {
   const [uploadingServiceCover, setUploadingServiceCover] = useState(false);
   const [savingService, setSavingService] = useState(false);
 
-  const loadAdminData = async () => {
-    setRefreshing(true);
+  const loadAdminData = async (background = false) => {
+    if (!background) setRefreshing(true);
+    const adminEmail = user?.email || 'petitsandrino1@gmail.com';
     try {
-      const adminEmail = user?.email || 'petitsandrino1@gmail.com';
-      const [
-        membersData,
-        ordersData,
-        declsData,
-        prodsData,
-        servsData,
-        subsData,
-        paySettingsData,
-        logsData,
-        ticketsData,
-        docsPaymentsOverview,
-        adminNotifsRes,
-      ] = await Promise.all([
-        adminService.getMembers(adminEmail),
-        adminService.getAllOrders(),
-        adminService.getAllPaymentDeclarations(),
-        productService.getAllProducts(),
-        serviceService.getAllServices(),
-        adminService.getAllSubscriptions(),
-        adminService.getPaymentSettings(),
-        adminService.getAuditLogs(),
-        supportService.getAllTicketsAdmin(adminEmail).catch(() => ({ tickets: [], untreatedCount: 0, urgentCount: 0 })),
-        subscriptionService.getAdminDocsPayments(adminEmail),
+      const secondaryPromise = Promise.all([
+        adminService.getAllSubscriptions().catch(() => [] as UserSubscription[]),
+        adminService.getAuditLogs().catch(() => [] as AuditLog[]),
+        supportService
+          .getAllTicketsAdmin(adminEmail)
+          .catch(() => ({ tickets: [], untreatedCount: 0, urgentCount: 0 })),
+        subscriptionService.getAdminDocsPayments(adminEmail).catch(() => null),
         adminService.getAdminNotifications(adminEmail).catch(() => ({ items: [], unreadCount: 0 })),
-      ]);
+      ]).then(([subsData, logsData, ticketsData, docsPaymentsOverview, adminNotifsRes]) => {
+        setUserSubscriptions(subsData);
+        setAuditLogs(logsData);
+        setOpenSupportCount(ticketsData?.untreatedCount ?? 0);
+        setPendingDocsPaymentsCount(docsPaymentsOverview?.pendingCount ?? 0);
+        setAdminUnreadNotificationsCount(adminNotifsRes?.unreadCount ?? 0);
+      });
+
+      const [membersData, ordersData, declsData, prodsData, servsData, paySettingsData] =
+        await Promise.all([
+          adminService.getMembers(adminEmail),
+          adminService.getAllOrders(),
+          adminService.getAllPaymentDeclarations(),
+          productService.getAllProducts(),
+          serviceService.getAllServices(),
+          adminService.getPaymentSettings(),
+        ]);
 
       setMembers(membersData);
       setOrders(ordersData);
       setDeclarations(declsData);
       setProducts(prodsData);
       setServices(servsData);
-      setUserSubscriptions(subsData);
       setPaymentSettings({ ...DEFAULT_PAYMENT_SETTINGS, ...paySettingsData });
-      setAuditLogs(logsData);
-      setOpenSupportCount(ticketsData?.untreatedCount ?? 0);
-      setPendingDocsPaymentsCount(docsPaymentsOverview?.pendingCount ?? 0);
-      setAdminUnreadNotificationsCount(adminNotifsRes?.unreadCount ?? 0);
+
+      void secondaryPromise;
     } catch (err) {
       console.error('Error loading admin data:', err);
     } finally {
-      setRefreshing(false);
+      if (!background) setRefreshing(false);
     }
   };
 
@@ -252,10 +249,13 @@ export const AdminPage = () => {
         id: user.id,
         email: user.email || 'admin',
       });
+      setMembers((prev) =>
+        prev.map((m) => (m.id === member.id ? { ...m, status: newStatus } : m))
+      );
       setActionSuccessMsg(
         `Le compte de ${member.full_name} est désormais ${newStatus === 'active' ? 'actif' : 'inactif (suspendu)'}.`
       );
-      await loadAdminData();
+      void loadAdminData(true);
     } catch (err: any) {
       setActionErrorMsg(err.message || 'Erreur lors de la mise à jour du statut membre.');
     }
@@ -268,9 +268,9 @@ export const AdminPage = () => {
         id: user.id,
         email: user.email || 'petitsandrino1@gmail.com',
       });
+      setMembers((prev) => prev.filter((m) => m.id !== member.id));
       setConfirmDeleteMemberId(null);
       setActionSuccessMsg(`Compte membre « ${member.full_name} » supprimé définitivement.`);
-      await loadAdminData();
     } catch (err: any) {
       setActionErrorMsg(err.message || 'Erreur lors de la suppression du compte membre.');
     }
@@ -283,9 +283,13 @@ export const AdminPage = () => {
         id: user.id,
         email: user.email || 'petitsandrino1@gmail.com',
       });
+      setMembers((prev) =>
+        prev.filter(
+          (m) => m.status === 'active' || m.email.toLowerCase() === 'petitsandrino1@gmail.com'
+        )
+      );
       setConfirmClearInactiveMembers(false);
       setActionSuccessMsg(`${deletedCount} compte(s) membre(s) inactif(s) supprimé(s).`);
-      await loadAdminData();
     } catch (err: any) {
       setActionErrorMsg(err.message || 'Erreur lors de la suppression groupée.');
     }
@@ -298,8 +302,18 @@ export const AdminPage = () => {
         id: user.id,
         email: user.email || 'petitsandrino1@gmail.com',
       });
+      setDeclarations((prev) =>
+        prev.map((d) => (d.id === decl.id ? { ...d, status: 'paid' } : d))
+      );
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === decl.orderId || o.orderNumber === decl.orderNumber
+            ? { ...o, paymentStatus: 'paid', orderStatus: 'delivered' }
+            : o
+        )
+      );
       setActionSuccessMsg(`Paiement validé pour la commande ${decl.orderNumber}.`);
-      await loadAdminData();
+      void loadAdminData(true);
     } catch (err: any) {
       setActionErrorMsg(err.message || 'Erreur lors de la validation.');
     }
@@ -313,8 +327,18 @@ export const AdminPage = () => {
         'Référence non trouvée ou montant non concordant.',
         { id: user.id, email: user.email || 'petitsandrino1@gmail.com' }
       );
+      setDeclarations((prev) =>
+        prev.map((d) => (d.id === decl.id ? { ...d, status: 'rejected' } : d))
+      );
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === decl.orderId || o.orderNumber === decl.orderNumber
+            ? { ...o, paymentStatus: 'rejected', orderStatus: 'cancelled' }
+            : o
+        )
+      );
       setActionSuccessMsg(`Déclaration ${decl.orderNumber} marquée comme vérifiée (refusée).`);
-      await loadAdminData();
+      void loadAdminData(true);
     } catch (err: any) {
       setActionErrorMsg(err.message || 'Erreur lors du refus.');
     }
@@ -327,8 +351,8 @@ export const AdminPage = () => {
         id: user.id,
         email: user.email || 'petitsandrino1@gmail.com',
       });
+      setDeclarations((prev) => prev.filter((d) => d.id !== decl.id));
       setActionSuccessMsg(`Paiement déjà vérifié (${decl.orderNumber}) supprimé.`);
-      await loadAdminData();
     } catch (err: any) {
       setActionErrorMsg(err.message || 'Erreur lors de la suppression du paiement.');
     }
@@ -341,9 +365,9 @@ export const AdminPage = () => {
         id: user.id,
         email: user.email || 'petitsandrino1@gmail.com',
       });
+      setDeclarations((prev) => prev.filter((d) => d.status === 'payment_declared'));
       setConfirmClearVerifiedPayments(false);
       setActionSuccessMsg(`${deletedCount} paiement(s) déjà vérifié(s) supprimé(s).`);
-      await loadAdminData();
     } catch (err: any) {
       setActionErrorMsg(err.message || 'Erreur lors de la suppression des paiements.');
     }
@@ -357,9 +381,12 @@ export const AdminPage = () => {
         id: user.id,
         email: user.email || 'petitsandrino1@gmail.com',
       });
+      setOrders((prev) => prev.filter((o) => o.id !== ord.id && o.orderNumber !== ord.orderNumber));
+      setDeclarations((prev) =>
+        prev.filter((d) => d.orderId !== ord.id && d.orderNumber !== ord.orderNumber)
+      );
       setConfirmDeleteOrderId(null);
       setActionSuccessMsg(`Commande ${ord.orderNumber} supprimée définitivement.`);
-      await loadAdminData();
     } catch (err: any) {
       setActionErrorMsg(err?.message || 'Erreur lors de la suppression de la commande.');
     } finally {
@@ -559,9 +586,12 @@ export const AdminPage = () => {
         previewPages: cleanedPreviewPages.length > 0 ? cleanedPreviewPages : undefined,
       };
       await productService.saveProduct(item, user?.email || 'petitsandrino1@gmail.com');
+      setProducts((prev) => {
+        const exists = prev.some((p) => p.id === item.id);
+        return exists ? prev.map((p) => (p.id === item.id ? item : p)) : [item, ...prev];
+      });
       setProductModalOpen(false);
       setActionSuccessMsg(`Produit numérique « ${item.name} » enregistré dans la boutique.`);
-      await loadAdminData();
     } catch (err: any) {
       setProductModalError(err?.message || "Erreur lors de l'enregistrement du produit.");
     } finally {
@@ -573,8 +603,8 @@ export const AdminPage = () => {
     setActionErrorMsg(null);
     try {
       await productService.deleteProduct(id, user?.email || 'petitsandrino1@gmail.com');
+      setProducts((prev) => prev.filter((p) => p.id !== id));
       setActionSuccessMsg('Produit supprimé du catalogue.');
-      await loadAdminData();
     } catch (err: any) {
       setActionErrorMsg(err?.message || 'Impossible de supprimer ce produit.');
     }
@@ -663,11 +693,14 @@ export const AdminPage = () => {
         whatsappGroupLink: serviceForm.whatsappGroupLink.trim() || undefined,
       };
       await serviceService.saveService(item, user?.email || 'petitsandrino1@gmail.com');
+      setServices((prev) => {
+        const exists = prev.some((s) => s.id === item.id);
+        return exists ? prev.map((s) => (s.id === item.id ? item : s)) : [item, ...prev];
+      });
       resetServiceForm();
       setActionSuccessMsg(
         isEditing ? `Service « ${item.title} » mis à jour.` : `Service « ${item.title} » ajouté.`
       );
-      await loadAdminData();
     } catch (err: any) {
       setActionErrorMsg(err?.message || "Impossible d'enregistrer ce service.");
     } finally {
@@ -679,11 +712,11 @@ export const AdminPage = () => {
     setActionErrorMsg(null);
     try {
       await serviceService.deleteService(id, user?.email || 'petitsandrino1@gmail.com');
+      setServices((prev) => prev.filter((s) => s.id !== id));
       if (serviceForm.id === id) {
         resetServiceForm();
       }
       setActionSuccessMsg('Service supprimé.');
-      await loadAdminData();
     } catch (err: any) {
       setActionErrorMsg(err?.message || 'Impossible de supprimer ce service.');
     }
@@ -1520,7 +1553,7 @@ export const AdminPage = () => {
                             <span>Ajouter / Changer la couverture du service</span>
                             <input
                               type="file"
-                              accept="image/png,image/jpeg,image/webp"
+                              accept="image/*"
                               className="sr-only"
                               onChange={handleServiceCoverChange}
                             />
@@ -1702,7 +1735,7 @@ export const AdminPage = () => {
                   members={members}
                   orders={orders}
                   declarations={declarations}
-                  onReloadAdminData={loadAdminData}
+                  onReloadAdminData={() => loadAdminData(true)}
                   onNotifySuccess={(msg) => setActionSuccessMsg(msg)}
                   onNotifyError={(msg) => setActionErrorMsg(msg)}
                 />
@@ -1715,7 +1748,7 @@ export const AdminPage = () => {
                   adminEmail={user?.email || 'petitsandrino1@gmail.com'}
                   onNotifySuccess={(msg) => setActionSuccessMsg(msg)}
                   onNotifyError={(msg) => setActionErrorMsg(msg)}
-                  onDataChanged={loadAdminData}
+                  onDataChanged={() => loadAdminData(true)}
                   onOpenPaymentSettings={() => setActiveTab('paymentSettings')}
                   onOpenSubscriptions={() => setActiveTab('subscriptions')}
                 />
@@ -1732,7 +1765,7 @@ export const AdminPage = () => {
                   members={members}
                   onNotifySuccess={(msg) => {
                     setActionSuccessMsg(msg);
-                    loadAdminData();
+                    void loadAdminData(true);
                   }}
                   onNotifyError={(msg) => setActionErrorMsg(msg)}
                 />
@@ -2251,7 +2284,7 @@ export const AdminPage = () => {
                       <span>Importer une image de couverture</span>
                       <input
                         type="file"
-                        accept="image/png,image/jpeg,image/webp"
+                        accept="image/*"
                         className="sr-only"
                         onChange={handleCoverFileChange}
                       />
@@ -2428,7 +2461,7 @@ export const AdminPage = () => {
                               <span>{page.imageUrl ? 'Changer image' : 'Importer image page'}</span>
                               <input
                                 type="file"
-                                accept="image/png,image/jpeg,image/webp"
+                                accept="image/*"
                                 className="sr-only"
                                 onChange={(e) => handlePreviewPageImageChange(e, page.pageNumber)}
                               />

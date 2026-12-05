@@ -1,4 +1,10 @@
-import { supabase, isSupabaseAvailable, ensureSupabaseReady } from './supabase';
+import {
+  supabase,
+  isSupabaseConfigured,
+  isSupabaseAvailable,
+  ensureSupabaseReady,
+  formatSupabaseWriteError,
+} from './supabase';
 import {
   DEFAULT_PAYMENT_SETTINGS,
   PaymentSettings,
@@ -136,31 +142,35 @@ export const deliveryService = {
       updatedAt: now,
     };
 
-    if (isSupabaseAvailable() && isValidUuid(params.userId)) {
-      try {
-        const { data, error } = await supabase
-          .from('orders')
-          .insert([
-            {
-              order_number: orderNumber,
-              user_id: params.userId,
-              items: params.items,
-              total_amount: newOrder.totalAmount,
-              order_status: 'pending',
-              payment_status: 'pending_payment',
-              payment_method: params.paymentMethod || null,
-              created_at: now,
-              updated_at: now,
-            },
-          ])
-          .select()
-          .single();
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && isValidUuid(params.userId) && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'cette commande'));
+    }
 
-        if (!error && data) {
-          newOrder.id = data.id;
-        }
-      } catch {
-        // fallback to local
+    if (ready && isSupabaseAvailable() && isValidUuid(params.userId)) {
+      const { data, error } = await supabase
+        .from('orders')
+        .insert([
+          {
+            order_number: orderNumber,
+            user_id: params.userId,
+            items: params.items,
+            total_amount: newOrder.totalAmount,
+            order_status: 'pending',
+            payment_status: 'pending_payment',
+            payment_method: params.paymentMethod || null,
+            created_at: now,
+            updated_at: now,
+          },
+        ])
+        .select()
+        .single();
+
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'cette commande'));
+      }
+      if (data) {
+        newOrder.id = data.id;
       }
     }
 
@@ -225,33 +235,37 @@ export const deliveryService = {
       createdAt: now,
     };
 
-    if (isSupabaseAvailable() && isValidUuid(params.order.userId)) {
-      try {
-        const { data, error } = await supabase
-          .from('payment_declarations')
-          .insert([
-            {
-              order_id: params.order.id,
-              order_number: params.order.orderNumber,
-              user_id: params.order.userId,
-              user_email: params.order.userEmail || null,
-              payment_method: params.paymentMethod,
-              sender_phone: declaration.senderPhone,
-              amount_sent: declaration.amountSent,
-              transaction_ref: declaration.transactionRef || null,
-              payment_date: params.paymentDate,
-              receipt_url: receiptUrl || null,
-              status: 'payment_declared',
-            },
-          ])
-          .select()
-          .single();
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && isValidUuid(params.order.userId) && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'cette déclaration de paiement'));
+    }
 
-        if (!error && data) {
-          declaration.id = data.id;
-        }
-      } catch {
-        // fallback below
+    if (ready && isSupabaseAvailable() && isValidUuid(params.order.userId)) {
+      const { data, error } = await supabase
+        .from('payment_declarations')
+        .insert([
+          {
+            order_id: params.order.id,
+            order_number: params.order.orderNumber,
+            user_id: params.order.userId,
+            user_email: params.order.userEmail || null,
+            payment_method: params.paymentMethod,
+            sender_phone: declaration.senderPhone,
+            amount_sent: declaration.amountSent,
+            transaction_ref: declaration.transactionRef || null,
+            payment_date: params.paymentDate,
+            receipt_url: receiptUrl || null,
+            status: 'payment_declared',
+          },
+        ])
+        .select()
+        .single();
+
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'cette déclaration de paiement'));
+      }
+      if (data) {
+        declaration.id = data.id;
       }
     }
 
@@ -381,28 +395,35 @@ export const deliveryService = {
     );
     writeLocalList(LOCAL_DECLARATIONS_KEY, nextDecls);
 
-    if (isSupabaseAvailable() && isValidUuid(userId)) {
-      try {
-        await supabase
-          .from('payment_declarations')
-          .delete()
-          .eq('order_number', order.orderNumber)
-          .eq('user_id', userId);
-        await supabase
-          .from('orders')
-          .delete()
-          .eq('order_number', order.orderNumber)
-          .eq('user_id', userId);
-      } catch {
-        // non-fatal
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && isValidUuid(userId) && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'la suppression de cette commande'));
+    }
+
+    if (ready && isSupabaseAvailable() && isValidUuid(userId)) {
+      const { error: declErr } = await supabase
+        .from('payment_declarations')
+        .delete()
+        .eq('order_number', order.orderNumber)
+        .eq('user_id', userId);
+      if (declErr) {
+        throw new Error(formatSupabaseWriteError(declErr, 'la suppression de cette commande'));
+      }
+      const { error: ordErr } = await supabase
+        .from('orders')
+        .delete()
+        .eq('order_number', order.orderNumber)
+        .eq('user_id', userId);
+      if (ordErr) {
+        throw new Error(formatSupabaseWriteError(ordErr, 'la suppression de cette commande'));
       }
     }
   },
 
   async getPurchasedProducts(userId: string): Promise<PurchasedProduct[]> {
-    let list: PurchasedProduct[] = [];
+    const ready = await ensureSupabaseReady();
 
-    if (isSupabaseAvailable() && isValidUuid(userId)) {
+    if (ready && isSupabaseAvailable() && isValidUuid(userId)) {
       try {
         const { data, error } = await supabase
           .from('purchased_products')
@@ -410,8 +431,8 @@ export const deliveryService = {
           .eq('user_id', userId)
           .order('purchase_date', { ascending: false });
 
-        if (!error && data) {
-          list = data.map((p: any) => ({
+        if (!error && Array.isArray(data)) {
+          const mapped: PurchasedProduct[] = data.map((p: any) => ({
             id: p.id,
             userId: p.user_id,
             productId: p.product_id,
@@ -424,22 +445,17 @@ export const deliveryService = {
             filePath: p.file_path,
             purchaseDate: p.purchase_date,
           }));
+          writeLocalList(LOCAL_PURCHASES_KEY, mapped);
+          return mapped;
         }
       } catch {
-        // ignore
+        // fallback below
       }
     }
 
-    const local = readLocalList<PurchasedProduct>(LOCAL_PURCHASES_KEY).filter(
+    return readLocalList<PurchasedProduct>(LOCAL_PURCHASES_KEY).filter(
       (p) => p.userId === userId
     );
-    for (const item of local) {
-      if (!list.some((p) => p.productId === item.productId && p.orderId === item.orderId)) {
-        list.push(item);
-      }
-    }
-
-    return list;
   },
 
   async unlockOrderItemsForMember(
@@ -629,8 +645,36 @@ export const deliveryService = {
   },
 
   async getNotifications(userId: string): Promise<MemberNotification[]> {
-    let list: MemberNotification[] = [];
+    const ready = await ensureSupabaseReady();
 
+    if (ready && isSupabaseAvailable() && isValidUuid(userId)) {
+      try {
+        const { data, error } = await supabase
+          .from('member_notifications')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false });
+
+        if (!error && Array.isArray(data)) {
+          const mapped: MemberNotification[] = data.map((n: any) => ({
+            id: n.id,
+            userId: n.user_id,
+            orderId: n.order_id,
+            type: n.type,
+            title: n.title,
+            message: n.message,
+            isRead: Boolean(n.is_read),
+            createdAt: n.created_at,
+          }));
+          writeLocalList(LOCAL_NOTIFS_KEY, mapped);
+          return mapped;
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
+    let list: MemberNotification[] = [];
     try {
       const res = await fetch(
         `/api/member-notifications?userId=${encodeURIComponent(userId)}`,
@@ -646,35 +690,6 @@ export const deliveryService = {
       // ignore
     }
 
-    if (isSupabaseAvailable() && isValidUuid(userId)) {
-      try {
-        const { data, error } = await supabase
-          .from('member_notifications')
-          .select('*')
-          .eq('user_id', userId)
-          .order('created_at', { ascending: false });
-
-        if (!error && data) {
-          for (const n of data as any[]) {
-            if (!list.some((x) => x.id === n.id || (x.title === n.title && x.createdAt === n.created_at))) {
-              list.push({
-                id: n.id,
-                userId: n.user_id,
-                orderId: n.order_id,
-                type: n.type,
-                title: n.title,
-                message: n.message,
-                isRead: Boolean(n.is_read),
-                createdAt: n.created_at,
-              });
-            }
-          }
-        }
-      } catch {
-        // ignore
-      }
-    }
-
     const local = readLocalList<MemberNotification>(LOCAL_NOTIFS_KEY).filter(
       (n) => n.userId === userId
     );
@@ -688,6 +703,17 @@ export const deliveryService = {
   },
 
   async markAllNotificationsRead(userId: string): Promise<void> {
+    const ready = await ensureSupabaseReady(true);
+    if (ready && isSupabaseAvailable() && isValidUuid(userId)) {
+      const { error } = await supabase
+        .from('member_notifications')
+        .update({ is_read: true })
+        .eq('user_id', userId);
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'vos notifications'));
+      }
+    }
+
     const local = readLocalList<MemberNotification>(LOCAL_NOTIFS_KEY).map((n) =>
       n.userId === userId ? { ...n, isRead: true } : n
     );
@@ -698,17 +724,6 @@ export const deliveryService = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ userId }),
     }).catch(() => {});
-
-    if (isSupabaseAvailable() && isValidUuid(userId)) {
-      try {
-        await supabase
-          .from('member_notifications')
-          .update({ is_read: true })
-          .eq('user_id', userId);
-      } catch {
-        // ignore
-      }
-    }
   },
 
   async toggleNotificationRead(
@@ -727,36 +742,26 @@ export const deliveryService = {
     });
     writeLocalList(LOCAL_NOTIFS_KEY, localUpdated);
 
-    try {
-      const res = await fetch(
-        `/api/member-notifications/${encodeURIComponent(notificationId)}/toggle`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ userId, isRead }),
-        }
-      );
-      if (res.ok) {
-        const json = await res.json().catch(() => null);
-        if (json?.notification && typeof json.notification.isRead === 'boolean') {
-          nextState = json.notification.isRead;
-        }
+    const ready = await ensureSupabaseReady(true);
+    if (ready && isSupabaseAvailable() && isValidUuid(userId)) {
+      const { error } = await supabase
+        .from('member_notifications')
+        .update({ is_read: nextState })
+        .eq('id', notificationId)
+        .eq('user_id', userId);
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'cette notification'));
       }
-    } catch {
-      // ignore
     }
 
-    if (isSupabaseAvailable() && isValidUuid(userId)) {
-      try {
-        await supabase
-          .from('member_notifications')
-          .update({ is_read: nextState })
-          .eq('id', notificationId)
-          .eq('user_id', userId);
-      } catch {
-        // ignore
+    fetch(
+      `/api/member-notifications/${encodeURIComponent(notificationId)}/toggle`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, isRead: nextState }),
       }
-    }
+    ).catch(() => {});
 
     return nextState;
   },
@@ -765,74 +770,65 @@ export const deliveryService = {
     const localList = readLocalList<MemberNotification>(LOCAL_NOTIFS_KEY);
     const remaining = localList.filter((n) => !(n.userId === userId && n.isRead));
     let deletedCount = localList.length - remaining.length;
+
+    const ready = await ensureSupabaseReady(true);
+    if (ready && isSupabaseAvailable() && isValidUuid(userId)) {
+      const { data: toDelete } = await supabase
+        .from('member_notifications')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('is_read', true);
+
+      const { error } = await supabase
+        .from('member_notifications')
+        .delete()
+        .eq('user_id', userId)
+        .eq('is_read', true);
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'la suppression des notifications lues'));
+      }
+      if (Array.isArray(toDelete)) {
+        deletedCount = Math.max(deletedCount, toDelete.length);
+      }
+    }
+
     writeLocalList(LOCAL_NOTIFS_KEY, remaining);
 
-    try {
-      const res = await fetch('/api/member-notifications/read', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId }),
-      });
-      if (res.ok) {
-        const json = await res.json().catch(() => null);
-        if (typeof json?.deletedCount === 'number') {
-          deletedCount = Math.max(deletedCount, json.deletedCount);
-        }
-      }
-    } catch {
-      // ignore
-    }
-
-    if (isSupabaseAvailable() && isValidUuid(userId)) {
-      try {
-        await supabase
-          .from('member_notifications')
-          .delete()
-          .eq('user_id', userId)
-          .eq('is_read', true);
-      } catch {
-        // ignore
-      }
-    }
+    fetch('/api/member-notifications/read', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId }),
+    }).catch(() => {});
 
     return deletedCount;
   },
 
   async deleteReadNotificationById(userId: string, notificationId: string): Promise<void> {
+    const ready = await ensureSupabaseReady(true);
+    if (ready && isSupabaseAvailable() && isValidUuid(userId)) {
+      const { error } = await supabase
+        .from('member_notifications')
+        .delete()
+        .eq('id', notificationId)
+        .eq('user_id', userId);
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'la suppression de cette notification'));
+      }
+    }
+
     const localList = readLocalList<MemberNotification>(LOCAL_NOTIFS_KEY);
     const remaining = localList.filter(
-      (n) => !(n.id === notificationId && n.userId === userId && n.isRead)
+      (n) => !(n.id === notificationId && n.userId === userId)
     );
     writeLocalList(LOCAL_NOTIFS_KEY, remaining);
 
-    try {
-      const res = await fetch(
-        `/api/member-notifications/${encodeURIComponent(notificationId)}`,
-        {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ userId }),
-        }
-      );
-      if (!res.ok && res.status !== 404) {
-        const json = await res.json().catch(() => null);
-        if (json?.error) throw new Error(json.error);
+    fetch(
+      `/api/member-notifications/${encodeURIComponent(notificationId)}`,
+      {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId }),
       }
-    } catch (err) {
-      if (err instanceof Error && err.message) throw err;
-    }
-
-    if (isSupabaseAvailable() && isValidUuid(userId)) {
-      try {
-        await supabase
-          .from('member_notifications')
-          .delete()
-          .eq('id', notificationId)
-          .eq('user_id', userId)
-          .eq('is_read', true);
-      } catch {
-        // ignore
-      }
-    }
+    ).catch(() => {});
   },
 };

@@ -58,6 +58,7 @@ export const Login = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setSessionExpiredNotice(false);
     setLoading(true);
 
     try {

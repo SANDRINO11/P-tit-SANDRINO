@@ -1,5 +1,6 @@
 import {
   supabase,
+  isSupabaseConfigured,
   isSupabaseAvailable,
   ensureSupabaseReady,
   formatSupabaseWriteError,
@@ -102,7 +103,10 @@ async function syncCatalogToServer(
 }
 
 async function syncCatalogToSupabase(catalog: DocsCatalogData, adminEmail: string): Promise<void> {
-  const ready = await ensureSupabaseReady();
+  const ready = await ensureSupabaseReady(true);
+  if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+    throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'le catalogue SANDRINO DOCS'));
+  }
   if (!ready || !isSupabaseAvailable()) return;
   const { error } = await supabase.from('payment_settings').upsert({
     id: 'docs_catalog',
@@ -179,12 +183,12 @@ export const docsCatalogService = {
   async saveFullCatalog(catalog: DocsCatalogData, adminEmail = 'petitsandrino1@gmail.com'): Promise<DocsCatalogData> {
     await syncCatalogToSupabase(catalog, adminEmail);
     writeLocalCatalog(catalog);
-    await syncCatalogToServer(catalog, adminEmail);
+    syncCatalogToServer(catalog, adminEmail).catch(() => {});
     return catalog;
   },
 
   async saveTemplate(template: DocTemplate, adminEmail = 'petitsandrino1@gmail.com'): Promise<DocsCatalogData> {
-    const current = readLocalCatalog();
+    const current = await this.getCatalog();
     const exists = current.templates.some((t) => t.id === template.id);
     const updatedTemplates = exists
       ? current.templates.map((t) => (t.id === template.id ? template : t))
@@ -197,7 +201,7 @@ export const docsCatalogService = {
   },
 
   async toggleTemplateActive(templateId: string, adminEmail = 'petitsandrino1@gmail.com'): Promise<DocsCatalogData> {
-    const current = readLocalCatalog();
+    const current = await this.getCatalog();
     const next: DocsCatalogData = {
       ...current,
       templates: current.templates.map((t) =>
@@ -208,7 +212,7 @@ export const docsCatalogService = {
   },
 
   async deleteTemplate(templateId: string, adminEmail = 'petitsandrino1@gmail.com'): Promise<DocsCatalogData> {
-    const current = readLocalCatalog();
+    const current = await this.getCatalog();
     const next: DocsCatalogData = {
       ...current,
       templates: current.templates.filter((t) => t.id !== templateId),
@@ -217,7 +221,7 @@ export const docsCatalogService = {
   },
 
   async saveCategory(category: DocCategory, adminEmail = 'petitsandrino1@gmail.com'): Promise<DocsCatalogData> {
-    const current = readLocalCatalog();
+    const current = await this.getCatalog();
     const exists = current.categories.some((c) => c.id === category.id);
     const updatedCategories = exists
       ? current.categories.map((c) => (c.id === category.id ? category : c))
@@ -230,7 +234,7 @@ export const docsCatalogService = {
   },
 
   async deleteCategory(categoryId: string, adminEmail = 'petitsandrino1@gmail.com'): Promise<DocsCatalogData> {
-    const current = readLocalCatalog();
+    const current = await this.getCatalog();
     const next: DocsCatalogData = {
       categories: current.categories.filter((c) => c.id !== categoryId),
       templates: current.templates.filter((t) => t.categoryId !== categoryId),

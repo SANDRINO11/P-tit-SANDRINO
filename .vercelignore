@@ -1,0 +1,6 @@
+.sandrino-backups/
+public/assets/aistudio/
+tmp/
+*.log
+.env
+.env.local

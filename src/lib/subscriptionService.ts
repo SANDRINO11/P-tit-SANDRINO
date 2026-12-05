@@ -1,5 +1,6 @@
 import {
   supabase,
+  isSupabaseConfigured,
   isSupabaseAvailable,
   ensureSupabaseReady,
   formatSupabaseWriteError,
@@ -7,16 +8,21 @@ import {
 import {
   AdminDocsPaymentsOverview,
   AdminDocsSubscriptionsOverview,
+  CreditTransaction,
+  CreditTransactionType,
   DocSubscriptionStatus,
   DocsPaymentMethod,
   DocsPaymentRequest,
+  MemberCreditAccount,
   MemberCreditSummary,
+  PendingSubscriptionOrder,
   SUBSCRIPTION_PLANS,
   SubscriptionPlan,
   UserSubscription,
 } from '../types/sandrino';
 
 const LOCAL_PLANS_KEY = 'sandrino_subscription_plans_v2';
+const PLANS_INIT_SETTINGS_ID = 'subscription_plans_initialized';
 
 const isValidUuid = (id?: string | null): boolean =>
   Boolean(id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
@@ -24,9 +30,9 @@ const isValidUuid = (id?: string | null): boolean =>
 function readLocalPlans(): SubscriptionPlan[] {
   try {
     const raw = localStorage.getItem(LOCAL_PLANS_KEY);
-    if (raw) {
+    if (raw !== null) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         return parsed as SubscriptionPlan[];
       }
     }
@@ -50,32 +56,297 @@ function dispatchCreditsUpdated(): void {
   }
 }
 
+function mapPlanRow(row: any): SubscriptionPlan {
+  return {
+    id: row.id,
+    name: row.name,
+    price: Number(row.price) || 0,
+    credits: typeof row.credits === 'number' ? row.credits : 1,
+    validityDays:
+      row.validity_days === null || row.validity_days === undefined
+        ? null
+        : Number(row.validity_days),
+    isSingleUse: Boolean(row.is_single_use),
+    isActive: row.is_active !== false,
+    description: row.description || '',
+    billingCycle: row.billing_cycle || '',
+    features: Array.isArray(row.features) ? row.features : [],
+    isHighlighted: Boolean(row.is_highlighted),
+    sortOrder: Number(row.sort_order) || 1,
+  };
+}
+
+function mapAccountRow(row: any): MemberCreditAccount {
+  const nowMs = Date.now();
+  const expiresAt: string | null = row.expires_at || null;
+  let status: DocSubscriptionStatus =
+    row.status === 'suspended' || row.status === 'expired' ? row.status : 'active';
+  if (status === 'active' && expiresAt && new Date(expiresAt).getTime() <= nowMs) {
+    status = 'expired';
+  }
+  const creditsTotal = Math.max(0, Number(row.credits_total) || 0);
+  const creditsUsed = Math.max(0, Number(row.credits_used) || 0);
+  const creditsAvailable = Math.max(0, Number(row.credits_available) || 0);
+
+  return {
+    userId: row.user_id,
+    userEmail: row.user_email || undefined,
+    userName: row.user_name || undefined,
+    planId: row.plan_id || 'free',
+    planName: row.plan_name || 'Formule Gratuite',
+    status,
+    creditsTotal,
+    creditsUsed,
+    creditsAvailable,
+    purchasedCreditsAvailable: creditsAvailable,
+    bonusCreditsAvailable: 0,
+    freeGrantedOnce: row.free_granted_once !== false,
+    activatedAt: row.activated_at || row.updated_at || new Date().toISOString(),
+    expiresAt,
+    suspendedReason: row.suspended_reason || undefined,
+    updatedAt: row.updated_at || new Date().toISOString(),
+  };
+}
+
+function mapCreditTxRow(row: any): CreditTransaction {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    userEmail: row.user_email || undefined,
+    userName: row.user_name || undefined,
+    type: row.type as CreditTransactionType,
+    amount: Number(row.amount) || 0,
+    balanceAfter: Math.max(0, Number(row.balance_after) || 0),
+    planId: row.plan_id || undefined,
+    planName: row.plan_name || undefined,
+    orderNumber: row.order_number || undefined,
+    documentId: row.document_id || undefined,
+    documentTitle: row.document_title || undefined,
+    reason: row.reason || '',
+    actorEmail: row.actor_email || undefined,
+    createdAt: row.created_at || new Date().toISOString(),
+  };
+}
+
+function mapDocsPaymentRow(row: any): DocsPaymentRequest {
+  return {
+    id: row.id,
+    orderNumber: row.order_number,
+    receiptNumber: row.receipt_number || undefined,
+    userId: row.user_id,
+    userEmail: row.user_email || undefined,
+    userName: row.user_name || undefined,
+    payerName: row.payer_name,
+    senderPhone: row.sender_phone,
+    planId: row.plan_id,
+    planName: row.plan_name,
+    creditsToGrant: Number(row.credits_to_grant) || 0,
+    validityDays:
+      row.validity_days === null || row.validity_days === undefined
+        ? null
+        : Number(row.validity_days),
+    amountExpected: Number(row.amount_expected) || 0,
+    amountPaid: Number(row.amount_paid) || 0,
+    paymentMethod: row.payment_method as DocsPaymentMethod,
+    transactionRef: row.transaction_ref,
+    normalizedRef: row.normalized_ref,
+    paymentDate: row.payment_date,
+    hasReceipt: Boolean(row.has_receipt),
+    receiptFileName: row.receipt_file_name || undefined,
+    status: row.status as DocsPaymentRequest['status'],
+    submittedAt: row.submitted_at,
+    validatedAt: row.validated_at || undefined,
+    validatedBy: row.validated_by || undefined,
+    rejectionReason: row.rejection_reason || undefined,
+  };
+}
+
+function buildSummaryFromAccount(
+  account: MemberCreditAccount,
+  transactions: CreditTransaction[],
+  pendingOrders: PendingSubscriptionOrder[]
+): MemberCreditSummary {
+  const isExpired =
+    account.status === 'expired' ||
+    Boolean(account.expiresAt && new Date(account.expiresAt).getTime() <= Date.now());
+  const effectiveStatus: MemberCreditSummary['effectiveStatus'] =
+    account.status === 'suspended'
+      ? 'suspended'
+      : isExpired
+      ? 'expired'
+      : account.creditsAvailable <= 0
+      ? 'exhausted'
+      : 'active';
+
+  let blockReason: string | undefined;
+  if (effectiveStatus === 'suspended') {
+    blockReason =
+      account.suspendedReason ||
+      "Votre abonnement SANDRINO DOCS est suspendu par l'administration.";
+  } else if (effectiveStatus === 'expired') {
+    blockReason =
+      'Votre abonnement SANDRINO DOCS est expiré. Renouvelez votre formule pour continuer à générer des documents.';
+  } else if (effectiveStatus === 'exhausted') {
+    blockReason =
+      "Vous avez utilisé tous vos crédits disponibles. Souscrivez une formule pour obtenir de nouveaux crédits.";
+  }
+
+  return {
+    account: {
+      ...account,
+      status: account.status === 'suspended' ? 'suspended' : isExpired ? 'expired' : 'active',
+    },
+    effectiveStatus,
+    canGenerate: effectiveStatus === 'active' && account.creditsAvailable > 0,
+    blockReason,
+    pendingOrders,
+    transactions,
+  };
+}
+
+async function upsertAccountToSupabase(account: MemberCreditAccount): Promise<void> {
+  if (!isSupabaseAvailable() || !isValidUuid(account.userId)) return;
+  const { error } = await supabase.from('member_credit_accounts').upsert({
+    user_id: account.userId,
+    user_email: account.userEmail || null,
+    user_name: account.userName || null,
+    plan_id: account.planId,
+    plan_name: account.planName,
+    status: account.status,
+    credits_total: account.creditsTotal,
+    credits_used: account.creditsUsed,
+    credits_available: account.creditsAvailable,
+    free_granted_once: account.freeGrantedOnce,
+    activated_at: account.activatedAt,
+    expires_at: account.expiresAt,
+    suspended_reason: account.suspendedReason || null,
+    updated_at: account.updatedAt,
+  });
+  if (error) {
+    throw new Error(formatSupabaseWriteError(error, 'le compte crédits du membre'));
+  }
+}
+
+async function insertCreditTxToSupabase(tx: CreditTransaction): Promise<void> {
+  if (!isSupabaseAvailable() || !isValidUuid(tx.userId)) return;
+  const { error } = await supabase.from('credit_transactions').insert({
+    id: tx.id,
+    user_id: tx.userId,
+    user_email: tx.userEmail || null,
+    user_name: tx.userName || null,
+    type: tx.type,
+    amount: tx.amount,
+    balance_after: tx.balanceAfter,
+    plan_id: tx.planId || null,
+    plan_name: tx.planName || null,
+    order_number: tx.orderNumber || null,
+    document_id: tx.documentId || null,
+    document_title: tx.documentTitle || null,
+    reason: tx.reason,
+    actor_email: tx.actorEmail || null,
+    created_at: tx.createdAt,
+  });
+  if (error) {
+    throw new Error(formatSupabaseWriteError(error, 'le journal des crédits'));
+  }
+}
+
+async function upsertSubscriptionToSupabase(params: {
+  userId: string;
+  planId: string;
+  planName: string;
+  price: number;
+  status: DocSubscriptionStatus;
+  startDate: string;
+  expiryDate: string | null;
+  features: string[];
+}): Promise<void> {
+  if (!isSupabaseAvailable() || !isValidUuid(params.userId)) return;
+  const mappedSubStatus =
+    params.status === 'suspended'
+      ? 'cancelled'
+      : params.status === 'expired'
+      ? 'expired'
+      : 'active';
+  await supabase.from('subscriptions').upsert(
+    {
+      user_id: params.userId,
+      plan_id: params.planId,
+      plan_name: params.planName,
+      price: params.price,
+      status: mappedSubStatus,
+      start_date: params.startDate,
+      expiry_date: params.expiryDate,
+      features: params.features,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'user_id' }
+  );
+}
+
+async function getAuthoritativeAccountAndTxs(
+  userId: string,
+  userEmail?: string,
+  userName?: string
+): Promise<{ account: MemberCreditAccount; transactions: CreditTransaction[] }> {
+  const [{ data: accRow }, { data: txRows }] = await Promise.all([
+    supabase.from('member_credit_accounts').select('*').eq('user_id', userId).maybeSingle(),
+    supabase
+      .from('credit_transactions')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(50),
+  ]);
+
+  const now = new Date().toISOString();
+  const account: MemberCreditAccount = accRow
+    ? {
+        ...mapAccountRow(accRow),
+        userEmail: accRow.user_email || userEmail,
+        userName: accRow.user_name || userName,
+      }
+    : {
+        userId,
+        userEmail,
+        userName,
+        planId: 'free',
+        planName: 'Offre gratuite',
+        status: 'active',
+        creditsTotal: 1,
+        creditsUsed: 0,
+        creditsAvailable: 1,
+        freeGrantedOnce: true,
+        activatedAt: now,
+        expiresAt: null,
+        updatedAt: now,
+      };
+
+  const transactions = Array.isArray(txRows) ? txRows.map(mapCreditTxRow) : [];
+  return { account, transactions };
+}
+
 export const subscriptionService = {
   async getAllPlans(includeInactive = false, adminEmail?: string): Promise<SubscriptionPlan[]> {
     const ready = await ensureSupabaseReady();
 
     if (ready && isSupabaseAvailable()) {
       try {
-        const { data, error } = await supabase
-          .from('subscription_plans')
-          .select('*')
-          .order('sort_order', { ascending: true });
+        const [{ data, error }, { data: initRow }] = await Promise.all([
+          supabase
+            .from('subscription_plans')
+            .select('*')
+            .order('sort_order', { ascending: true }),
+          supabase
+            .from('payment_settings')
+            .select('settings')
+            .eq('id', PLANS_INIT_SETTINGS_ID)
+            .maybeSingle(),
+        ]);
 
-        if (!error && Array.isArray(data) && data.length > 0) {
-          const mapped: SubscriptionPlan[] = data.map((row: any) => ({
-            id: row.id,
-            name: row.name,
-            price: Number(row.price) || 0,
-            credits: typeof row.credits === 'number' ? row.credits : 1,
-            validityDays: row.validity_days === null || row.validity_days === undefined ? null : Number(row.validity_days),
-            isSingleUse: Boolean(row.is_single_use),
-            isActive: row.is_active !== false,
-            description: row.description || '',
-            billingCycle: row.billing_cycle || '',
-            features: Array.isArray(row.features) ? row.features : [],
-            isHighlighted: Boolean(row.is_highlighted),
-            sortOrder: Number(row.sort_order) || 1,
-          }));
+        const initialized = Boolean((initRow?.settings as any)?.initialized);
+        if (!error && Array.isArray(data) && (data.length > 0 || initialized)) {
+          const mapped = data.map(mapPlanRow);
           writeLocalPlans(mapped.filter((p) => p.isActive !== false));
           return includeInactive ? mapped : mapped.filter((p) => p.isActive !== false);
         }
@@ -111,9 +382,15 @@ export const subscriptionService = {
   },
 
   async savePlan(plan: SubscriptionPlan, adminEmail: string): Promise<SubscriptionPlan> {
-    const ready = await ensureSupabaseReady();
+    const ready = await ensureSupabaseReady(true);
 
-    if (ready && isSupabaseAvailable()) {
+    if (isSupabaseConfigured) {
+      if (!ready || !isSupabaseAvailable()) {
+        throw new Error(
+          "Connexion à la base de données indisponible. Impossible d'enregistrer cette formule."
+        );
+      }
+
       const { error } = await supabase.from('subscription_plans').upsert({
         id: plan.id,
         name: plan.name,
@@ -131,6 +408,17 @@ export const subscriptionService = {
       });
       if (error) {
         throw new Error(formatSupabaseWriteError(error, "cette formule d'abonnement"));
+      }
+
+      try {
+        await supabase.from('payment_settings').upsert({
+          id: PLANS_INIT_SETTINGS_ID,
+          settings: { initialized: true },
+          updated_at: new Date().toISOString(),
+          updated_by: adminEmail,
+        });
+      } catch {
+        // non-fatal
       }
     }
 
@@ -156,12 +444,100 @@ export const subscriptionService = {
     return plan;
   },
 
+  async deletePlan(planId: string, adminEmail: string): Promise<void> {
+    if (planId === 'free') {
+      throw new Error("La formule gratuite par défaut ne peut pas être supprimée.");
+    }
+    const ready = await ensureSupabaseReady(true);
+
+    if (isSupabaseConfigured) {
+      if (!ready || !isSupabaseAvailable()) {
+        throw new Error(
+          'Connexion à la base de données indisponible. Impossible de supprimer cette formule.'
+        );
+      }
+
+      const { error } = await supabase.from('subscription_plans').delete().eq('id', planId);
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, "la suppression de cette formule"));
+      }
+
+      try {
+        await supabase.from('payment_settings').upsert({
+          id: PLANS_INIT_SETTINGS_ID,
+          settings: { initialized: true },
+          updated_at: new Date().toISOString(),
+          updated_by: adminEmail,
+        });
+      } catch {
+        // non-fatal
+      }
+    }
+
+    const updated = readLocalPlans().filter((p) => p.id !== planId);
+    writeLocalPlans(updated);
+  },
+
   async getMemberCreditSummary(
     userId: string,
     userEmail?: string,
     userName?: string
   ): Promise<MemberCreditSummary | null> {
     if (!userId) return null;
+    const ready = await ensureSupabaseReady();
+
+    if (ready && isSupabaseAvailable() && isValidUuid(userId)) {
+      try {
+        const [{ data: accRow, error: accErr }, { data: txRows }, { data: orderRows }] =
+          await Promise.all([
+            supabase
+              .from('member_credit_accounts')
+              .select('*')
+              .eq('user_id', userId)
+              .maybeSingle(),
+            supabase
+              .from('credit_transactions')
+              .select('*')
+              .eq('user_id', userId)
+              .order('created_at', { ascending: false })
+              .limit(40),
+            supabase
+              .from('orders')
+              .select('*')
+              .eq('user_id', userId)
+              .in('payment_status', ['pending_payment', 'payment_declared'])
+              .order('created_at', { ascending: false }),
+          ]);
+
+        if (!accErr && accRow) {
+          const account = mapAccountRow(accRow);
+          const transactions = Array.isArray(txRows) ? txRows.map(mapCreditTxRow) : [];
+          const pendingOrders: PendingSubscriptionOrder[] = (orderRows || [])
+            .filter((o: any) => Array.isArray(o.items) && o.items.some((i: any) => i.type === 'subscription'))
+            .map((o: any) => {
+              const subItem = o.items.find((i: any) => i.type === 'subscription');
+              return {
+                orderId: o.id,
+                orderNumber: o.order_number,
+                userId: o.user_id,
+                userEmail: o.user_email || userEmail,
+                userName: o.user_name || userName,
+                planId: subItem?.id || 'docs-standard',
+                planName: subItem?.title || 'Abonnement SANDRINO DOCS',
+                amount: Number(o.total_amount) || 0,
+                paymentMethod: o.payment_method || undefined,
+                status: 'pending' as const,
+                createdAt: o.created_at,
+              };
+            });
+
+          return buildSummaryFromAccount(account, transactions, pendingOrders);
+        }
+      } catch {
+        // fallback to API below
+      }
+    }
+
     try {
       const params = new URLSearchParams({ userId });
       if (userEmail) params.set('userEmail', userEmail);
@@ -212,6 +588,111 @@ export const subscriptionService = {
     userName?: string;
     planId: string;
   }): Promise<{ alreadyActivated: boolean; summary: MemberCreditSummary }> {
+    const ready = await ensureSupabaseReady(true);
+
+    if (ready && isSupabaseAvailable() && isValidUuid(params.userId)) {
+      const { data: existingAct } = await supabase
+        .from('subscription_order_activations')
+        .select('*')
+        .eq('order_number', params.orderNumber)
+        .maybeSingle();
+
+      const plans = await this.getAllPlans(true, params.adminEmail);
+      const plan =
+        plans.find((p) => p.id === params.planId) ||
+        SUBSCRIPTION_PLANS.find((p) => p.id === params.planId) ||
+        SUBSCRIPTION_PLANS[2];
+
+      const { account: currentAcc, transactions } = await getAuthoritativeAccountAndTxs(
+        params.userId,
+        params.userEmail,
+        params.userName
+      );
+
+      if (existingAct) {
+        return {
+          alreadyActivated: true,
+          summary: buildSummaryFromAccount(currentAcc, transactions, []),
+        };
+      }
+
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const baseMs =
+        currentAcc.expiresAt && new Date(currentAcc.expiresAt).getTime() > now.getTime()
+          ? new Date(currentAcc.expiresAt).getTime()
+          : now.getTime();
+      const expiresAt = plan.validityDays
+        ? new Date(baseMs + plan.validityDays * 86400000).toISOString()
+        : null;
+
+      const nextAccount: MemberCreditAccount = {
+        ...currentAcc,
+        userEmail: params.userEmail || currentAcc.userEmail,
+        userName: params.userName || currentAcc.userName,
+        planId: plan.id,
+        planName: plan.name,
+        status: 'active',
+        creditsTotal: currentAcc.creditsTotal + plan.credits,
+        creditsAvailable: currentAcc.creditsAvailable + plan.credits,
+        activatedAt: nowIso,
+        expiresAt,
+        suspendedReason: undefined,
+        updatedAt: nowIso,
+      };
+
+      const tx: CreditTransaction = {
+        id: `ctx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        userId: params.userId,
+        userEmail: nextAccount.userEmail,
+        userName: nextAccount.userName,
+        type: 'purchase_activation',
+        amount: plan.credits,
+        balanceAfter: nextAccount.creditsAvailable,
+        planId: plan.id,
+        planName: plan.name,
+        orderNumber: params.orderNumber,
+        reason: `Activation suite au paiement validé (${plan.name}, commande ${params.orderNumber})`,
+        actorEmail: params.adminEmail,
+        createdAt: nowIso,
+      };
+
+      await upsertAccountToSupabase(nextAccount);
+      await insertCreditTxToSupabase(tx);
+      await supabase.from('subscription_order_activations').upsert({
+        order_number: params.orderNumber,
+        order_id: params.orderId,
+        user_id: params.userId,
+        plan_id: plan.id,
+        credits_granted: plan.credits,
+        activated_by: params.adminEmail,
+        activated_at: nowIso,
+      });
+      await upsertSubscriptionToSupabase({
+        userId: params.userId,
+        planId: plan.id,
+        planName: plan.name,
+        price: plan.price,
+        status: 'active',
+        startDate: nowIso,
+        expiryDate: expiresAt,
+        features: plan.features,
+      });
+
+      // Synchronisation non bloquante avec le cache /api
+      fetch('/api/admin/docs-subscriptions/activate-from-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      }).catch(() => {});
+
+      dispatchCreditsUpdated();
+      return {
+        alreadyActivated: false,
+        summary: buildSummaryFromAccount(nextAccount, [tx, ...transactions], []),
+      };
+    }
+
     const res = await fetch('/api/admin/docs-subscriptions/activate-from-order', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -220,28 +701,6 @@ export const subscriptionService = {
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.ok) {
       throw new Error(json?.error || "Impossible d'activer l'abonnement après paiement.");
-    }
-
-    if (isSupabaseAvailable() && isValidUuid(params.userId) && json.summary?.account) {
-      const acc = json.summary.account;
-      try {
-        await supabase.from('subscriptions').upsert(
-          {
-            user_id: params.userId,
-            plan_id: acc.planId,
-            plan_name: acc.planName,
-            price: json.plan?.price || 0,
-            status: acc.status,
-            start_date: acc.activatedAt,
-            expiry_date: acc.expiresAt,
-            features: json.plan?.features || [],
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'user_id' }
-        );
-      } catch {
-        // non-fatal
-      }
     }
 
     dispatchCreditsUpdated();
@@ -268,6 +727,63 @@ export const subscriptionService = {
     adminEmail: string
   ): Promise<AdminDocsSubscriptionsOverview | null> {
     if (!adminEmail) return null;
+    const ready = await ensureSupabaseReady();
+
+    if (ready && isSupabaseAvailable()) {
+      try {
+        const [plans, { data: accRows, error: accErr }, { data: txRows }, { data: orderRows }] =
+          await Promise.all([
+            this.getAllPlans(true, adminEmail),
+            supabase
+              .from('member_credit_accounts')
+              .select('*')
+              .order('updated_at', { ascending: false }),
+            supabase
+              .from('credit_transactions')
+              .select('*')
+              .order('created_at', { ascending: false })
+              .limit(200),
+            supabase
+              .from('orders')
+              .select('*')
+              .in('payment_status', ['pending_payment', 'payment_declared'])
+              .order('created_at', { ascending: false }),
+          ]);
+
+        if (!accErr) {
+          const accounts = Array.isArray(accRows) ? accRows.map(mapAccountRow) : [];
+          const transactions = Array.isArray(txRows) ? txRows.map(mapCreditTxRow) : [];
+          const pendingOrders: PendingSubscriptionOrder[] = (orderRows || [])
+            .filter((o: any) => Array.isArray(o.items) && o.items.some((i: any) => i.type === 'subscription'))
+            .map((o: any) => {
+              const subItem = o.items.find((i: any) => i.type === 'subscription');
+              return {
+                orderId: o.id,
+                orderNumber: o.order_number,
+                userId: o.user_id,
+                userEmail: o.user_email || undefined,
+                userName: o.user_name || undefined,
+                planId: subItem?.id || 'docs-standard',
+                planName: subItem?.title || 'Abonnement SANDRINO DOCS',
+                amount: Number(o.total_amount) || 0,
+                paymentMethod: o.payment_method || undefined,
+                status: 'pending' as const,
+                createdAt: o.created_at,
+              };
+            });
+
+          return {
+            plans,
+            accounts,
+            pendingOrders,
+            transactions,
+          };
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
     try {
       const res = await fetch(
         `/api/admin/docs-subscriptions?adminEmail=${encodeURIComponent(adminEmail)}`,
@@ -293,6 +809,62 @@ export const subscriptionService = {
     delta: number;
     reason: string;
   }): Promise<MemberCreditSummary> {
+    const ready = await ensureSupabaseReady(true);
+
+    if (isSupabaseConfigured) {
+      if (!ready || !isSupabaseAvailable()) {
+        throw new Error(
+          "Connexion à la base de données indisponible. Impossible d'ajuster les crédits."
+        );
+      }
+
+      if (isValidUuid(params.userId)) {
+        const { account, transactions } = await getAuthoritativeAccountAndTxs(
+          params.userId,
+          params.userEmail,
+          params.userName
+        );
+        const nowIso = new Date().toISOString();
+        const nextAvailable = Math.max(0, account.creditsAvailable + params.delta);
+        const nextTotal =
+          params.delta > 0 ? account.creditsTotal + params.delta : account.creditsTotal;
+
+        const nextAccount: MemberCreditAccount = {
+          ...account,
+          creditsTotal: nextTotal,
+          creditsAvailable: nextAvailable,
+          updatedAt: nowIso,
+        };
+
+        const tx: CreditTransaction = {
+          id: `ctx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          userId: params.userId,
+          userEmail: nextAccount.userEmail,
+          userName: nextAccount.userName,
+          type: params.delta >= 0 ? 'admin_add' : 'admin_deduct',
+          amount: params.delta,
+          balanceAfter: nextAvailable,
+          planId: nextAccount.planId,
+          planName: nextAccount.planName,
+          reason: params.reason,
+          actorEmail: params.adminEmail,
+          createdAt: nowIso,
+        };
+
+        await upsertAccountToSupabase(nextAccount);
+        await insertCreditTxToSupabase(tx);
+
+        fetch('/api/admin/docs-credits/adjust', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(params),
+        }).catch(() => {});
+
+        dispatchCreditsUpdated();
+        return buildSummaryFromAccount(nextAccount, [tx, ...transactions], []);
+      }
+    }
+
     const res = await fetch('/api/admin/docs-credits/adjust', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -314,6 +886,58 @@ export const subscriptionService = {
     status: DocSubscriptionStatus;
     reason: string;
   }): Promise<MemberCreditSummary> {
+    const ready = await ensureSupabaseReady(true);
+
+    if (isSupabaseConfigured) {
+      if (!ready || !isSupabaseAvailable()) {
+        throw new Error(
+          'Connexion à la base de données indisponible. Impossible de modifier le statut.'
+        );
+      }
+
+      if (isValidUuid(params.userId)) {
+        const { account, transactions } = await getAuthoritativeAccountAndTxs(
+          params.userId,
+          params.userEmail,
+          params.userName
+        );
+        const nowIso = new Date().toISOString();
+        const nextAccount: MemberCreditAccount = {
+          ...account,
+          status: params.status,
+          suspendedReason: params.status === 'suspended' ? params.reason : undefined,
+          updatedAt: nowIso,
+        };
+
+        const tx: CreditTransaction = {
+          id: `ctx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          userId: params.userId,
+          userEmail: nextAccount.userEmail,
+          userName: nextAccount.userName,
+          type: params.status === 'suspended' ? 'suspend' : 'reactivate',
+          amount: 0,
+          balanceAfter: nextAccount.creditsAvailable,
+          planId: nextAccount.planId,
+          planName: nextAccount.planName,
+          reason: params.reason,
+          actorEmail: params.adminEmail,
+          createdAt: nowIso,
+        };
+
+        await upsertAccountToSupabase(nextAccount);
+        await insertCreditTxToSupabase(tx);
+
+        fetch('/api/admin/docs-subscriptions/status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(params),
+        }).catch(() => {});
+
+        dispatchCreditsUpdated();
+        return buildSummaryFromAccount(nextAccount, [tx, ...transactions], []);
+      }
+    }
+
     const res = await fetch('/api/admin/docs-subscriptions/status', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -335,6 +959,68 @@ export const subscriptionService = {
     extraDays: number;
     reason: string;
   }): Promise<MemberCreditSummary> {
+    const ready = await ensureSupabaseReady(true);
+
+    if (isSupabaseConfigured) {
+      if (!ready || !isSupabaseAvailable()) {
+        throw new Error(
+          "Connexion à la base de données indisponible. Impossible de prolonger l'abonnement."
+        );
+      }
+
+      if (isValidUuid(params.userId)) {
+        const { account, transactions } = await getAuthoritativeAccountAndTxs(
+          params.userId,
+          params.userEmail,
+          params.userName
+        );
+        const now = new Date();
+        const nowIso = now.toISOString();
+        const baseMs =
+          account.expiresAt && new Date(account.expiresAt).getTime() > now.getTime()
+            ? new Date(account.expiresAt).getTime()
+            : now.getTime();
+        const nextExpiry = new Date(
+          baseMs + Math.max(1, params.extraDays) * 86400000
+        ).toISOString();
+
+        const nextAccount: MemberCreditAccount = {
+          ...account,
+          status: 'active',
+          expiresAt: nextExpiry,
+          suspendedReason: undefined,
+          updatedAt: nowIso,
+        };
+
+        const tx: CreditTransaction = {
+          id: `ctx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          userId: params.userId,
+          userEmail: nextAccount.userEmail,
+          userName: nextAccount.userName,
+          type: 'admin_extend',
+          amount: 0,
+          balanceAfter: nextAccount.creditsAvailable,
+          planId: nextAccount.planId,
+          planName: nextAccount.planName,
+          reason: `Prolongation de +${params.extraDays} jour(s) : ${params.reason}`,
+          actorEmail: params.adminEmail,
+          createdAt: nowIso,
+        };
+
+        await upsertAccountToSupabase(nextAccount);
+        await insertCreditTxToSupabase(tx);
+
+        fetch('/api/admin/docs-subscriptions/extend', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(params),
+        }).catch(() => {});
+
+        dispatchCreditsUpdated();
+        return buildSummaryFromAccount(nextAccount, [tx, ...transactions], []);
+      }
+    }
+
     const res = await fetch('/api/admin/docs-subscriptions/extend', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -356,6 +1042,84 @@ export const subscriptionService = {
     planId?: string;
     reason: string;
   }): Promise<MemberCreditSummary> {
+    const ready = await ensureSupabaseReady(true);
+
+    if (isSupabaseConfigured) {
+      if (!ready || !isSupabaseAvailable()) {
+        throw new Error(
+          "Connexion à la base de données indisponible. Impossible de renouveler l'abonnement."
+        );
+      }
+
+      if (isValidUuid(params.userId)) {
+        const [{ account, transactions }, plans] = await Promise.all([
+          getAuthoritativeAccountAndTxs(params.userId, params.userEmail, params.userName),
+          this.getAllPlans(true, params.adminEmail),
+        ]);
+        const targetPlanId = params.planId || account.planId || 'docs-standard';
+        const plan =
+          plans.find((p) => p.id === targetPlanId) ||
+          SUBSCRIPTION_PLANS.find((p) => p.id === targetPlanId) ||
+          SUBSCRIPTION_PLANS[2];
+
+        const now = new Date();
+        const nowIso = now.toISOString();
+        const nextExpiry = plan.validityDays
+          ? new Date(now.getTime() + plan.validityDays * 86400000).toISOString()
+          : null;
+
+        const nextAccount: MemberCreditAccount = {
+          ...account,
+          planId: plan.id,
+          planName: plan.name,
+          status: 'active',
+          creditsTotal: account.creditsTotal + plan.credits,
+          creditsAvailable: account.creditsAvailable + plan.credits,
+          activatedAt: nowIso,
+          expiresAt: nextExpiry,
+          suspendedReason: undefined,
+          updatedAt: nowIso,
+        };
+
+        const tx: CreditTransaction = {
+          id: `ctx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          userId: params.userId,
+          userEmail: nextAccount.userEmail,
+          userName: nextAccount.userName,
+          type: 'admin_renew',
+          amount: plan.credits,
+          balanceAfter: nextAccount.creditsAvailable,
+          planId: plan.id,
+          planName: plan.name,
+          reason: `Renouvellement (${plan.name}) : ${params.reason}`,
+          actorEmail: params.adminEmail,
+          createdAt: nowIso,
+        };
+
+        await upsertAccountToSupabase(nextAccount);
+        await insertCreditTxToSupabase(tx);
+        await upsertSubscriptionToSupabase({
+          userId: params.userId,
+          planId: plan.id,
+          planName: plan.name,
+          price: plan.price,
+          status: 'active',
+          startDate: nowIso,
+          expiryDate: nextExpiry,
+          features: plan.features,
+        });
+
+        fetch('/api/admin/docs-subscriptions/renew', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(params),
+        }).catch(() => {});
+
+        dispatchCreditsUpdated();
+        return buildSummaryFromAccount(nextAccount, [tx, ...transactions], []);
+      }
+    }
+
     const res = await fetch('/api/admin/docs-subscriptions/renew', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -377,6 +1141,83 @@ export const subscriptionService = {
     planId: string;
     reason: string;
   }): Promise<MemberCreditSummary> {
+    const ready = await ensureSupabaseReady(true);
+
+    if (isSupabaseConfigured) {
+      if (!ready || !isSupabaseAvailable()) {
+        throw new Error(
+          "Connexion à la base de données indisponible. Impossible d'activer manuellement la formule."
+        );
+      }
+
+      if (isValidUuid(params.userId)) {
+        const [{ account, transactions }, plans] = await Promise.all([
+          getAuthoritativeAccountAndTxs(params.userId, params.userEmail, params.userName),
+          this.getAllPlans(true, params.adminEmail),
+        ]);
+        const plan =
+          plans.find((p) => p.id === params.planId) ||
+          SUBSCRIPTION_PLANS.find((p) => p.id === params.planId) ||
+          SUBSCRIPTION_PLANS[2];
+
+        const now = new Date();
+        const nowIso = now.toISOString();
+        const nextExpiry = plan.validityDays
+          ? new Date(now.getTime() + plan.validityDays * 86400000).toISOString()
+          : null;
+
+        const nextAccount: MemberCreditAccount = {
+          ...account,
+          planId: plan.id,
+          planName: plan.name,
+          status: 'active',
+          creditsTotal: account.creditsTotal + plan.credits,
+          creditsAvailable: account.creditsAvailable + plan.credits,
+          activatedAt: nowIso,
+          expiresAt: nextExpiry,
+          suspendedReason: undefined,
+          updatedAt: nowIso,
+        };
+
+        const tx: CreditTransaction = {
+          id: `ctx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          userId: params.userId,
+          userEmail: nextAccount.userEmail,
+          userName: nextAccount.userName,
+          type: 'admin_activate',
+          amount: plan.credits,
+          balanceAfter: nextAccount.creditsAvailable,
+          planId: plan.id,
+          planName: plan.name,
+          reason: `Activation manuelle (${plan.name}) : ${params.reason}`,
+          actorEmail: params.adminEmail,
+          createdAt: nowIso,
+        };
+
+        await upsertAccountToSupabase(nextAccount);
+        await insertCreditTxToSupabase(tx);
+        await upsertSubscriptionToSupabase({
+          userId: params.userId,
+          planId: plan.id,
+          planName: plan.name,
+          price: plan.price,
+          status: 'active',
+          startDate: nowIso,
+          expiryDate: nextExpiry,
+          features: plan.features,
+        });
+
+        fetch('/api/admin/docs-subscriptions/activate-manual', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(params),
+        }).catch(() => {});
+
+        dispatchCreditsUpdated();
+        return buildSummaryFromAccount(nextAccount, [tx, ...transactions], []);
+      }
+    }
+
     const res = await fetch('/api/admin/docs-subscriptions/activate-manual', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -404,6 +1245,8 @@ export const subscriptionService = {
     paymentDate: string;
     receiptFile?: File | null;
   }): Promise<DocsPaymentRequest> {
+    const ready = await ensureSupabaseReady(true);
+
     let receiptBase64: string | undefined;
     let receiptFileName: string | undefined;
     let receiptMimeType: string | undefined;
@@ -447,35 +1290,40 @@ export const subscriptionService = {
 
     const payment = json.payment as DocsPaymentRequest;
 
-    if (isSupabaseAvailable() && isValidUuid(params.userId)) {
-      try {
-        await supabase.from('docs_payment_requests').insert([
-          {
-            id: payment.id,
-            order_number: payment.orderNumber,
-            user_id: payment.userId,
-            user_email: payment.userEmail || null,
-            user_name: payment.userName || null,
-            payer_name: payment.payerName,
-            sender_phone: payment.senderPhone,
-            plan_id: payment.planId,
-            plan_name: payment.planName,
-            credits_to_grant: payment.creditsToGrant,
-            validity_days: payment.validityDays,
-            amount_expected: payment.amountExpected,
-            amount_paid: payment.amountPaid,
-            payment_method: payment.paymentMethod,
-            transaction_ref: payment.transactionRef,
-            normalized_ref: payment.normalizedRef,
-            payment_date: payment.paymentDate,
-            has_receipt: payment.hasReceipt,
-            receipt_file_name: payment.receiptFileName || null,
-            status: 'pending',
-            submitted_at: payment.submittedAt,
-          },
-        ]);
-      } catch {
-        // non-fatal
+    if (isSupabaseConfigured && isValidUuid(params.userId)) {
+      if (!ready || !isSupabaseAvailable()) {
+        throw new Error(
+          'Connexion à la base de données indisponible. Impossible de finaliser cette demande.'
+        );
+      }
+
+      const { error } = await supabase.from('docs_payment_requests').insert([
+        {
+          id: payment.id,
+          order_number: payment.orderNumber,
+          user_id: payment.userId,
+          user_email: payment.userEmail || null,
+          user_name: payment.userName || null,
+          payer_name: payment.payerName,
+          sender_phone: payment.senderPhone,
+          plan_id: payment.planId,
+          plan_name: payment.planName,
+          credits_to_grant: payment.creditsToGrant,
+          validity_days: payment.validityDays,
+          amount_expected: payment.amountExpected,
+          amount_paid: payment.amountPaid,
+          payment_method: payment.paymentMethod,
+          transaction_ref: payment.transactionRef,
+          normalized_ref: payment.normalizedRef,
+          payment_date: payment.paymentDate,
+          has_receipt: payment.hasReceipt,
+          receipt_file_name: payment.receiptFileName || null,
+          status: 'pending',
+          submitted_at: payment.submittedAt,
+        },
+      ]);
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'cette demande de paiement'));
       }
     }
 
@@ -485,6 +1333,24 @@ export const subscriptionService = {
 
   async getMemberDocsPayments(userId: string): Promise<DocsPaymentRequest[]> {
     if (!userId) return [];
+    const ready = await ensureSupabaseReady();
+
+    if (ready && isSupabaseAvailable() && isValidUuid(userId)) {
+      try {
+        const { data, error } = await supabase
+          .from('docs_payment_requests')
+          .select('*')
+          .eq('user_id', userId)
+          .order('submitted_at', { ascending: false });
+
+        if (!error && Array.isArray(data)) {
+          return data.map(mapDocsPaymentRow);
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
     try {
       const res = await fetch(
         `/api/docs-payments/me?userId=${encodeURIComponent(userId)}`,
@@ -504,6 +1370,37 @@ export const subscriptionService = {
 
   async getAdminDocsPayments(adminEmail: string): Promise<AdminDocsPaymentsOverview | null> {
     if (!adminEmail) return null;
+    const ready = await ensureSupabaseReady();
+
+    if (ready && isSupabaseAvailable()) {
+      try {
+        const { data, error } = await supabase
+          .from('docs_payment_requests')
+          .select('*')
+          .order('submitted_at', { ascending: false });
+
+        if (!error && Array.isArray(data)) {
+          const items = data.map(mapDocsPaymentRow);
+          const pendingCount = items.filter((i) => i.status === 'pending').length;
+          const validatedItems = items.filter((i) => i.status === 'validated');
+          const rejectedCount = items.filter((i) => i.status === 'rejected').length;
+          const confirmedRevenue = validatedItems.reduce(
+            (sum, i) => sum + (Number(i.amountPaid) || Number(i.amountExpected) || 0),
+            0
+          );
+          return {
+            items,
+            pendingCount,
+            validatedCount: validatedItems.length,
+            rejectedCount,
+            confirmedRevenue,
+          };
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
     try {
       const res = await fetch(
         `/api/admin/docs-payments?adminEmail=${encodeURIComponent(adminEmail)}`,
@@ -530,6 +1427,138 @@ export const subscriptionService = {
     summary: MemberCreditSummary;
     plan: SubscriptionPlan;
   }> {
+    const ready = await ensureSupabaseReady(true);
+
+    if (ready && isSupabaseAvailable()) {
+      const { data: row, error: fetchErr } = await supabase
+        .from('docs_payment_requests')
+        .select('*')
+        .eq('id', paymentId)
+        .maybeSingle();
+
+      if (fetchErr) {
+        throw new Error(formatSupabaseWriteError(fetchErr, 'la lecture de ce paiement'));
+      }
+
+      if (row) {
+        const currentPayment = mapDocsPaymentRow(row);
+        const plans = await this.getAllPlans(true, adminEmail);
+        const plan =
+          plans.find((p) => p.id === currentPayment.planId) ||
+          SUBSCRIPTION_PLANS.find((p) => p.id === currentPayment.planId) ||
+          SUBSCRIPTION_PLANS[2];
+
+        const { account, transactions } = await getAuthoritativeAccountAndTxs(
+          currentPayment.userId,
+          currentPayment.userEmail,
+          currentPayment.userName
+        );
+
+        if (currentPayment.status === 'validated') {
+          return {
+            alreadyValidated: true,
+            payment: currentPayment,
+            summary: buildSummaryFromAccount(account, transactions, []),
+            plan,
+          };
+        }
+
+        const now = new Date();
+        const nowIso = now.toISOString();
+        const receiptNumber =
+          currentPayment.receiptNumber ||
+          `REC-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}-${Date.now()
+            .toString(36)
+            .toUpperCase()
+            .slice(-5)}`;
+
+        const creditsGranted = currentPayment.creditsToGrant || plan.credits;
+        const baseMs =
+          account.expiresAt && new Date(account.expiresAt).getTime() > now.getTime()
+            ? new Date(account.expiresAt).getTime()
+            : now.getTime();
+        const validity = currentPayment.validityDays ?? plan.validityDays;
+        const nextExpiry = validity
+          ? new Date(baseMs + validity * 86400000).toISOString()
+          : null;
+
+        const { error: updErr } = await supabase
+          .from('docs_payment_requests')
+          .update({
+            status: 'validated',
+            validated_at: nowIso,
+            validated_by: adminEmail,
+            receipt_number: receiptNumber,
+          })
+          .eq('id', paymentId);
+        if (updErr) {
+          throw new Error(formatSupabaseWriteError(updErr, 'la validation de ce paiement'));
+        }
+
+        const nextAccount: MemberCreditAccount = {
+          ...account,
+          planId: plan.id,
+          planName: plan.name,
+          status: 'active',
+          creditsTotal: account.creditsTotal + creditsGranted,
+          creditsAvailable: account.creditsAvailable + creditsGranted,
+          activatedAt: nowIso,
+          expiresAt: nextExpiry,
+          suspendedReason: undefined,
+          updatedAt: nowIso,
+        };
+
+        const tx: CreditTransaction = {
+          id: `ctx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          userId: currentPayment.userId,
+          userEmail: currentPayment.userEmail || account.userEmail,
+          userName: currentPayment.userName || account.userName,
+          type: 'purchase_activation',
+          amount: creditsGranted,
+          balanceAfter: nextAccount.creditsAvailable,
+          planId: plan.id,
+          planName: plan.name,
+          orderNumber: currentPayment.orderNumber,
+          reason: `Paiement Mobile Money validé (${currentPayment.paymentMethod}, réf. ${currentPayment.transactionRef})`,
+          actorEmail: adminEmail,
+          createdAt: nowIso,
+        };
+
+        await upsertAccountToSupabase(nextAccount);
+        await insertCreditTxToSupabase(tx);
+        await upsertSubscriptionToSupabase({
+          userId: currentPayment.userId,
+          planId: plan.id,
+          planName: plan.name,
+          price: plan.price,
+          status: 'active',
+          startDate: nowIso,
+          expiryDate: nextExpiry,
+          features: plan.features,
+        });
+
+        fetch(`/api/admin/docs-payments/${encodeURIComponent(paymentId)}/validate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ adminEmail }),
+        }).catch(() => {});
+
+        dispatchCreditsUpdated();
+        return {
+          alreadyValidated: false,
+          payment: {
+            ...currentPayment,
+            status: 'validated',
+            validatedAt: nowIso,
+            validatedBy: adminEmail,
+            receiptNumber,
+          },
+          summary: buildSummaryFromAccount(nextAccount, [tx, ...transactions], []),
+          plan,
+        };
+      }
+    }
+
     const res = await fetch(`/api/admin/docs-payments/${encodeURIComponent(paymentId)}/validate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -538,21 +1567,6 @@ export const subscriptionService = {
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.ok || !json?.payment) {
       throw new Error(json?.error || 'Impossible de valider ce paiement.');
-    }
-
-    if (isSupabaseAvailable() && isValidUuid(json.payment.userId)) {
-      try {
-        await supabase
-          .from('docs_payment_requests')
-          .update({
-            status: 'validated',
-            validated_at: json.payment.validatedAt || new Date().toISOString(),
-            validated_by: adminEmail,
-          })
-          .eq('id', json.payment.id);
-      } catch {
-        // non-fatal
-      }
     }
 
     dispatchCreditsUpdated();
@@ -569,6 +1583,47 @@ export const subscriptionService = {
     adminEmail: string,
     rejectionReason: string
   ): Promise<DocsPaymentRequest> {
+    const ready = await ensureSupabaseReady(true);
+
+    if (ready && isSupabaseAvailable()) {
+      const { data: row } = await supabase
+        .from('docs_payment_requests')
+        .select('*')
+        .eq('id', paymentId)
+        .maybeSingle();
+
+      if (row) {
+        const nowIso = new Date().toISOString();
+        const { error: updErr } = await supabase
+          .from('docs_payment_requests')
+          .update({
+            status: 'rejected',
+            validated_at: nowIso,
+            validated_by: adminEmail,
+            rejection_reason: rejectionReason,
+          })
+          .eq('id', paymentId);
+        if (updErr) {
+          throw new Error(formatSupabaseWriteError(updErr, 'le refus de ce paiement'));
+        }
+
+        fetch(`/api/admin/docs-payments/${encodeURIComponent(paymentId)}/reject`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ adminEmail, rejectionReason }),
+        }).catch(() => {});
+
+        dispatchCreditsUpdated();
+        return {
+          ...mapDocsPaymentRow(row),
+          status: 'rejected',
+          validatedAt: nowIso,
+          validatedBy: adminEmail,
+          rejectionReason,
+        };
+      }
+    }
+
     const res = await fetch(`/api/admin/docs-payments/${encodeURIComponent(paymentId)}/reject`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -577,22 +1632,6 @@ export const subscriptionService = {
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.ok || !json?.payment) {
       throw new Error(json?.error || 'Impossible de refuser ce paiement.');
-    }
-
-    if (isSupabaseAvailable() && isValidUuid(json.payment.userId)) {
-      try {
-        await supabase
-          .from('docs_payment_requests')
-          .update({
-            status: 'rejected',
-            validated_at: json.payment.validatedAt || new Date().toISOString(),
-            validated_by: adminEmail,
-            rejection_reason: json.payment.rejectionReason || rejectionReason,
-          })
-          .eq('id', json.payment.id);
-      } catch {
-        // non-fatal
-      }
     }
 
     dispatchCreditsUpdated();
