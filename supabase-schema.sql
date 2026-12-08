@@ -175,6 +175,10 @@ create table if not exists public.products (
   updated_at timestamptz not null default now()
 );
 
+alter table public.products
+  add column if not exists explanation_video_url text,
+  add column if not exists preview_pages jsonb default '[]'::jsonb;
+
 -- 12. SUBSCRIPTION PLANS (Tarifs et avantages configurables par l'admin)
 create table if not exists public.subscription_plans (
   id text primary key,

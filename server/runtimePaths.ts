@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const CANDIDATE_DIR = path.resolve(__dirname, '..');
+const CANDIDATE_DIR = fs.existsSync(path.resolve(__dirname, 'package.json'))
+  ? __dirname
+  : path.resolve(__dirname, '..');
 
 export const PROJECT_ROOT_DIR = fs.existsSync(path.resolve(process.cwd(), 'package.json'))
   ? process.cwd()

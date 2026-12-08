@@ -517,7 +517,10 @@ let paymentDeclarationsStore: PaymentDeclaration[] = readPaymentDeclarationsStor
 
 let supabaseReachableCache: { url: string; reachable: boolean; checkedAt: number } | null = null;
 
-async function isSupabaseServerReachable(supabaseUrl?: string): Promise<boolean> {
+async function isSupabaseServerReachable(
+  supabaseUrl?: string,
+  supabaseAnonKey?: string
+): Promise<boolean> {
   if (!supabaseUrl || supabaseUrl === 'https://your-project-id.supabase.co') {
     return false;
   }
@@ -531,7 +534,8 @@ async function isSupabaseServerReachable(supabaseUrl?: string): Promise<boolean>
   }
   try {
     const res = await fetch(`${supabaseUrl}/auth/v1/health`, {
-      signal: AbortSignal.timeout(1500),
+      headers: supabaseAnonKey ? { apikey: supabaseAnonKey } : undefined,
+      signal: AbortSignal.timeout(3000),
     });
     const reachable = res.status < 500;
     supabaseReachableCache = { url: supabaseUrl, reachable, checkedAt: now };
@@ -582,6 +586,7 @@ function escapeHtmlServer(value: string): string {
 
 export async function createServerApp(): Promise<express.Express> {
   const app = express();
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(express.json({ limit: '15mb' }));
 
@@ -646,7 +651,7 @@ export async function createServerApp(): Promise<express.Express> {
     const shouldProbe = req.query.probe === '1';
     const reachable = configured
       ? shouldProbe
-        ? await isSupabaseServerReachable(supabaseUrl)
+        ? await isSupabaseServerReachable(supabaseUrl, supabaseAnonKey)
         : true
       : false;
     res.set('Cache-Control', 'no-store');
@@ -6881,7 +6886,7 @@ export async function createServerApp(): Promise<express.Express> {
         supabaseUrl !== 'https://your-project-id.supabase.co'
     );
     const supabaseReachable = supabaseConfigured
-      ? await isSupabaseServerReachable(supabaseUrl)
+      ? await isSupabaseServerReachable(supabaseUrl, supabaseAnonKey)
       : false;
 
     const audit = await runLiveSystemHealthAudit({
@@ -6995,7 +7000,9 @@ export async function createServerApp(): Promise<express.Express> {
     app.all('/api/*', (_req, res) => {
       res.status(404).json({ ok: false, error: 'Route API introuvable.' });
     });
-    const distDir = path.resolve(__dirname, 'dist');
+    const distDir = fs.existsSync(path.resolve(__dirname, 'dist'))
+      ? path.resolve(__dirname, 'dist')
+      : path.resolve(process.cwd(), 'dist');
     if (fs.existsSync(distDir)) {
       app.use(
         '/assets',
