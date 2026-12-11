@@ -417,6 +417,24 @@ export const Contact = () => {
                   <span>Rejoindre notre chaîne WhatsApp</span>
                   <ExternalLink size={14} className="shrink-0" />
                 </a>
+
+                <a
+                  href="https://www.facebook.com/share/1f1z5FBzsL/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-2 py-3.5 px-5 rounded-2xl bg-[#1877F2] text-white font-bold text-xs uppercase tracking-wider hover:bg-[#1565d8] transition-all shadow-md"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    className="h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                  >
+                    <path d="M22 12.06C22 6.5 17.52 2 12 2S2 6.5 2 12.06c0 5.02 3.66 9.18 8.44 9.94v-7.03H7.9v-2.91h2.54V9.85c0-2.52 1.49-3.91 3.78-3.91 1.09 0 2.24.2 2.24.2v2.47h-1.26c-1.24 0-1.63.78-1.63 1.57v1.88h2.78l-.44 2.91h-2.34V22c4.78-.76 8.43-4.92 8.43-9.94z" />
+                  </svg>
+                  <span>Suivre notre profil Facebook</span>
+                  <ExternalLink size={14} className="shrink-0" />
+                </a>
               </div>
             </div>
 
