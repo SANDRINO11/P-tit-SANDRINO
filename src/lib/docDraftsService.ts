@@ -1,4 +1,10 @@
-import { supabase, isSupabaseAvailable, ensureSupabaseReady } from './supabase';
+import {
+  supabase,
+  isSupabaseConfigured,
+  isSupabaseAvailable,
+  ensureSupabaseReady,
+  formatSupabaseWriteError,
+} from './supabase';
 import { DocDraft, DocDraftStatus } from '../types/sandrino';
 
 const STORAGE_PREFIX = 'sandrino_doc_drafts_';
@@ -199,24 +205,28 @@ export const docDraftsService = {
       if (err?.message?.includes('Accès refusé')) throw err;
     }
 
-    if (isSupabaseAvailable() && isValidUuid(record.userId)) {
-      try {
-        await supabase.from('doc_drafts').upsert({
-          id: record.id,
-          user_id: record.userId,
-          user_email: record.userEmail || null,
-          template_id: record.templateId,
-          template_name: record.templateName,
-          custom_title: record.customTitle || null,
-          category_id: record.categoryId,
-          category_name: record.categoryName,
-          status: record.status,
-          data: record.data,
-          created_at: record.createdAt,
-          updated_at: record.updatedAt,
-        });
-      } catch {
-        // local+server kept intact
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && isValidUuid(record.userId) && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'ce brouillon'));
+    }
+
+    if (ready && isSupabaseAvailable() && isValidUuid(record.userId)) {
+      const { error } = await supabase.from('doc_drafts').upsert({
+        id: record.id,
+        user_id: record.userId,
+        user_email: record.userEmail || null,
+        template_id: record.templateId,
+        template_name: record.templateName,
+        custom_title: record.customTitle || null,
+        category_id: record.categoryId,
+        category_name: record.categoryName,
+        status: record.status,
+        data: record.data,
+        created_at: record.createdAt,
+        updated_at: record.updatedAt,
+      });
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'ce brouillon'));
       }
     }
 
@@ -249,15 +259,19 @@ export const docDraftsService = {
       // ignore
     }
 
-    if (isSupabaseAvailable() && isValidUuid(userId)) {
-      try {
-        await supabase
-          .from('doc_drafts')
-          .delete()
-          .eq('id', draftId)
-          .eq('user_id', userId);
-      } catch {
-        // ignore
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && isValidUuid(userId) && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'la suppression de ce brouillon'));
+    }
+
+    if (ready && isSupabaseAvailable() && isValidUuid(userId)) {
+      const { error } = await supabase
+        .from('doc_drafts')
+        .delete()
+        .eq('id', draftId)
+        .eq('user_id', userId);
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'la suppression de ce brouillon'));
       }
     }
 

@@ -1072,13 +1072,16 @@ export const adminService = {
     }
 
     if (isSupabaseAvailable()) {
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const safeAdminId =
+        entry.admin_id && uuidRegex.test(entry.admin_id) ? entry.admin_id : null;
       try {
         await supabase.from('admin_audit_logs').insert([
           {
             action: entry.action,
             target_type: entry.target_type,
             target_id: entry.target_id,
-            admin_id: entry.admin_id,
+            admin_id: safeAdminId,
             admin_email: entry.admin_email,
             details: entry.details,
             created_at: entry.created_at,

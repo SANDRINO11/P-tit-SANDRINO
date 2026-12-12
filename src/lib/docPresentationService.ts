@@ -1,5 +1,6 @@
 import {
   supabase,
+  isSupabaseConfigured,
   isSupabaseAvailable,
   ensureSupabaseReady,
   formatSupabaseWriteError,
@@ -94,7 +95,12 @@ export const docPresentationService = {
       throw new Error('Action réservée à l’administrateur SANDRINO.');
     }
 
-    const ready = await ensureSupabaseReady();
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(
+        formatSupabaseWriteError(new Error('Failed to fetch'), 'les modèles de présentation')
+      );
+    }
     if (ready && isSupabaseAvailable()) {
       const { error } = await supabase.from('doc_presentation_models').upsert(
         models.map((m) => ({

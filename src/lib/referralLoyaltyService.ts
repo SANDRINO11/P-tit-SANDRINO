@@ -12,6 +12,14 @@ import type {
   RewardHistoryEntry,
 } from '../types/sandrino';
 
+import {
+  ensureSupabaseReady,
+  formatSupabaseWriteError,
+  isSupabaseAvailable,
+  isSupabaseConfigured,
+  supabase,
+} from './supabase';
+
 const PENDING_REF_CODE_KEY = 'sandrino_pending_referral_code';
 const REF_VISITOR_TOKEN_KEY = 'sandrino_ref_visitor_token';
 const trackedCodesInSession = new Set<string>();
@@ -119,10 +127,38 @@ export const referralLoyaltyService = {
       const url = refCode
         ? `/api/referral-program/public?ref=${encodeURIComponent(normalizeReferralCodeInput(refCode))}`
         : '/api/referral-program/public';
-      const res = await fetch(url, { cache: 'no-store' });
+      const [res, ready] = await Promise.all([
+        fetch(url, { cache: 'no-store' }),
+        ensureSupabaseReady(),
+      ]);
       const json = await res.json().catch(() => null);
       if (res.ok && json?.ok && json?.data) {
-        return json.data as PublicReferralProgramPayload;
+        const payload = json.data as PublicReferralProgramPayload;
+        if (ready && isSupabaseAvailable()) {
+          try {
+            const [{ data: refCfg }, { data: loyCfg }] = await Promise.all([
+              supabase
+                .from('payment_settings')
+                .select('settings')
+                .eq('id', 'referral_program_config')
+                .maybeSingle(),
+              supabase
+                .from('payment_settings')
+                .select('settings')
+                .eq('id', 'loyalty_program_config')
+                .maybeSingle(),
+            ]);
+            if (refCfg?.settings) {
+              payload.referralConfig = { ...payload.referralConfig, ...refCfg.settings };
+            }
+            if (loyCfg?.settings) {
+              payload.loyaltyConfig = { ...payload.loyaltyConfig, ...loyCfg.settings };
+            }
+          } catch {
+            // non-fatal
+          }
+        }
+        return payload;
       }
     } catch {
       // ignore
@@ -251,21 +287,56 @@ export const referralLoyaltyService = {
 
   async getAdminOverview(adminEmail: string): Promise<AdminReferralLoyaltyOverview | null> {
     if (!adminEmail) return null;
-    const res = await fetch(
-      `/api/admin/referral-loyalty?adminEmail=${encodeURIComponent(adminEmail)}`,
-      { cache: 'no-store' }
-    );
+    const [res, ready] = await Promise.all([
+      fetch(
+        `/api/admin/referral-loyalty?adminEmail=${encodeURIComponent(adminEmail)}`,
+        { cache: 'no-store' }
+      ),
+      ensureSupabaseReady(),
+    ]);
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.ok) {
       throw new Error(json?.error || 'Impossible de charger les données de parrainage.');
     }
-    return json.overview as AdminReferralLoyaltyOverview;
+    const overview = json.overview as AdminReferralLoyaltyOverview;
+    if (ready && isSupabaseAvailable()) {
+      try {
+        const [{ data: refCfg }, { data: loyCfg }] = await Promise.all([
+          supabase
+            .from('payment_settings')
+            .select('settings')
+            .eq('id', 'referral_program_config')
+            .maybeSingle(),
+          supabase
+            .from('payment_settings')
+            .select('settings')
+            .eq('id', 'loyalty_program_config')
+            .maybeSingle(),
+        ]);
+        if (refCfg?.settings) {
+          overview.referralConfig = { ...overview.referralConfig, ...refCfg.settings };
+        }
+        if (loyCfg?.settings) {
+          overview.loyaltyConfig = { ...overview.loyaltyConfig, ...loyCfg.settings };
+        }
+      } catch {
+        // non-fatal
+      }
+    }
+    return overview;
   },
 
   async updateReferralConfig(
     adminEmail: string,
     config: Partial<ReferralProgramConfig>
   ): Promise<ReferralProgramConfig> {
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(
+        formatSupabaseWriteError(new Error('Failed to fetch'), 'la configuration parrainage')
+      );
+    }
+
     const res = await fetch('/api/admin/referral-config', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -275,13 +346,34 @@ export const referralLoyaltyService = {
     if (!res.ok || !json?.ok || !json?.config) {
       throw new Error(json?.error || 'Impossible de sauvegarder la configuration de parrainage.');
     }
-    return json.config as ReferralProgramConfig;
+    const saved = json.config as ReferralProgramConfig;
+
+    if (ready && isSupabaseAvailable()) {
+      const { error } = await supabase.from('payment_settings').upsert({
+        id: 'referral_program_config',
+        settings: saved,
+        updated_at: new Date().toISOString(),
+        updated_by: adminEmail,
+      });
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'la configuration parrainage'));
+      }
+    }
+
+    return saved;
   },
 
   async updateLoyaltyConfig(
     adminEmail: string,
     config: Partial<LoyaltyProgramConfig>
   ): Promise<LoyaltyProgramConfig> {
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(
+        formatSupabaseWriteError(new Error('Failed to fetch'), 'la configuration fidélité')
+      );
+    }
+
     const res = await fetch('/api/admin/loyalty-config', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -291,7 +383,21 @@ export const referralLoyaltyService = {
     if (!res.ok || !json?.ok || !json?.config) {
       throw new Error(json?.error || 'Impossible de sauvegarder la configuration de fidélité.');
     }
-    return json.config as LoyaltyProgramConfig;
+    const saved = json.config as LoyaltyProgramConfig;
+
+    if (ready && isSupabaseAvailable()) {
+      const { error } = await supabase.from('payment_settings').upsert({
+        id: 'loyalty_program_config',
+        settings: saved,
+        updated_at: new Date().toISOString(),
+        updated_by: adminEmail,
+      });
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'la configuration fidélité'));
+      }
+    }
+
+    return saved;
   },
 
   async suspendSponsor(params: {

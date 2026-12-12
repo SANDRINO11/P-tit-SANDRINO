@@ -33,7 +33,16 @@ import {
   OrderItem,
 } from '../types/sandrino';
 import { adminService } from './adminService';
-import { isSupabaseAvailable, supabase } from './supabase';
+import {
+  ensureSupabaseReady,
+  formatSupabaseWriteError,
+  isSupabaseAvailable,
+  isSupabaseConfigured,
+  supabase,
+} from './supabase';
+
+const isValidUuid = (id?: string | null): boolean =>
+  Boolean(id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
 
 const AFFILIATE_ATTRIBUTION_KEY = 'sandrino_affiliate_attribution';
 const VISITOR_TOKEN_KEY = 'sandrino_affiliate_visitor_token';
@@ -140,8 +149,9 @@ export function getPendingAffiliateAttribution(): StoredAffiliateAttribution | n
 }
 
 async function syncDossierBestEffortToSupabase(dossier: AffiliateDossier): Promise<void> {
-  if (!isSupabaseAvailable()) return;
+  if (!isSupabaseAvailable() || !isValidUuid(dossier.userId)) return;
   try {
+    const safeAdminId = isValidUuid(dossier.adminId) ? dossier.adminId : null;
     await supabase.from('affiliate_accounts').upsert(
       {
         id: dossier.id,
@@ -164,7 +174,7 @@ async function syncDossierBestEffortToSupabase(dossier: AffiliateDossier): Promi
         rejection_reason: dossier.rejectionReason || null,
         suspension_reason: dossier.suspensionReason || null,
         admin_note: dossier.adminNote || null,
-        admin_id: dossier.adminId || null,
+        admin_id: safeAdminId,
         admin_email: dossier.adminEmail || null,
         updated_at: dossier.updatedAt,
       },
@@ -528,13 +538,59 @@ export const affiliationService = {
         data?.error || 'Impossible de charger la configuration et les commissions.'
       );
     }
-    return data.overview as AdminAffiliatePart4Overview;
+    const overview = data.overview as AdminAffiliatePart4Overview;
+
+    const ready = await ensureSupabaseReady();
+    if (ready && isSupabaseAvailable()) {
+      try {
+        const [{ data: cfgSetting }, { data: rulesRows }] = await Promise.all([
+          supabase
+            .from('payment_settings')
+            .select('settings')
+            .eq('id', 'affiliate_program_config_json')
+            .maybeSingle(),
+          supabase.from('affiliate_offer_rules').select('*'),
+        ]);
+        if (cfgSetting?.settings && typeof cfgSetting.settings === 'object') {
+          overview.config = { ...overview.config, ...(cfgSetting.settings as AffiliateProgramConfig) };
+        }
+        if (Array.isArray(rulesRows) && rulesRows.length > 0 && Array.isArray(overview.offerCatalog)) {
+          const rulesByKey = new Map<string, any>();
+          rulesRows.forEach((row: any) => {
+            if (row?.key) rulesByKey.set(row.key, row);
+          });
+          overview.offerCatalog = overview.offerCatalog.map((item) => {
+            const matched = rulesByKey.get(item.key);
+            if (!matched) return item;
+            return {
+              ...item,
+              eligible: matched.eligible !== false,
+              useCustomCommission: Boolean(matched.use_custom_commission),
+              commissionMode: matched.commission_mode || item.commissionMode,
+              commissionValue:
+                matched.commission_value !== null && matched.commission_value !== undefined
+                  ? Number(matched.commission_value)
+                  : item.commissionValue,
+            };
+          });
+        }
+      } catch {
+        // non-fatal
+      }
+    }
+
+    return overview;
   },
 
   async updateAdminConfig(
     adminEmail: string,
     config: Partial<AffiliateProgramConfig>
   ): Promise<AffiliateProgramConfig> {
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'la configuration affiliation'));
+    }
+
     const res = await fetch('/api/admin/affiliation/config', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -544,7 +600,41 @@ export const affiliationService = {
     if (!res.ok || !data?.ok || !data?.config) {
       throw new Error(data?.error || 'Impossible de mettre à jour la configuration.');
     }
-    return data.config as AffiliateProgramConfig;
+    const savedConfig = data.config as AffiliateProgramConfig;
+
+    if (ready && isSupabaseAvailable()) {
+      const nowIso = new Date().toISOString();
+      const { error: cfgErr } = await supabase.from('affiliate_program_config').upsert({
+        id: 'default',
+        attribution_window_days: savedConfig.attributionWindowDays,
+        default_commission_mode: savedConfig.defaultCommissionMode,
+        product_default_rate: savedConfig.productDefaultRate,
+        service_default_rate: savedConfig.serviceDefaultRate,
+        subscription_default_rate: savedConfig.subscriptionDefaultRate,
+        product_fixed_amount_fcfa: savedConfig.productFixedAmountFcfa,
+        service_fixed_amount_fcfa: savedConfig.serviceFixedAmountFcfa,
+        subscription_fixed_amount_fcfa: savedConfig.subscriptionFixedAmountFcfa,
+        auto_validate_on_confirmed_payment: savedConfig.autoValidateOnConfirmedPayment,
+        min_withdrawal_amount_fcfa: savedConfig.minWithdrawalAmountFcfa,
+        updated_at: nowIso,
+        updated_by: adminEmail,
+      });
+      if (cfgErr) {
+        throw new Error(formatSupabaseWriteError(cfgErr, 'la configuration affiliation'));
+      }
+
+      const { error: jsonErr } = await supabase.from('payment_settings').upsert({
+        id: 'affiliate_program_config_json',
+        settings: savedConfig,
+        updated_at: nowIso,
+        updated_by: adminEmail,
+      });
+      if (jsonErr) {
+        throw new Error(formatSupabaseWriteError(jsonErr, 'les options étendues affiliation'));
+      }
+    }
+
+    return savedConfig;
   },
 
   async upsertOfferRule(params: {
@@ -557,6 +647,11 @@ export const affiliationService = {
     commissionValue?: number;
     promotionConditions?: string;
   }): Promise<AffiliateOfferRule> {
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'cette règle d’offre'));
+    }
+
     const res = await fetch('/api/admin/affiliation/offer-rules', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -566,7 +661,30 @@ export const affiliationService = {
     if (!res.ok || !data?.ok || !data?.rule) {
       throw new Error(data?.error || 'Impossible de mettre à jour cette offre.');
     }
-    return data.rule as AffiliateOfferRule;
+    const savedRule = data.rule as AffiliateOfferRule;
+
+    if (ready && isSupabaseAvailable()) {
+      const { error } = await supabase.from('affiliate_offer_rules').upsert(
+        {
+          key: savedRule.key,
+          target_type: savedRule.targetType,
+          target_id: savedRule.targetId,
+          eligible: savedRule.eligible,
+          use_custom_commission: savedRule.useCustomCommission,
+          commission_mode: savedRule.commissionMode || null,
+          commission_value:
+            typeof savedRule.commissionValue === 'number' ? savedRule.commissionValue : null,
+          updated_at: savedRule.updatedAt || new Date().toISOString(),
+          updated_by: params.adminEmail,
+        },
+        { onConflict: 'key' }
+      );
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'cette règle d’offre affiliation'));
+      }
+    }
+
+    return savedRule;
   },
 
   async reviewCommission(params: {

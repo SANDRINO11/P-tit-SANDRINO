@@ -1,12 +1,12 @@
 import { createClient } from '@supabase/supabase-js';
 
-const envSupabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const envSupabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+let activeSupabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+let activeSupabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 export let isSupabaseConfigured = Boolean(
-  envSupabaseUrl &&
-  envSupabaseAnonKey &&
-  envSupabaseUrl !== 'https://your-project-id.supabase.co'
+  activeSupabaseUrl &&
+  activeSupabaseAnonKey &&
+  activeSupabaseUrl !== 'https://your-project-id.supabase.co'
 );
 
 const fastFetch: typeof fetch = (input, init = {}) => {
@@ -21,8 +21,8 @@ const fastFetch: typeof fetch = (input, init = {}) => {
 };
 
 export let supabase = createClient(
-  envSupabaseUrl || 'https://placeholder.supabase.co',
-  envSupabaseAnonKey || 'placeholder',
+  activeSupabaseUrl || 'https://placeholder.supabase.co',
+  activeSupabaseAnonKey || 'placeholder',
   {
     global: {
       fetch: fastFetch,
@@ -62,78 +62,71 @@ export async function checkSupabaseHealth(forceRetry = false): Promise<boolean> 
     healthCheckPromise = null;
   }
 
+  if (isSupabaseConfigured && activeSupabaseUrl && activeSupabaseAnonKey) {
+    supabaseOnline = true;
+    return true;
+  }
+
   if (!healthCheckPromise) {
-    if (isSupabaseConfigured && envSupabaseUrl && envSupabaseAnonKey) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 6000);
-      healthCheckPromise = fetch(`${envSupabaseUrl}/auth/v1/health`, {
-        headers: { apikey: envSupabaseAnonKey },
-        signal: controller.signal,
-      })
-        .then((res) => {
-          const ok = res.status < 500;
-          supabaseOnline = ok;
-          if (!ok) healthCheckPromise = null;
-          return ok;
-        })
-        .catch(() => {
-          supabaseOnline = true;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    healthCheckPromise = fetch('/api/supabase-status', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) {
           healthCheckPromise = null;
-          return true;
-        })
-        .finally(() => clearTimeout(timer));
-    } else {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 6000);
-      healthCheckPromise = fetch('/api/supabase-status', {
-        credentials: 'same-origin',
-        cache: 'no-store',
-        signal: controller.signal,
+          return { configured: false, reachable: false };
+        }
+        return res.json();
       })
-        .then(async (res) => {
-          if (!res.ok) {
-            healthCheckPromise = null;
-            return { configured: false, reachable: false };
-          }
-          return res.json();
-        })
-        .then((json) => {
-          if (
-            !runtimeHydrated &&
-            json?.configured &&
-            json?.publicConfig?.url &&
-            json?.publicConfig?.anonKey
-          ) {
-            supabase = createClient(json.publicConfig.url, json.publicConfig.anonKey, {
+      .then((json) => {
+        if (json?.configured && json?.publicConfig?.url && json?.publicConfig?.anonKey) {
+          activeSupabaseUrl = json.publicConfig.url;
+          activeSupabaseAnonKey = json.publicConfig.anonKey;
+          if (!runtimeHydrated) {
+            supabase = createClient(activeSupabaseUrl, activeSupabaseAnonKey, {
               global: { fetch: fastFetch },
             });
             isSupabaseConfigured = true;
             runtimeHydrated = true;
           }
-          const ok = Boolean(json?.configured && json?.reachable);
-          supabaseOnline = ok;
-          if (!ok) healthCheckPromise = null;
-          return ok;
-        })
-        .catch(() => {
-          healthCheckPromise = null;
-          supabaseOnline = false;
-          return false;
-        })
-        .finally(() => clearTimeout(timer));
-    }
+          supabaseOnline = true;
+          return true;
+        }
+        healthCheckPromise = null;
+        supabaseOnline = false;
+        return false;
+      })
+      .catch(() => {
+        healthCheckPromise = null;
+        supabaseOnline = false;
+        return false;
+      })
+      .finally(() => clearTimeout(timer));
   }
 
   return healthCheckPromise;
 }
 
 export async function ensureSupabaseReady(forceRetry = false): Promise<boolean> {
-  if (!forceRetry && isSupabaseAvailable()) return true;
-  if (forceRetry && isSupabaseConfigured) {
+  if (isSupabaseConfigured && activeSupabaseUrl && activeSupabaseAnonKey) {
     supabaseOnline = true;
-    return await checkSupabaseHealth(true);
+    return true;
   }
   return await checkSupabaseHealth(forceRetry);
+}
+
+export async function hasActiveSupabaseSession(): Promise<boolean> {
+  if (!isSupabaseConfigured) return false;
+  try {
+    const { data } = await supabase.auth.getSession();
+    return Boolean(data?.session?.access_token);
+  } catch {
+    return false;
+  }
 }
 
 export function formatSupabaseWriteError(err: unknown, contextLabel = 'cet élément'): string {
@@ -147,10 +140,12 @@ export function formatSupabaseWriteError(err: unknown, contextLabel = 'cet élé
     lower.includes('row-level security') ||
     lower.includes('permission denied') ||
     lower.includes('not authorized') ||
+    lower.includes('jwt expired') ||
+    lower.includes('invalid jwt') ||
     anyErr?.status === 401 ||
     anyErr?.status === 403
   ) {
-    return `Impossible d'enregistrer ${contextLabel} dans la base Supabase : session administrateur expirée ou droits RLS insuffisants. Reconnectez-vous avec votre compte administrateur.`;
+    return `Impossible d'enregistrer ${contextLabel} dans la base Supabase : session expirée ou droits RLS insuffisants. Déconnectez-vous puis reconnectez-vous sur /login avec votre compte administrateur.`;
   }
   if (code === 'PGRST205' || code === '42P01' || lower.includes('does not exist')) {
     return `Table Supabase introuvable pour ${contextLabel}. Exécutez le fichier SQL de structure dans votre projet Supabase.`;

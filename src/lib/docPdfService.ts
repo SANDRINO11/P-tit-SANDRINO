@@ -1,4 +1,10 @@
-import { supabase, isSupabaseAvailable, ensureSupabaseReady } from './supabase';
+import {
+  supabase,
+  isSupabaseConfigured,
+  isSupabaseAvailable,
+  ensureSupabaseReady,
+  formatSupabaseWriteError,
+} from './supabase';
 import {
   AdminPdfExportStats,
   DocCustomizationSettings,
@@ -169,36 +175,39 @@ export const docPdfService = {
     writeLocalPdfExports(params.userId, nextList);
 
     // Sauvegarde privée Supabase (bucket privé + table pdf_exports) si actif
-    if (isSupabaseAvailable() && isValidUuid(params.userId)) {
-      try {
-        const storagePath = `${params.userId}/${exportRecord.id}.pdf`;
-        await supabase.storage
-          .from('private_member_pdfs')
-          .upload(storagePath, pdfBlob, {
-            contentType: 'application/pdf',
-            upsert: true,
-          });
-
-        await supabase.from('pdf_exports').upsert({
-          id: exportRecord.id,
-          generated_doc_id: exportRecord.generatedDocId,
-          user_id: exportRecord.userId,
-          user_email: exportRecord.userEmail || null,
-          user_name: exportRecord.userName || null,
-          template_id: exportRecord.templateId,
-          template_name: exportRecord.templateName,
-          category_name: exportRecord.categoryName,
-          document_name: exportRecord.documentName,
-          file_name: exportRecord.fileName,
-          page_format: exportRecord.pageFormat,
-          file_size: exportRecord.fileSize,
-          storage_path: storagePath,
-          doc_created_at: exportRecord.docCreatedAt,
-          doc_updated_at: exportRecord.docUpdatedAt || exportRecord.docCreatedAt,
-          exported_at: exportRecord.exportedAt,
+    const ready = await ensureSupabaseReady(true);
+    if (ready && isSupabaseAvailable() && isValidUuid(params.userId)) {
+      const storagePath = `${params.userId}/${exportRecord.id}.pdf`;
+      const { error: storageErr } = await supabase.storage
+        .from('private_member_pdfs')
+        .upload(storagePath, pdfBlob, {
+          contentType: 'application/pdf',
+          upsert: true,
         });
-      } catch {
-        // non-fatal, serveur local et espace membre déjà synchronisés
+      if (storageErr) {
+        console.error('Supabase storage upload PDF error:', storageErr);
+      }
+
+      const { error: dbErr } = await supabase.from('pdf_exports').upsert({
+        id: exportRecord.id,
+        generated_doc_id: exportRecord.generatedDocId,
+        user_id: exportRecord.userId,
+        user_email: exportRecord.userEmail || null,
+        user_name: exportRecord.userName || null,
+        template_id: exportRecord.templateId,
+        template_name: exportRecord.templateName,
+        category_name: exportRecord.categoryName,
+        document_name: exportRecord.documentName,
+        file_name: exportRecord.fileName,
+        page_format: exportRecord.pageFormat,
+        file_size: exportRecord.fileSize,
+        storage_path: storagePath,
+        doc_created_at: exportRecord.docCreatedAt,
+        doc_updated_at: exportRecord.docUpdatedAt || exportRecord.docCreatedAt,
+        exported_at: exportRecord.exportedAt,
+      });
+      if (dbErr) {
+        console.error('Supabase pdf_exports upsert error:', dbErr);
       }
     }
 
@@ -335,18 +344,28 @@ export const docPdfService = {
       // ignore
     }
 
-    if (isSupabaseAvailable() && isValidUuid(userId)) {
-      try {
-        if (existing?.storagePath) {
-          await supabase.storage.from('private_member_pdfs').remove([existing.storagePath]);
-        }
-        await supabase
-          .from('pdf_exports')
-          .delete()
-          .eq('id', exportId)
-          .eq('user_id', userId);
-      } catch {
-        // ignore
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && isValidUuid(userId) && (!ready || !isSupabaseAvailable())) {
+      throw new PdfExportError(
+        formatSupabaseWriteError(new Error('Failed to fetch'), 'la suppression de ce PDF'),
+        'SUPABASE_UNAVAILABLE'
+      );
+    }
+
+    if (ready && isSupabaseAvailable() && isValidUuid(userId)) {
+      if (existing?.storagePath) {
+        await supabase.storage.from('private_member_pdfs').remove([existing.storagePath]);
+      }
+      const { error } = await supabase
+        .from('pdf_exports')
+        .delete()
+        .eq('id', exportId)
+        .eq('user_id', userId);
+      if (error) {
+        throw new PdfExportError(
+          formatSupabaseWriteError(error, 'la suppression de ce PDF'),
+          'DELETE_FAILED'
+        );
       }
     }
     window.dispatchEvent(new CustomEvent('sandrino:doc-activities-updated'));

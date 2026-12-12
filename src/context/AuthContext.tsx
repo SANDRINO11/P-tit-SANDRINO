@@ -62,6 +62,7 @@ interface AuthContextType {
   registerMember: (params: RegisterParams) => Promise<{ needsEmailConfirmation: boolean }>;
   updateLocalProfile: (updates: { full_name: string; phone: string }) => void;
   isConfigured: boolean;
+  hasCloudSession: boolean;
   hasUnreachableCloudConfig: boolean;
 }
 
@@ -95,19 +96,28 @@ function writeLastActivityAt(ts = Date.now()): void {
 
 function hasSessionIdleExpired(now = Date.now()): boolean {
   const lastAt = readLastActivityAt();
-  if (!lastAt) return true;
+  if (!lastAt) return false;
   return now - lastAt >= SESSION_IDLE_TIMEOUT_MS;
 }
 
-function hasAnyStoredAuthSession(): boolean {
+function hasStoredSupabaseToken(): boolean {
   try {
-    if (localStorage.getItem(LOCAL_SESSION_KEY)) return true;
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
       if (k && k.startsWith('sb-') && k.endsWith('-auth-token')) {
         return true;
       }
     }
+  } catch {
+    // ignore storage access errors
+  }
+  return false;
+}
+
+function hasAnyStoredAuthSession(): boolean {
+  try {
+    if (localStorage.getItem(LOCAL_SESSION_KEY)) return true;
+    if (hasStoredSupabaseToken()) return true;
   } catch {
     // ignore storage access errors
   }
@@ -300,6 +310,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const stored = localStorage.getItem(LOCAL_SESSION_KEY);
       if (stored) {
         const parsed = JSON.parse(stored);
+        if (isSupabaseConfigured && parsed?.user?.id === 'owner-admin-id' && !hasStoredSupabaseToken()) {
+          localStorage.removeItem(LOCAL_SESSION_KEY);
+          return;
+        }
         setUser(parsed.user || null);
         setProfile(parsed.profile || null);
       }
@@ -474,22 +488,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setUser(null);
           setProfile(null);
           setLoading(false);
-        } else {
+        } else if (initialSession?.user) {
           setSession(initialSession);
-          setUser(initialSession?.user ?? null);
-          if (initialSession?.user) {
-            writeLastActivityAt();
-            await fetchProfile(initialSession.user.id, initialSession.user);
-          } else {
-            setLoading(false);
-          }
+          setUser(initialSession.user);
+          writeLastActivityAt();
+          await fetchProfile(initialSession.user.id, initialSession.user);
+        } else {
+          // Aucune session JWT valide dans Supabase : purger tout ancien cache local sans jeton
+          clearAllAuthSessionStorage();
+          setSession(null);
+          setUser(null);
+          setProfile(null);
+          setLoading(false);
         }
       } catch (err) {
         if (!active) return;
         if (isNetworkFetchError(err)) {
           markSupabaseOffline();
           setCloudActive(false);
-          restoreLocalSession();
+          if (hasStoredSupabaseToken() || !isSupabaseConfigured) {
+            restoreLocalSession();
+          } else {
+            clearAllAuthSessionStorage();
+            setSession(null);
+            setUser(null);
+            setProfile(null);
+          }
         }
         setLoading(false);
       }
@@ -511,6 +535,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
         }
       } else if (sessionPresentOnDisk) {
+        if (!readLastActivityAt()) {
+          writeLastActivityAt();
+        }
         // Restore cached local session immediately for instant UI render while syncing cloud
         restoreLocalSession();
       } else {
@@ -532,9 +559,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!active) return;
 
       const effectiveCloud = reachable && isSupabaseConfigured;
-      setCloudActive(effectiveCloud);
+      setCloudActive(effectiveCloud || isSupabaseConfigured);
 
-      if (!effectiveCloud) {
+      if (!isSupabaseConfigured) {
         if (!expiredOnArrival && hasAnyStoredAuthSession()) {
           writeLastActivityAt();
         }
@@ -739,10 +766,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (authError) {
           if (isNetworkFetchError(authError)) {
-            markSupabaseOffline();
-            setCloudActive(false);
             setLoading(false);
-            return await loginLocally(normalizedEmail, password);
+            throw new Error(
+              "Connexion au serveur d'authentification Supabase impossible. Vérifiez votre connexion internet et réessayez."
+            );
           }
           if (!user) {
             try {
@@ -757,7 +784,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           );
         }
 
-        if (!data.user) {
+        if (!data.user || !data.session?.access_token) {
           if (!user) {
             try {
               localStorage.removeItem(LAST_ACTIVITY_KEY);
@@ -766,21 +793,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           }
           setLoading(false);
-          throw new Error('Identifiants incorrects ou erreur de connexion.');
+          throw new Error('Identifiants incorrects ou session Supabase non créée.');
         }
 
         clearSessionExpiredNotice();
         writeLastActivityAt();
-        setSession(data.session ?? null);
+        setSession(data.session);
         setUser(data.user);
         const loadedProfile = await fetchProfile(data.user.id, data.user);
         return { user: data.user, profile: loadedProfile };
       } catch (err) {
         if (isNetworkFetchError(err)) {
-          markSupabaseOffline();
-          setCloudActive(false);
           setLoading(false);
-          return await loginLocally(normalizedEmail, password);
+          throw new Error(
+            "Connexion au serveur d'authentification Supabase impossible. Vérifiez votre connexion internet et réessayez."
+          );
         }
         setLoading(false);
         throw err;
@@ -874,9 +901,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (authError) {
           if (isNetworkFetchError(authError)) {
-            markSupabaseOffline();
-            setCloudActive(false);
-            return await registerLocally(params);
+            throw new Error(
+              "Connexion au serveur d'authentification Supabase impossible. Vérifiez votre connexion internet et réessayez."
+            );
           }
           throw new Error(
             formatSupabaseAuthError(authError, "Impossible de créer le compte pour le moment.")
@@ -926,9 +953,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { needsEmailConfirmation: true };
       } catch (err) {
         if (isNetworkFetchError(err)) {
-          markSupabaseOffline();
-          setCloudActive(false);
-          return await registerLocally(params);
+          throw new Error(
+            "Connexion au serveur d'authentification Supabase impossible. Vérifiez votre connexion internet et réessayez."
+          );
         }
         throw err;
       } finally {
@@ -996,7 +1023,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loginWithCredentials,
         registerMember,
         updateLocalProfile,
-        isConfigured: cloudActive,
+        isConfigured: cloudActive || isSupabaseConfigured,
+        hasCloudSession: Boolean(session?.access_token),
         hasUnreachableCloudConfig: isSupabaseConfigured && !cloudActive,
       }}
     >

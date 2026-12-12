@@ -510,23 +510,24 @@ export const deliveryService = {
           purchases.unshift(entry);
 
           if (isSupabaseAvailable() && isValidUuid(order.userId)) {
-            try {
-              await supabase.from('purchased_products').insert([
-                {
-                  user_id: order.userId,
-                  product_id: item.id,
-                  product_name: item.title,
-                  category: entry.category,
-                  image: entry.image,
-                  format: entry.format,
-                  order_id: order.id,
-                  file_available: true,
-                  file_path: entry.filePath,
-                  purchase_date: now,
-                },
-              ]);
-            } catch {
-              // ignore
+            const { error: purchaseErr } = await supabase.from('purchased_products').insert([
+              {
+                user_id: order.userId,
+                product_id: item.id,
+                product_name: item.title,
+                category: entry.category,
+                image: entry.image,
+                format: entry.format,
+                order_id: order.id,
+                file_available: true,
+                file_path: entry.filePath,
+                purchase_date: now,
+              },
+            ]);
+            if (purchaseErr) {
+              throw new Error(
+                formatSupabaseWriteError(purchaseErr, `la livraison du produit « ${item.title} »`)
+              );
             }
           }
         }

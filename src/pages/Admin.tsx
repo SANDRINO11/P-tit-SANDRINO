@@ -112,7 +112,7 @@ const EMPTY_PRODUCT_FORM = {
 };
 
 export const AdminPage = () => {
-  const { user, profile, signOut, isConfigured } = useAuth();
+  const { user, profile, signOut, isConfigured, hasCloudSession } = useAuth();
   const navigate = useNavigate();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
@@ -236,8 +236,17 @@ export const AdminPage = () => {
     }
   }, [actionSuccessMsg]);
 
+  useEffect(() => {
+    if (actionErrorMsg) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [actionErrorMsg]);
+
   const handleToggleMemberStatus = async (member: MemberProfile) => {
-    if (!user) return;
+    if (!user) {
+      setActionErrorMsg('Session administrateur expirée. Reconnectez-vous sur /login.');
+      return;
+    }
     if (member.email.toLowerCase() === 'petitsandrino1@gmail.com') {
       setActionErrorMsg('Impossible de suspendre le compte propriétaire.');
       return;
@@ -724,7 +733,10 @@ export const AdminPage = () => {
 
   const handleSavePaymentSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) return;
+    if (!user) {
+      setActionErrorMsg('Session administrateur expirée. Reconnectez-vous sur /login.');
+      return;
+    }
     setActionErrorMsg(null);
     try {
       await adminService.updatePaymentSettings(paymentSettings, {
@@ -884,6 +896,29 @@ export const AdminPage = () => {
 
       {/* MAIN CONTENT */}
       <div className="mx-auto max-w-7xl px-4 sm:px-6 mt-8">
+        {isConfigured && !hasCloudSession && (
+          <div className="mb-6 p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-medium flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <AlertCircle size={18} className="text-amber-600 shrink-0" />
+              <span>
+                <strong>Session cloud non active :</strong> pour que vos ajouts et modifications s&apos;enregistrent définitivement dans Supabase, déconnectez-vous puis reconnectez-vous.
+              </span>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={async () => {
+                await signOut();
+                navigate('/login');
+              }}
+              className="rounded-xl text-xs font-bold shrink-0"
+            >
+              Se reconnecter maintenant
+            </Button>
+          </div>
+        )}
+
         {actionSuccessMsg && (
           <div className="mb-6 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center gap-3">
             <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />

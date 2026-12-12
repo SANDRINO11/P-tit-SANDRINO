@@ -1,4 +1,10 @@
-import { supabase, isSupabaseAvailable, ensureSupabaseReady } from './supabase';
+import {
+  supabase,
+  isSupabaseConfigured,
+  isSupabaseAvailable,
+  ensureSupabaseReady,
+  formatSupabaseWriteError,
+} from './supabase';
 import {
   AdminDocGenStats,
   DocCustomizationSettings,
@@ -252,37 +258,36 @@ export const docGenerationService = {
     writeLocalGeneratedDocs(params.userId, updated);
     window.dispatchEvent(new CustomEvent('sandrino:credits-updated'));
 
-    const ready = await ensureSupabaseReady();
+    const ready = await ensureSupabaseReady(true);
     if (ready && isSupabaseAvailable() && isValidUuid(params.userId)) {
-      try {
-        await supabase.from('generated_documents').upsert({
-          id: doc.id,
-          draft_id: doc.draftId,
-          idempotency_key: doc.idempotencyKey,
-          user_id: doc.userId,
-          user_email: doc.userEmail || null,
-          user_name: doc.userName || null,
-          template_id: doc.templateId,
-          template_name: doc.templateName,
-          category_id: doc.categoryId,
-          category_name: doc.categoryName,
-          title: doc.title,
-          source_data: doc.sourceData,
-          generated_content: doc.generatedContent,
-          disclaimer_note: doc.disclaimerNote || null,
-          status: doc.status,
-          model_used: doc.modelUsed,
-          visual_model_id: doc.visualModelId || null,
-          presentation_settings: packPresentationSettings(
-            doc.presentationSettings,
-            doc.sectionImages,
-            doc.pageCount
-          ),
-          created_at: doc.createdAt,
-          updated_at: doc.updatedAt || doc.createdAt,
-        });
-      } catch {
-        // non-fatal, server & local store already hold document
+      const { error } = await supabase.from('generated_documents').upsert({
+        id: doc.id,
+        draft_id: doc.draftId,
+        idempotency_key: doc.idempotencyKey,
+        user_id: doc.userId,
+        user_email: doc.userEmail || null,
+        user_name: doc.userName || null,
+        template_id: doc.templateId,
+        template_name: doc.templateName,
+        category_id: doc.categoryId,
+        category_name: doc.categoryName,
+        title: doc.title,
+        source_data: doc.sourceData,
+        generated_content: doc.generatedContent,
+        disclaimer_note: doc.disclaimerNote || null,
+        status: doc.status,
+        model_used: doc.modelUsed,
+        visual_model_id: doc.visualModelId || null,
+        presentation_settings: packPresentationSettings(
+          doc.presentationSettings,
+          doc.sectionImages,
+          doc.pageCount
+        ),
+        created_at: doc.createdAt,
+        updated_at: doc.updatedAt || doc.createdAt,
+      });
+      if (error) {
+        console.error('Supabase upsert generated_documents failed:', error);
       }
     }
 
@@ -375,26 +380,35 @@ export const docGenerationService = {
 
     this.clearUnsavedDocEdit(params.userId, params.docId);
 
-    const ready = await ensureSupabaseReady();
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && isValidUuid(params.userId) && (!ready || !isSupabaseAvailable())) {
+      throw new DocGenerationError(
+        formatSupabaseWriteError(new Error('Failed to fetch'), 'ce document'),
+        'SUPABASE_UNAVAILABLE'
+      );
+    }
+
     if (ready && isSupabaseAvailable() && isValidUuid(params.userId)) {
-      try {
-        await supabase
-          .from('generated_documents')
-          .update({
-            title: updatedDoc.title,
-            generated_content: updatedDoc.generatedContent,
-            visual_model_id: updatedDoc.visualModelId || null,
-            presentation_settings: packPresentationSettings(
-              updatedDoc.presentationSettings,
-              updatedDoc.sectionImages,
-              updatedDoc.pageCount
-            ),
-            updated_at: updatedDoc.updatedAt || now,
-          })
-          .eq('id', params.docId)
-          .eq('user_id', params.userId);
-      } catch {
-        // non-fatal
+      const { error } = await supabase
+        .from('generated_documents')
+        .update({
+          title: updatedDoc.title,
+          generated_content: updatedDoc.generatedContent,
+          visual_model_id: updatedDoc.visualModelId || null,
+          presentation_settings: packPresentationSettings(
+            updatedDoc.presentationSettings,
+            updatedDoc.sectionImages,
+            updatedDoc.pageCount
+          ),
+          updated_at: updatedDoc.updatedAt || now,
+        })
+        .eq('id', params.docId)
+        .eq('user_id', params.userId);
+      if (error) {
+        throw new DocGenerationError(
+          formatSupabaseWriteError(error, 'les modifications de ce document'),
+          'SAVE_FAILED'
+        );
       }
     }
 
@@ -411,37 +425,36 @@ export const docGenerationService = {
       : [doc, ...localList];
     writeLocalGeneratedDocs(doc.userId, nextList);
 
-    const ready = await ensureSupabaseReady();
+    const ready = await ensureSupabaseReady(true);
     if (ready && isSupabaseAvailable() && isValidUuid(doc.userId)) {
-      try {
-        await supabase.from('generated_documents').upsert({
-          id: doc.id,
-          draft_id: doc.draftId,
-          idempotency_key: doc.idempotencyKey,
-          user_id: doc.userId,
-          user_email: doc.userEmail || null,
-          user_name: doc.userName || null,
-          template_id: doc.templateId,
-          template_name: doc.templateName,
-          category_id: doc.categoryId,
-          category_name: doc.categoryName,
-          title: doc.title,
-          source_data: doc.sourceData,
-          generated_content: doc.generatedContent,
-          disclaimer_note: doc.disclaimerNote || null,
-          status: doc.status,
-          model_used: doc.modelUsed,
-          visual_model_id: doc.visualModelId || null,
-          presentation_settings: packPresentationSettings(
-            doc.presentationSettings,
-            doc.sectionImages,
-            doc.pageCount
-          ),
-          created_at: doc.createdAt,
-          updated_at: doc.updatedAt || new Date().toISOString(),
-        });
-      } catch {
-        // non-fatal
+      const { error } = await supabase.from('generated_documents').upsert({
+        id: doc.id,
+        draft_id: doc.draftId,
+        idempotency_key: doc.idempotencyKey,
+        user_id: doc.userId,
+        user_email: doc.userEmail || null,
+        user_name: doc.userName || null,
+        template_id: doc.templateId,
+        template_name: doc.templateName,
+        category_id: doc.categoryId,
+        category_name: doc.categoryName,
+        title: doc.title,
+        source_data: doc.sourceData,
+        generated_content: doc.generatedContent,
+        disclaimer_note: doc.disclaimerNote || null,
+        status: doc.status,
+        model_used: doc.modelUsed,
+        visual_model_id: doc.visualModelId || null,
+        presentation_settings: packPresentationSettings(
+          doc.presentationSettings,
+          doc.sectionImages,
+          doc.pageCount
+        ),
+        created_at: doc.createdAt,
+        updated_at: doc.updatedAt || new Date().toISOString(),
+      });
+      if (error) {
+        console.error('Supabase syncGeneratedDocSnapshot failed:', error);
       }
     }
   },
@@ -522,18 +535,28 @@ export const docGenerationService = {
       // ignore
     }
 
-    if (isSupabaseAvailable() && isValidUuid(params.userId)) {
-      try {
-        await supabase
-          .from('generated_documents')
-          .update({
-            title: updatedDoc.title,
-            updated_at: updatedDoc.updatedAt || new Date().toISOString(),
-          })
-          .eq('id', params.docId)
-          .eq('user_id', params.userId);
-      } catch {
-        // non-fatal
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && isValidUuid(params.userId) && (!ready || !isSupabaseAvailable())) {
+      throw new DocGenerationError(
+        formatSupabaseWriteError(new Error('Failed to fetch'), 'le renommage de ce document'),
+        'SUPABASE_UNAVAILABLE'
+      );
+    }
+
+    if (ready && isSupabaseAvailable() && isValidUuid(params.userId)) {
+      const { error } = await supabase
+        .from('generated_documents')
+        .update({
+          title: updatedDoc.title,
+          updated_at: updatedDoc.updatedAt || new Date().toISOString(),
+        })
+        .eq('id', params.docId)
+        .eq('user_id', params.userId);
+      if (error) {
+        throw new DocGenerationError(
+          formatSupabaseWriteError(error, 'le renommage de ce document'),
+          'RENAME_FAILED'
+        );
       }
     }
 
@@ -730,23 +753,39 @@ export const docGenerationService = {
       // ignore
     }
 
-    if (isSupabaseAvailable() && isValidUuid(userId)) {
-      try {
-        if (deletedStoragePaths.length > 0) {
-          await supabase.storage.from('private_member_pdfs').remove(deletedStoragePaths);
-        }
-        await supabase
-          .from('pdf_exports')
-          .delete()
-          .eq('generated_doc_id', docId)
-          .eq('user_id', userId);
-        await supabase
-          .from('generated_documents')
-          .delete()
-          .eq('id', docId)
-          .eq('user_id', userId);
-      } catch {
-        // ignore
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && isValidUuid(userId) && (!ready || !isSupabaseAvailable())) {
+      throw new DocGenerationError(
+        formatSupabaseWriteError(new Error('Failed to fetch'), 'la suppression de ce document'),
+        'SUPABASE_UNAVAILABLE'
+      );
+    }
+
+    if (ready && isSupabaseAvailable() && isValidUuid(userId)) {
+      if (deletedStoragePaths.length > 0) {
+        await supabase.storage.from('private_member_pdfs').remove(deletedStoragePaths);
+      }
+      const { error: pdfErr } = await supabase
+        .from('pdf_exports')
+        .delete()
+        .eq('generated_doc_id', docId)
+        .eq('user_id', userId);
+      if (pdfErr) {
+        throw new DocGenerationError(
+          formatSupabaseWriteError(pdfErr, 'les exports PDF liés à ce document'),
+          'DELETE_FAILED'
+        );
+      }
+      const { error: docErr } = await supabase
+        .from('generated_documents')
+        .delete()
+        .eq('id', docId)
+        .eq('user_id', userId);
+      if (docErr) {
+        throw new DocGenerationError(
+          formatSupabaseWriteError(docErr, 'la suppression de ce document'),
+          'DELETE_FAILED'
+        );
       }
     }
 
