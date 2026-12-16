@@ -1,8 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import PDFDocument from 'pdfkit';
-import { Document as DocxDocument, Packer, Paragraph, TextRun } from 'docx';
 import type { AiModuleConfig, DocGenerationLog } from '../src/types/sandrino.js';
 import { getServerPaymentSettings, listAllDocsPaymentsAdmin } from './docsPaymentsEngine.js';
 import {
@@ -233,6 +231,7 @@ function checkDirectoryWritable(dirPath: string): boolean {
 async function probePdfEngine(): Promise<{ ok: boolean; details: string }> {
   const dirOk = checkDirectoryWritable(PRIVATE_PDF_DIR);
   try {
+    const { default: PDFDocument } = await import('pdfkit');
     const buffer = await new Promise<Buffer>((resolve, reject) => {
       const doc = new PDFDocument({ size: 'A4', margin: 36 });
       const chunks: Buffer[] = [];
@@ -257,6 +256,7 @@ async function probePdfEngine(): Promise<{ ok: boolean; details: string }> {
 async function probeDocxEngine(): Promise<{ ok: boolean; details: string }> {
   const dirOk = checkDirectoryWritable(PRIVATE_EXTRA_EXPORTS_DIR);
   try {
+    const { Document: DocxDocument, Packer, Paragraph, TextRun } = await import('docx');
     const doc = new DocxDocument({
       sections: [
         {
@@ -336,7 +336,7 @@ export async function runLiveSystemHealthAudit(params: {
           : params.supabaseStatus.configured
           ? 'Supabase configuré mais injoignable — persistance serveur active'
           : 'Persistance serveur active (Supabase Cloud non configuré)',
-      details: `${storeFilesPresent}/${ALLOWED_BACKUP_STORE_FILES.length} fichiers de données serveur vérifiés. ${
+      details: `${storeFilesPresent}/${ALLOWED_BACKUP_STORE_FILES.length} modules cache initialisés sur ce serveur (les autres se créent automatiquement dès la 1ère utilisation). ${
         params.supabaseStatus.configured
           ? params.supabaseStatus.reachable
             ? 'Connexion Supabase Auth/DB vérifiée.'

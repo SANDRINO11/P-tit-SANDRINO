@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, lazy, useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { useAuth } from '../context/AuthContext';
@@ -62,12 +62,29 @@ import {
   ExternalLink,
   Trash2,
 } from 'lucide-react';
-import { MemberSupportView } from '../components/dashboard/MemberSupportView';
-import { MemberDocsLibrary } from '../components/dashboard/MemberDocsLibrary';
-import { MemberNotificationCenter } from '../components/dashboard/MemberNotificationCenter';
-import { MemberPersonalHistory } from '../components/dashboard/MemberPersonalHistory';
-import { MemberReferralLoyaltyTab } from '../components/dashboard/MemberReferralLoyaltyTab';
-import { MemberAffiliationTab } from '../components/dashboard/MemberAffiliationTab';
+function lazyDashTab<T extends Record<string, React.ComponentType<any>>, K extends keyof T>(
+  loader: () => Promise<T>,
+  exportName: K
+): React.LazyExoticComponent<T[K]> {
+  return lazy(async () => {
+    const mod = await loader();
+    return { default: mod[exportName] };
+  });
+}
+
+const MemberSupportView = lazyDashTab(() => import('../components/dashboard/MemberSupportView'), 'MemberSupportView');
+const MemberDocsLibrary = lazyDashTab(() => import('../components/dashboard/MemberDocsLibrary'), 'MemberDocsLibrary');
+const MemberNotificationCenter = lazyDashTab(() => import('../components/dashboard/MemberNotificationCenter'), 'MemberNotificationCenter');
+const MemberPersonalHistory = lazyDashTab(() => import('../components/dashboard/MemberPersonalHistory'), 'MemberPersonalHistory');
+const MemberReferralLoyaltyTab = lazyDashTab(() => import('../components/dashboard/MemberReferralLoyaltyTab'), 'MemberReferralLoyaltyTab');
+const MemberAffiliationTab = lazyDashTab(() => import('../components/dashboard/MemberAffiliationTab'), 'MemberAffiliationTab');
+
+const DashTabFallback = () => (
+  <div className="bg-white p-10 rounded-3xl border border-brand-grey text-center text-xs font-semibold text-brand-navy/60">
+    <Loader2 size={20} className="animate-spin mx-auto text-brand-green mb-2" />
+    Chargement...
+  </div>
+);
 
 type TabType =
   | 'dashboard'
@@ -1136,16 +1153,18 @@ export const Dashboard = () => {
 
                     {/* Bibliothèque personnelle & Historique MES DOCUMENTS (PARTIES 8 & 13) */}
                     {user && (
-                      <MemberDocsLibrary
-                        userId={user.id}
-                        creditSummary={creditSummary}
-                        generatedDocs={generatedDocs}
-                        docDrafts={docDrafts}
-                        pdfExports={pdfExports}
-                        extraExports={extraExports}
-                        activities={docActivities}
-                        onRefreshAll={loadMemberData}
-                      />
+                      <Suspense fallback={<DashTabFallback />}>
+                        <MemberDocsLibrary
+                          userId={user.id}
+                          creditSummary={creditSummary}
+                          generatedDocs={generatedDocs}
+                          docDrafts={docDrafts}
+                          pdfExports={pdfExports}
+                          extraExports={extraExports}
+                          activities={docActivities}
+                          onRefreshAll={loadMemberData}
+                        />
+                      </Suspense>
                     )}
 
                     {receiptPreviewPayment && user && (
@@ -1208,38 +1227,44 @@ export const Dashboard = () => {
 
                 {activeTab === 'affiliation' && user && (
                   <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-                    <MemberAffiliationTab
-                      userId={user.id}
-                      userEmail={user.email || undefined}
-                      userName={profile?.full_name || undefined}
-                      userPhone={profile?.phone || undefined}
-                    />
+                    <Suspense fallback={<DashTabFallback />}>
+                      <MemberAffiliationTab
+                        userId={user.id}
+                        userEmail={user.email || undefined}
+                        userName={profile?.full_name || undefined}
+                        userPhone={profile?.phone || undefined}
+                      />
+                    </Suspense>
                   </motion.div>
                 )}
 
                 {activeTab === 'referrals' && user && (
                   <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-                    <MemberReferralLoyaltyTab
-                      userId={user.id}
-                      userEmail={user.email || undefined}
-                      userName={profile?.full_name || undefined}
-                    />
+                    <Suspense fallback={<DashTabFallback />}>
+                      <MemberReferralLoyaltyTab
+                        userId={user.id}
+                        userEmail={user.email || undefined}
+                        userName={profile?.full_name || undefined}
+                      />
+                    </Suspense>
                   </motion.div>
                 )}
 
                 {activeTab === 'history' && user && (
                   <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-                    <MemberPersonalHistory
-                      userId={user.id}
-                      generatedDocs={generatedDocs}
-                      pdfExports={pdfExports}
-                      extraExports={extraExports}
-                      aiHistory={aiHistory}
-                      docActivities={docActivities}
-                      docsPayments={docsPayments}
-                      creditSummary={creditSummary}
-                      notifications={notifications}
-                    />
+                    <Suspense fallback={<DashTabFallback />}>
+                      <MemberPersonalHistory
+                        userId={user.id}
+                        generatedDocs={generatedDocs}
+                        pdfExports={pdfExports}
+                        extraExports={extraExports}
+                        aiHistory={aiHistory}
+                        docActivities={docActivities}
+                        docsPayments={docsPayments}
+                        creditSummary={creditSummary}
+                        notifications={notifications}
+                      />
+                    </Suspense>
                   </motion.div>
                 )}
 
@@ -1468,13 +1493,15 @@ export const Dashboard = () => {
 
                 {activeTab === 'notifications' && (
                   <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-                    <MemberNotificationCenter
-                      notifications={notifications}
-                      onToggleRead={handleToggleNotificationRead}
-                      onMarkAllRead={handleMarkNotificationsRead}
-                      onDeleteReadNotifications={handleDeleteReadNotifications}
-                      onDeleteReadNotification={handleDeleteSingleReadNotification}
-                    />
+                    <Suspense fallback={<DashTabFallback />}>
+                      <MemberNotificationCenter
+                        notifications={notifications}
+                        onToggleRead={handleToggleNotificationRead}
+                        onMarkAllRead={handleMarkNotificationsRead}
+                        onDeleteReadNotifications={handleDeleteReadNotifications}
+                        onDeleteReadNotification={handleDeleteSingleReadNotification}
+                      />
+                    </Suspense>
                   </motion.div>
                 )}
 
@@ -1583,7 +1610,9 @@ export const Dashboard = () => {
 
                 {activeTab === 'support' && (
                   <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-                    <MemberSupportView orders={orders} />
+                    <Suspense fallback={<DashTabFallback />}>
+                      <MemberSupportView orders={orders} />
+                    </Suspense>
                   </motion.div>
                 )}
               </>

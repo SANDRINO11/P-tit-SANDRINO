@@ -475,11 +475,14 @@ export const AdminSystemControlTab: React.FC<AdminSystemControlTabProps> = ({ ad
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
               <div className="p-4 rounded-2xl bg-brand-grey/50 border border-brand-grey">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-brand-navy/55 block">
-                  Fichiers de données actifs
+                  Modules cache initialisés
                 </span>
                 <div className="text-lg font-black text-brand-navy tabular-nums mt-1">
                   {audit.backupStatus.storeFilesPresent} / {audit.backupStatus.storeFilesTotal}
                 </div>
+                <p className="text-[11px] text-brand-navy/60 mt-1 leading-snug">
+                  Les autres modules se créent automatiquement à la 1ère utilisation (données durables dans Supabase).
+                </p>
               </div>
               <div className="p-4 rounded-2xl bg-brand-grey/50 border border-brand-grey">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-brand-navy/55 block">

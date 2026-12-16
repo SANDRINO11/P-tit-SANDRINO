@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { useAuth } from '../context/AuthContext';
@@ -59,16 +59,33 @@ import {
   BookOpen,
   Globe,
 } from 'lucide-react';
-import { AdminSupportView } from '../components/admin/AdminSupportView';
-import { AnalyticsView } from '../components/admin/AnalyticsView';
-import { AdminDocsCatalogTab } from '../components/admin/AdminDocsCatalogTab';
-import { AdminDocsSubscriptionsTab } from '../components/admin/AdminDocsSubscriptionsTab';
-import { AdminDocsPaymentsTab } from '../components/admin/AdminDocsPaymentsTab';
-import { AdminNotificationsTab } from '../components/admin/AdminNotificationsTab';
-import { AdminMemberDetailModal } from '../components/admin/AdminMemberDetailModal';
-import { AdminReferralLoyaltyTab } from '../components/admin/AdminReferralLoyaltyTab';
-import { AdminSystemControlTab } from '../components/admin/AdminSystemControlTab';
-import { AdminAffiliationTab } from '../components/admin/AdminAffiliationTab';
+function lazyTab<T extends Record<string, React.ComponentType<any>>, K extends keyof T>(
+  loader: () => Promise<T>,
+  exportName: K
+): React.LazyExoticComponent<T[K]> {
+  return lazy(async () => {
+    const mod = await loader();
+    return { default: mod[exportName] };
+  });
+}
+
+const AdminSupportView = lazyTab(() => import('../components/admin/AdminSupportView'), 'AdminSupportView');
+const AnalyticsView = lazyTab(() => import('../components/admin/AnalyticsView'), 'AnalyticsView');
+const AdminDocsCatalogTab = lazyTab(() => import('../components/admin/AdminDocsCatalogTab'), 'AdminDocsCatalogTab');
+const AdminDocsSubscriptionsTab = lazyTab(() => import('../components/admin/AdminDocsSubscriptionsTab'), 'AdminDocsSubscriptionsTab');
+const AdminDocsPaymentsTab = lazyTab(() => import('../components/admin/AdminDocsPaymentsTab'), 'AdminDocsPaymentsTab');
+const AdminNotificationsTab = lazyTab(() => import('../components/admin/AdminNotificationsTab'), 'AdminNotificationsTab');
+const AdminMemberDetailModal = lazyTab(() => import('../components/admin/AdminMemberDetailModal'), 'AdminMemberDetailModal');
+const AdminReferralLoyaltyTab = lazyTab(() => import('../components/admin/AdminReferralLoyaltyTab'), 'AdminReferralLoyaltyTab');
+const AdminSystemControlTab = lazyTab(() => import('../components/admin/AdminSystemControlTab'), 'AdminSystemControlTab');
+const AdminAffiliationTab = lazyTab(() => import('../components/admin/AdminAffiliationTab'), 'AdminAffiliationTab');
+
+const TabLoadingFallback = () => (
+  <div className="bg-white p-12 rounded-3xl border border-brand-grey text-center text-xs font-semibold text-brand-navy/60">
+    <Loader2 size={22} className="animate-spin mx-auto text-brand-green mb-2" />
+    Chargement du module...
+  </div>
+);
 
 type AdminTab =
   | 'overview'
@@ -1174,12 +1191,14 @@ export const AdminPage = () => {
 
             {activeTab === 'analytics' && (
               <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-                <AnalyticsView
-                  orders={orders}
-                  declarations={declarations}
-                  members={members}
-                  subscriptions={userSubscriptions}
-                />
+                <Suspense fallback={<TabLoadingFallback />}>
+                  <AnalyticsView
+                    orders={orders}
+                    declarations={declarations}
+                    members={members}
+                    subscriptions={userSubscriptions}
+                  />
+                </Suspense>
               </motion.div>
             )}
 
@@ -1817,49 +1836,55 @@ export const AdminPage = () => {
 
             {activeTab === 'docsCatalog' && (
               <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-                <AdminDocsCatalogTab
-                  adminEmail={user?.email || 'petitsandrino1@gmail.com'}
-                  adminUser={{
-                    id: user?.id || 'owner-admin-id',
-                    email: user?.email || 'petitsandrino1@gmail.com',
-                  }}
-                  members={members}
-                  orders={orders}
-                  declarations={declarations}
-                  onReloadAdminData={() => loadAdminData(true)}
-                  onNotifySuccess={(msg) => setActionSuccessMsg(msg)}
-                  onNotifyError={(msg) => setActionErrorMsg(msg)}
-                />
+                <Suspense fallback={<TabLoadingFallback />}>
+                  <AdminDocsCatalogTab
+                    adminEmail={user?.email || 'petitsandrino1@gmail.com'}
+                    adminUser={{
+                      id: user?.id || 'owner-admin-id',
+                      email: user?.email || 'petitsandrino1@gmail.com',
+                    }}
+                    members={members}
+                    orders={orders}
+                    declarations={declarations}
+                    onReloadAdminData={() => loadAdminData(true)}
+                    onNotifySuccess={(msg) => setActionSuccessMsg(msg)}
+                    onNotifyError={(msg) => setActionErrorMsg(msg)}
+                  />
+                </Suspense>
               </motion.div>
             )}
 
             {activeTab === 'docsPayments' && (
               <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-                <AdminDocsPaymentsTab
-                  adminEmail={user?.email || 'petitsandrino1@gmail.com'}
-                  onNotifySuccess={(msg) => setActionSuccessMsg(msg)}
-                  onNotifyError={(msg) => setActionErrorMsg(msg)}
-                  onDataChanged={() => loadAdminData(true)}
-                  onOpenPaymentSettings={() => setActiveTab('paymentSettings')}
-                  onOpenSubscriptions={() => setActiveTab('subscriptions')}
-                />
+                <Suspense fallback={<TabLoadingFallback />}>
+                  <AdminDocsPaymentsTab
+                    adminEmail={user?.email || 'petitsandrino1@gmail.com'}
+                    onNotifySuccess={(msg) => setActionSuccessMsg(msg)}
+                    onNotifyError={(msg) => setActionErrorMsg(msg)}
+                    onDataChanged={() => loadAdminData(true)}
+                    onOpenPaymentSettings={() => setActiveTab('paymentSettings')}
+                    onOpenSubscriptions={() => setActiveTab('subscriptions')}
+                  />
+                </Suspense>
               </motion.div>
             )}
 
             {activeTab === 'subscriptions' && (
               <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-                <AdminDocsSubscriptionsTab
-                  adminUser={{
-                    id: user?.id || 'owner-admin-id',
-                    email: user?.email || 'petitsandrino1@gmail.com',
-                  }}
-                  members={members}
-                  onNotifySuccess={(msg) => {
-                    setActionSuccessMsg(msg);
-                    void loadAdminData(true);
-                  }}
-                  onNotifyError={(msg) => setActionErrorMsg(msg)}
-                />
+                <Suspense fallback={<TabLoadingFallback />}>
+                  <AdminDocsSubscriptionsTab
+                    adminUser={{
+                      id: user?.id || 'owner-admin-id',
+                      email: user?.email || 'petitsandrino1@gmail.com',
+                    }}
+                    members={members}
+                    onNotifySuccess={(msg) => {
+                      setActionSuccessMsg(msg);
+                      void loadAdminData(true);
+                    }}
+                    onNotifyError={(msg) => setActionErrorMsg(msg)}
+                  />
+                </Suspense>
               </motion.div>
             )}
 
@@ -2054,28 +2079,36 @@ export const AdminPage = () => {
 
             {activeTab === 'affiliation' && (
               <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-                <AdminAffiliationTab
-                  adminEmail={user?.email || 'petitsandrino1@gmail.com'}
-                  adminId={user?.id}
-                />
+                <Suspense fallback={<TabLoadingFallback />}>
+                  <AdminAffiliationTab
+                    adminEmail={user?.email || 'petitsandrino1@gmail.com'}
+                    adminId={user?.id}
+                  />
+                </Suspense>
               </motion.div>
             )}
 
             {activeTab === 'referrals' && (
               <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-                <AdminReferralLoyaltyTab adminEmail={user?.email || 'petitsandrino1@gmail.com'} />
+                <Suspense fallback={<TabLoadingFallback />}>
+                  <AdminReferralLoyaltyTab adminEmail={user?.email || 'petitsandrino1@gmail.com'} />
+                </Suspense>
               </motion.div>
             )}
 
             {activeTab === 'support' && (
               <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-                <AdminSupportView />
+                <Suspense fallback={<TabLoadingFallback />}>
+                  <AdminSupportView />
+                </Suspense>
               </motion.div>
             )}
 
             {activeTab === 'systemControl' && (
               <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-                <AdminSystemControlTab adminEmail={user?.email || 'petitsandrino1@gmail.com'} />
+                <Suspense fallback={<TabLoadingFallback />}>
+                  <AdminSystemControlTab adminEmail={user?.email || 'petitsandrino1@gmail.com'} />
+                </Suspense>
               </motion.div>
             )}
 
@@ -2276,10 +2309,12 @@ export const AdminPage = () => {
 
             {activeTab === 'notifications' && (
               <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-                <AdminNotificationsTab
-                  adminEmail={user?.email || 'petitsandrino1@gmail.com'}
-                  onUnreadCountChange={setAdminUnreadNotificationsCount}
-                />
+                <Suspense fallback={<TabLoadingFallback />}>
+                  <AdminNotificationsTab
+                    adminEmail={user?.email || 'petitsandrino1@gmail.com'}
+                    onUnreadCountChange={setAdminUnreadNotificationsCount}
+                  />
+                </Suspense>
               </motion.div>
             )}
 
@@ -2699,11 +2734,13 @@ where lower(email) = '<ADMIN_EMAIL>';`}
       )}
 
       {selectedMemberDetailId && (
-        <AdminMemberDetailModal
-          userId={selectedMemberDetailId}
-          adminEmail={user?.email || 'petitsandrino1@gmail.com'}
-          onClose={() => setSelectedMemberDetailId(null)}
-        />
+        <Suspense fallback={null}>
+          <AdminMemberDetailModal
+            userId={selectedMemberDetailId}
+            adminEmail={user?.email || 'petitsandrino1@gmail.com'}
+            onClose={() => setSelectedMemberDetailId(null)}
+          />
+        </Suspense>
       )}
     </div>
   );

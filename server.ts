@@ -7379,6 +7379,30 @@ export async function createServerApp(): Promise<express.Express> {
     }
   }
 
+  app.use(
+    (
+      err: any,
+      req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      recordSystemError({
+        category: 'server',
+        severity: 'error',
+        source: `${req.method} ${req.path}`,
+        message: err?.message || 'Erreur interne serveur inattendue.',
+      });
+      if (res.headersSent) return;
+      res.status(Number(err?.status) || 500).json({
+        ok: false,
+        error:
+          req.path.startsWith('/api/')
+            ? err?.message || 'Une erreur interne est survenue sur le serveur.'
+            : 'Erreur interne du serveur.',
+      });
+    }
+  );
+
   return app;
 }
 
