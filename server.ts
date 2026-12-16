@@ -20,6 +20,7 @@ import {
   PaymentDeclaration,
   getDefaultCustomizationForDoc,
   inferDocVisualFamily,
+  isCoverSectionImage,
   calculateCreditsForPageCount,
   calculateMaxAffordablePages,
 } from './src/types/sandrino.js';
@@ -380,6 +381,75 @@ function rehydrateGeneratedDocFromSnapshot(
   generatedDocsStore = [restored, ...generatedDocsStore.filter((d) => d.id !== restored.id)];
   writeGeneratedDocsStore(generatedDocsStore);
   return restored;
+}
+
+function resolveAuthoritativeGeneratedDoc(
+  docId: string,
+  cleanUserId: string,
+  snapshot: unknown
+): GeneratedDocument | undefined {
+  const inMemory = generatedDocsStore.find((d) => d.id === docId);
+  if (!inMemory) {
+    return rehydrateGeneratedDocFromSnapshot(docId, cleanUserId, snapshot);
+  }
+  if (!snapshot || typeof snapshot !== 'object') {
+    return inMemory;
+  }
+  const candidate = snapshot as Partial<GeneratedDocument>;
+  if (candidate.id !== docId || candidate.userId !== cleanUserId) {
+    return inMemory;
+  }
+
+  const memTs = Date.parse(inMemory.updatedAt || inMemory.createdAt || '') || 0;
+  const snapTs = Date.parse(String(candidate.updatedAt || candidate.createdAt || '')) || 0;
+  const memImgById = new Map((inMemory.sectionImages || []).map((img) => [img.id, img]));
+  const snapImages = Array.isArray(candidate.sectionImages)
+    ? candidate.sectionImages.map((img) => {
+        if (!img.dataUrl && memImgById.get(img.id)?.dataUrl) {
+          return { ...img, dataUrl: memImgById.get(img.id)!.dataUrl };
+        }
+        return img;
+      })
+    : undefined;
+
+  const snapHasCoverUpload = Boolean(
+    snapImages?.some((img) => isCoverSectionImage(img) && img.source === 'custom-upload')
+  );
+  const memHasCoverUpload = Boolean(
+    (inMemory.sectionImages || []).some(
+      (img) => isCoverSectionImage(img) && img.source === 'custom-upload'
+    )
+  );
+  const snapImageIdsDiffer =
+    Array.isArray(snapImages) &&
+    (snapImages.length !== (inMemory.sectionImages || []).length ||
+      snapImages.some((img, idx) => img.id !== (inMemory.sectionImages || [])[idx]?.id));
+
+  if (snapTs > memTs || (snapTs >= memTs && snapImageIdsDiffer) || (snapHasCoverUpload && !memHasCoverUpload)) {
+    const merged: GeneratedDocument = {
+      ...inMemory,
+      title: typeof candidate.title === 'string' && candidate.title.trim() ? candidate.title : inMemory.title,
+      generatedContent:
+        typeof candidate.generatedContent === 'string'
+          ? candidate.generatedContent
+          : inMemory.generatedContent,
+      visualModelId:
+        typeof candidate.visualModelId === 'string' && candidate.visualModelId
+          ? candidate.visualModelId
+          : inMemory.visualModelId,
+      presentationSettings:
+        candidate.presentationSettings && typeof candidate.presentationSettings === 'object'
+          ? candidate.presentationSettings
+          : inMemory.presentationSettings,
+      sectionImages: snapImages !== undefined ? snapImages : inMemory.sectionImages,
+      updatedAt: String(candidate.updatedAt || inMemory.updatedAt || new Date().toISOString()),
+    };
+    generatedDocsStore = generatedDocsStore.map((d) => (d.id === merged.id ? merged : d));
+    writeGeneratedDocsStore(generatedDocsStore);
+    return merged;
+  }
+
+  return inMemory;
 }
 
 function readGenLogsStore(): DocGenerationLog[] {
@@ -2454,9 +2524,11 @@ export async function createServerApp(): Promise<express.Express> {
       return;
     }
 
-    const existing =
-      generatedDocsStore.find((d) => d.id === req.params.id) ||
-      rehydrateGeneratedDocFromSnapshot(req.params.id, cleanUserId, req.body?.documentSnapshot);
+    const existing = resolveAuthoritativeGeneratedDoc(
+      req.params.id,
+      cleanUserId,
+      req.body?.documentSnapshot
+    );
     if (!existing) {
       res.status(404).json({ ok: false, error: 'Document généré introuvable.' });
       return;
@@ -2633,9 +2705,11 @@ export async function createServerApp(): Promise<express.Express> {
       res.status(400).json({ ok: false, error: 'Identifiant membre requis.' });
       return;
     }
-    const existing =
-      generatedDocsStore.find((d) => d.id === req.params.id) ||
-      rehydrateGeneratedDocFromSnapshot(req.params.id, cleanUserId, req.body?.documentSnapshot);
+    const existing = resolveAuthoritativeGeneratedDoc(
+      req.params.id,
+      cleanUserId,
+      req.body?.documentSnapshot
+    );
     if (!existing) {
       res.status(404).json({ ok: false, error: 'Document introuvable.' });
       return;
@@ -2660,12 +2734,22 @@ export async function createServerApp(): Promise<express.Express> {
       });
 
       const currentImages = Array.isArray(existing.sectionImages) ? existing.sectionImages : [];
+      const isCoverSlot = isCoverSectionImage(savedImg);
+      const removedImages = currentImages.filter((img) =>
+        isCoverSlot
+          ? isCoverSectionImage(img)
+          : img.sectionHeading.toLowerCase() === savedImg.sectionHeading.toLowerCase() ||
+            (savedImg.sectionIndex >= 0 && img.sectionIndex === savedImg.sectionIndex)
+      );
+      if (removedImages.length > 0) {
+        deleteImagesByIds(
+          removedImages.map((img) => img.id),
+          cleanUserId
+        );
+      }
+      const removedIdSet = new Set(removedImages.map((img) => img.id));
       const nextImages = [
-        ...currentImages.filter(
-          (img) =>
-            img.sectionHeading.toLowerCase() !== savedImg.sectionHeading.toLowerCase() &&
-            img.sectionIndex !== savedImg.sectionIndex
-        ),
+        ...currentImages.filter((img) => !removedIdSet.has(img.id)),
         savedImg,
       ].sort((a, b) => a.sectionIndex - b.sectionIndex);
 
@@ -2706,9 +2790,11 @@ export async function createServerApp(): Promise<express.Express> {
       res.status(400).json({ ok: false, error: 'Identifiant membre requis.' });
       return;
     }
-    const existing =
-      generatedDocsStore.find((d) => d.id === req.params.id) ||
-      rehydrateGeneratedDocFromSnapshot(req.params.id, cleanUserId, req.body?.documentSnapshot);
+    const existing = resolveAuthoritativeGeneratedDoc(
+      req.params.id,
+      cleanUserId,
+      req.body?.documentSnapshot
+    );
     if (!existing) {
       res.status(404).json({ ok: false, error: 'Document introuvable.' });
       return;
@@ -2752,12 +2838,22 @@ export async function createServerApp(): Promise<express.Express> {
       }
 
       const currentImages = Array.isArray(existing.sectionImages) ? existing.sectionImages : [];
+      const isCoverSlot = isCoverSectionImage(savedImg);
+      const removedImages = currentImages.filter((img) =>
+        isCoverSlot
+          ? isCoverSectionImage(img)
+          : img.sectionHeading.toLowerCase() === savedImg.sectionHeading.toLowerCase() ||
+            (savedImg.sectionIndex >= 0 && img.sectionIndex === savedImg.sectionIndex)
+      );
+      if (removedImages.length > 0) {
+        deleteImagesByIds(
+          removedImages.map((img) => img.id),
+          cleanUserId
+        );
+      }
+      const removedIdSet = new Set(removedImages.map((img) => img.id));
       const nextImages = [
-        ...currentImages.filter(
-          (img) =>
-            img.sectionHeading.toLowerCase() !== savedImg.sectionHeading.toLowerCase() &&
-            img.sectionIndex !== savedImg.sectionIndex
-        ),
+        ...currentImages.filter((img) => !removedIdSet.has(img.id)),
         savedImg,
       ].sort((a, b) => a.sectionIndex - b.sectionIndex);
 
@@ -2793,9 +2889,11 @@ export async function createServerApp(): Promise<express.Express> {
       res.status(400).json({ ok: false, error: 'Identifiant membre requis.' });
       return;
     }
-    const existing =
-      generatedDocsStore.find((d) => d.id === req.params.id) ||
-      rehydrateGeneratedDocFromSnapshot(req.params.id, cleanUserId, req.body?.documentSnapshot);
+    const existing = resolveAuthoritativeGeneratedDoc(
+      req.params.id,
+      cleanUserId,
+      req.body?.documentSnapshot
+    );
     if (!existing) {
       res.status(404).json({ ok: false, error: 'Document introuvable.' });
       return;
@@ -2907,9 +3005,11 @@ export async function createServerApp(): Promise<express.Express> {
       return;
     }
 
-    const existing =
-      generatedDocsStore.find((d) => d.id === req.params.id) ||
-      rehydrateGeneratedDocFromSnapshot(req.params.id, cleanUserId, req.body?.documentSnapshot);
+    const existing = resolveAuthoritativeGeneratedDoc(
+      req.params.id,
+      cleanUserId,
+      req.body?.documentSnapshot
+    );
     if (!existing) {
       res.status(404).json({ ok: false, error: 'Document introuvable.' });
       return;
@@ -3246,9 +3346,11 @@ export async function createServerApp(): Promise<express.Express> {
       return;
     }
 
-    const existing =
-      generatedDocsStore.find((d) => d.id === req.params.id) ||
-      rehydrateGeneratedDocFromSnapshot(req.params.id, cleanUserId, req.body?.documentSnapshot);
+    const existing = resolveAuthoritativeGeneratedDoc(
+      req.params.id,
+      cleanUserId,
+      req.body?.documentSnapshot
+    );
     if (!existing) {
       res.status(404).json({ ok: false, error: 'Document introuvable.' });
       return;

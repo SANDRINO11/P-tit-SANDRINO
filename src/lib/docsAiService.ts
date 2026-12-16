@@ -10,8 +10,10 @@ import {
   DocCustomizationSettings,
   DocFileExportRecord,
   DocPdfFormat,
+  DocSectionImage,
   GeneratedDocument,
   MemberCreditSummary,
+  isCoverSectionImage,
 } from '../types/sandrino';
 import { docGenerationService } from './docGenerationService';
 import {
@@ -915,23 +917,127 @@ export const docsAiService = {
     imageDataUrl: string;
     documentSnapshot?: GeneratedDocument;
   }): Promise<GeneratedDocument> {
-    const res = await fetch(
-      `/api/generated-docs/${encodeURIComponent(params.docId)}/images/upload`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(params),
-      }
+    const isCoverSlot = isCoverSectionImage({
+      sectionHeading: params.sectionHeading,
+      sectionIndex: params.sectionIndex,
+    });
+    const preservedDataUrlById = new Map<string, string>(
+      (params.documentSnapshot?.sectionImages || [])
+        .filter((img) => Boolean(img.dataUrl))
+        .map((img) => [img.id, img.dataUrl!])
     );
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.ok || !json?.document) {
+    const lightweightSnapshot = params.documentSnapshot
+      ? {
+          ...params.documentSnapshot,
+          sectionImages: (params.documentSnapshot.sectionImages || []).map(
+            ({ dataUrl: _drop, ...rest }) => rest
+          ),
+        }
+      : undefined;
+
+    let updatedDoc: GeneratedDocument | null = null;
+    try {
+      const res = await fetch(
+        `/api/generated-docs/${encodeURIComponent(params.docId)}/images/upload`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...params,
+            documentSnapshot: lightweightSnapshot,
+          }),
+        }
+      );
+      const json = await res.json().catch(() => null);
+      if (res.status === 400 || res.status === 403) {
+        throw new DocsAiError(
+          json?.error || "Impossible d'ajouter cette image au document.",
+          'IMAGE_UPLOAD_FAILED',
+          res.status
+        );
+      }
+      if (res.ok && json?.ok && json?.document) {
+        updatedDoc = json.document as GeneratedDocument;
+      }
+    } catch (err: any) {
+      if (err instanceof DocsAiError) throw err;
+    }
+
+    if (updatedDoc) {
+      const newImageId =
+        updatedDoc.sectionImages?.find((img) =>
+          isCoverSlot
+            ? isCoverSectionImage(img) && img.source === 'custom-upload'
+            : img.sectionHeading.toLowerCase() === params.sectionHeading.toLowerCase() &&
+              img.source === 'custom-upload'
+        )?.id ||
+        updatedDoc.sectionImages?.[updatedDoc.sectionImages.length - 1]?.id;
+
+      const cleanedImages = (updatedDoc.sectionImages || [])
+        .filter((img) => {
+          if (!isCoverSlot) return true;
+          if (!isCoverSectionImage(img)) return true;
+          return img.id === newImageId;
+        })
+        .map((img) =>
+          img.dataUrl || !preservedDataUrlById.has(img.id)
+            ? img
+            : { ...img, dataUrl: preservedDataUrlById.get(img.id) }
+        );
+
+      updatedDoc = {
+        ...updatedDoc,
+        sectionImages: cleanedImages,
+      };
+    } else if (
+      params.documentSnapshot &&
+      /^data:image\/(png|jpeg|jpg);base64,/i.test(params.imageDataUrl)
+    ) {
+      const mimeType: 'image/png' | 'image/jpeg' = /^data:image\/png;/i.test(
+        params.imageDataUrl
+      )
+        ? 'image/png'
+        : 'image/jpeg';
+      const newImg: DocSectionImage = {
+        id: `docimg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        sectionHeading: isCoverSlot ? '__COVER__' : params.sectionHeading,
+        sectionIndex: isCoverSlot ? -1 : Math.max(0, params.sectionIndex),
+        caption: isCoverSlot
+          ? ''
+          : String(params.caption || `Illustration — ${params.sectionHeading}`).trim(),
+        mimeType,
+        width: 1200,
+        height: 675,
+        source: 'custom-upload',
+        dataUrl: params.imageDataUrl,
+        createdAt: new Date().toISOString(),
+      };
+      const remainingImages = (params.documentSnapshot.sectionImages || []).filter((img) =>
+        isCoverSlot
+          ? !isCoverSectionImage(img)
+          : img.sectionHeading.toLowerCase() !== params.sectionHeading.toLowerCase() &&
+            img.sectionIndex !== params.sectionIndex
+      );
+      updatedDoc = {
+        ...params.documentSnapshot,
+        sectionImages: [...remainingImages, newImg].sort(
+          (a, b) => a.sectionIndex - b.sectionIndex
+        ),
+        presentationSettings: params.documentSnapshot.presentationSettings
+          ? { ...params.documentSnapshot.presentationSettings, includeSectionImages: true }
+          : params.documentSnapshot.presentationSettings,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+
+    if (!updatedDoc) {
       throw new DocsAiError(
-        json?.error || "Impossible d'ajouter cette image au document.",
+        "Impossible d'ajouter cette image au document.",
         'IMAGE_UPLOAD_FAILED',
-        res.status
+        500
       );
     }
-    const updatedDoc = json.document as GeneratedDocument;
+
     await docGenerationService.syncGeneratedDocSnapshot(updatedDoc).catch(() => {});
     return updatedDoc;
   },
@@ -945,12 +1051,33 @@ export const docsAiService = {
     bullets?: string[];
     documentSnapshot?: GeneratedDocument;
   }): Promise<GeneratedDocument> {
+    const isCoverSlot = isCoverSectionImage({
+      sectionHeading: params.sectionHeading,
+      sectionIndex: params.sectionIndex,
+    });
+    const preservedDataUrlById = new Map<string, string>(
+      (params.documentSnapshot?.sectionImages || [])
+        .filter((img) => Boolean(img.dataUrl))
+        .map((img) => [img.id, img.dataUrl!])
+    );
+    const lightweightSnapshot = params.documentSnapshot
+      ? {
+          ...params.documentSnapshot,
+          sectionImages: (params.documentSnapshot.sectionImages || []).map(
+            ({ dataUrl: _drop, ...rest }) => rest
+          ),
+        }
+      : undefined;
+
     const res = await fetch(
       `/api/generated-docs/${encodeURIComponent(params.docId)}/images/regenerate`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(params),
+        body: JSON.stringify({
+          ...params,
+          documentSnapshot: lightweightSnapshot,
+        }),
       }
     );
     const json = await res.json().catch(() => null);
@@ -962,7 +1089,22 @@ export const docsAiService = {
         res.status
       );
     }
-    const updatedDoc = json.document as GeneratedDocument;
+    const rawDoc = json.document as GeneratedDocument;
+    const generatedImgId = (json.image as DocSectionImage | undefined)?.id;
+    const updatedDoc: GeneratedDocument = {
+      ...rawDoc,
+      sectionImages: (rawDoc.sectionImages || [])
+        .filter((img) => {
+          if (!isCoverSlot || !generatedImgId) return true;
+          if (!isCoverSectionImage(img)) return true;
+          return img.id === generatedImgId;
+        })
+        .map((img) =>
+          img.dataUrl || !preservedDataUrlById.has(img.id)
+            ? img
+            : { ...img, dataUrl: preservedDataUrlById.get(img.id) }
+        ),
+    };
     await docGenerationService.syncGeneratedDocSnapshot(updatedDoc).catch(() => {});
     return updatedDoc;
   },
@@ -973,6 +1115,20 @@ export const docsAiService = {
     userId: string;
     documentSnapshot?: GeneratedDocument;
   }): Promise<GeneratedDocument> {
+    const preservedDataUrlById = new Map<string, string>(
+      (params.documentSnapshot?.sectionImages || [])
+        .filter((img) => Boolean(img.dataUrl))
+        .map((img) => [img.id, img.dataUrl!])
+    );
+    const lightweightSnapshot = params.documentSnapshot
+      ? {
+          ...params.documentSnapshot,
+          sectionImages: (params.documentSnapshot.sectionImages || []).map(
+            ({ dataUrl: _drop, ...rest }) => rest
+          ),
+        }
+      : undefined;
+
     const res = await fetch(
       `/api/generated-docs/${encodeURIComponent(params.docId)}/images/${encodeURIComponent(
         params.imageId
@@ -982,7 +1138,7 @@ export const docsAiService = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userId: params.userId,
-          documentSnapshot: params.documentSnapshot,
+          documentSnapshot: lightweightSnapshot,
         }),
       }
     );
@@ -994,7 +1150,17 @@ export const docsAiService = {
         res.status
       );
     }
-    const updatedDoc = json.document as GeneratedDocument;
+    const rawDoc = json.document as GeneratedDocument;
+    const updatedDoc: GeneratedDocument = {
+      ...rawDoc,
+      sectionImages: (rawDoc.sectionImages || [])
+        .filter((img) => img.id !== params.imageId)
+        .map((img) =>
+          img.dataUrl || !preservedDataUrlById.has(img.id)
+            ? img
+            : { ...img, dataUrl: preservedDataUrlById.get(img.id) }
+        ),
+    };
     await docGenerationService.syncGeneratedDocSnapshot(updatedDoc).catch(() => {});
     return updatedDoc;
   },

@@ -42,6 +42,8 @@ import {
   GeneratedDocument,
   getDefaultCustomizationForDoc,
   getDefaultPdfFormatForDoc,
+  isCoverSectionImage,
+  selectCoverSectionImage,
 } from '../types/sandrino';
 import { docGenerationService } from '../lib/docGenerationService';
 import { docPresentationService } from '../lib/docPresentationService';
@@ -406,6 +408,7 @@ export const SandrinoDocResult = () => {
         generatedContent: draftContent,
         visualModelId: draftSettings.visualModelId,
         presentationSettings: draftSettings,
+        documentSnapshot: doc,
       });
 
       setDoc(saved);
@@ -1180,13 +1183,16 @@ export const SandrinoDocResult = () => {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {imageSlots.map((slot) => {
-                  const matchedImg = (doc.sectionImages || []).find(
-                    (img) =>
-                      img.sectionHeading.toLowerCase() === slot.sectionHeading.toLowerCase() ||
-                      (slot.sectionIndex >= 0 && img.sectionIndex === slot.sectionIndex) ||
-                      (slot.sectionHeading === '__COVER__' &&
-                        (img.sectionHeading === '__COVER__' || img.sectionIndex < 0))
-                  );
+                  const matchedImg =
+                    slot.sectionHeading === '__COVER__'
+                      ? selectCoverSectionImage(doc.sectionImages)
+                      : (doc.sectionImages || []).find(
+                          (img) =>
+                            !isCoverSectionImage(img) &&
+                            (img.sectionHeading.toLowerCase() ===
+                              slot.sectionHeading.toLowerCase() ||
+                              (slot.sectionIndex >= 0 && img.sectionIndex === slot.sectionIndex))
+                        );
                   const isBusy = busyImageSlotKey === slot.key;
 
                   return (
@@ -1236,6 +1242,7 @@ export const SandrinoDocResult = () => {
                       {matchedImg ? (
                         <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-white h-32">
                           <img
+                            key={matchedImg.id}
                             src={
                               matchedImg.dataUrl ||
                               `/api/doc-images/${encodeURIComponent(

@@ -975,6 +975,32 @@ export interface DocSectionImage {
   createdAt: string;
 }
 
+export function isCoverSectionImage(
+  img?: Pick<DocSectionImage, 'sectionHeading' | 'sectionIndex'> | null
+): boolean {
+  if (!img) return false;
+  const normHeading = String(img.sectionHeading || '')
+    .trim()
+    .toLowerCase();
+  return (
+    img.sectionHeading === '__COVER__' ||
+    img.sectionIndex < 0 ||
+    normHeading === 'couverture'
+  );
+}
+
+export function selectCoverSectionImage(
+  sectionImages?: DocSectionImage[] | null
+): DocSectionImage | null {
+  if (!Array.isArray(sectionImages) || sectionImages.length === 0) return null;
+  const coverCandidates = sectionImages.filter((img) => isCoverSectionImage(img));
+  if (coverCandidates.length === 0) return null;
+  return (
+    coverCandidates.find((img) => img.source === 'custom-upload') ||
+    coverCandidates[0]
+  );
+}
+
 export interface DocCustomizationSettings {
   visualModelId: string;
   fontFamily: DocFontChoice;

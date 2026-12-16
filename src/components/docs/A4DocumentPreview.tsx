@@ -5,8 +5,10 @@ import {
   DocPresentationModel,
   DocSectionImage,
   inferDocVisualFamily,
+  isCoverSectionImage,
   isDarkHexColor,
   resolveReadableDocTextColor,
+  selectCoverSectionImage,
   shouldUseCoverPage,
   shouldUseSectionPageBreaks,
 } from '../../types/sandrino';
@@ -450,11 +452,7 @@ export const A4DocumentPreview = ({
       sectionImages.length > 0 &&
       Boolean(userId);
     if (!showImages || !sectionImages) return null;
-    return (
-      sectionImages.find(
-        (img) => img.sectionHeading === '__COVER__' || img.sectionIndex < 0
-      ) || sectionImages[0]
-    );
+    return selectCoverSectionImage(sectionImages);
   }, [sectionImages, settings.includeSectionImages, userId]);
 
   // Associe les illustrations PNG générées directement sous leur titre ## correspondant
@@ -474,14 +472,13 @@ export const A4DocumentPreview = ({
         const norm = normalizeHeadingMatch(blk.text);
         let matched = sectionImages.find(
           (img) =>
-            img.sectionHeading !== '__COVER__' &&
-            img.sectionIndex >= 0 &&
+            !isCoverSectionImage(img) &&
             !usedIds.has(img.id) &&
             normalizeHeadingMatch(img.sectionHeading) === norm
         );
         if (!matched) {
           matched = sectionImages.find((img) => {
-            if (img.sectionHeading === '__COVER__' || img.sectionIndex < 0) return false;
+            if (isCoverSectionImage(img)) return false;
             if (usedIds.has(img.id)) return false;
             const imgNorm = normalizeHeadingMatch(img.sectionHeading);
             return imgNorm.length > 3 && (norm.includes(imgNorm) || imgNorm.includes(norm));
@@ -859,6 +856,7 @@ export const A4DocumentPreview = ({
         >
           {coverImage && userId ? (
             <img
+              key={coverImage.id}
               src={
                 coverImage.dataUrl ||
                 `/api/doc-images/${encodeURIComponent(coverImage.id)}?userId=${encodeURIComponent(
@@ -1102,6 +1100,7 @@ export const A4DocumentPreview = ({
                         }}
                       >
                         <img
+                          key={coverImage.id}
                           src={
                             coverImage.dataUrl ||
                             `/api/doc-images/${encodeURIComponent(coverImage.id)}?userId=${encodeURIComponent(

@@ -398,13 +398,24 @@ export function replaceSlotSectionImageBuffer(params: {
   source: 'gemini-image' | 'gemini-vector' | 'editorial-render' | 'custom-upload';
 }): DocSectionImage {
   const targetKey = normalizeHeadingKey(params.sectionHeading);
+  const isCoverTarget =
+    params.sectionHeading === '__COVER__' ||
+    params.sectionIndex < 0 ||
+    targetKey === 'couverture';
   const previousIds = docImagesStore
-    .filter(
-      (r) =>
-        r.userId === params.userId &&
-        r.generatedDocId === params.generatedDocId &&
-        normalizeHeadingKey(r.sectionHeading) === targetKey
-    )
+    .filter((r) => {
+      if (r.userId !== params.userId || r.generatedDocId !== params.generatedDocId) {
+        return false;
+      }
+      if (isCoverTarget) {
+        const recKey = normalizeHeadingKey(r.sectionHeading);
+        return r.sectionHeading === '__COVER__' || r.sectionIndex < 0 || recKey === 'couverture';
+      }
+      return (
+        normalizeHeadingKey(r.sectionHeading) === targetKey ||
+        (params.sectionIndex >= 0 && r.sectionIndex === params.sectionIndex)
+      );
+    })
     .map((r) => r.id);
   if (previousIds.length > 0) {
     deleteImagesByIds(previousIds, params.userId);

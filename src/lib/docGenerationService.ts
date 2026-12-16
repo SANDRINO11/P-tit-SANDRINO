@@ -78,14 +78,30 @@ function readLocalGeneratedDocs(userId: string): GeneratedDocument[] {
 
 function writeLocalGeneratedDocs(userId: string, docs: GeneratedDocument[]): void {
   if (!userId) return;
+  const sanitized = docs
+    .filter((d) => d.userId === userId)
+    .sort((a, b) =>
+      (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt)
+    );
   try {
-    const sanitized = docs
-      .filter((d) => d.userId === userId)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     localStorage.setItem(`${STORAGE_PREFIX}${userId}`, JSON.stringify(sanitized));
     window.dispatchEvent(new CustomEvent('sandrino:generated-docs-updated'));
-  } catch (err) {
-    console.warn('Unable to save generated docs locally:', err);
+  } catch {
+    // En cas de dépassement du quota localStorage (images base64), conserver les images sur le document le plus récent et alléger les plus anciens
+    try {
+      const compactDocs = sanitized.map((doc, idx) =>
+        idx === 0 || !Array.isArray(doc.sectionImages)
+          ? doc
+          : {
+              ...doc,
+              sectionImages: doc.sectionImages.map(({ dataUrl: _drop, ...rest }) => rest),
+            }
+      );
+      localStorage.setItem(`${STORAGE_PREFIX}${userId}`, JSON.stringify(compactDocs));
+      window.dispatchEvent(new CustomEvent('sandrino:generated-docs-updated'));
+    } catch (err) {
+      console.warn('Unable to save generated docs locally:', err);
+    }
   }
 }
 
@@ -325,6 +341,7 @@ export const docGenerationService = {
     generatedContent: string;
     visualModelId: string;
     presentationSettings: DocCustomizationSettings;
+    documentSnapshot?: GeneratedDocument;
   }): Promise<GeneratedDocument> {
     if (!params.userId) {
       throw new DocGenerationError(
@@ -336,6 +353,7 @@ export const docGenerationService = {
     const now = new Date().toISOString();
     const localList = readLocalGeneratedDocs(params.userId);
     const localMatch = localList.find((d) => d.id === params.docId);
+    const baseSnapshot = params.documentSnapshot || localMatch;
 
     let updatedDoc: GeneratedDocument | null = null;
 
@@ -349,7 +367,7 @@ export const docGenerationService = {
           generatedContent: params.generatedContent,
           visualModelId: params.visualModelId,
           presentationSettings: params.presentationSettings,
-          documentSnapshot: localMatch,
+          documentSnapshot: baseSnapshot,
         }),
       });
 
@@ -369,10 +387,10 @@ export const docGenerationService = {
       if (err instanceof DocGenerationError) throw err;
     }
 
-    if (!updatedDoc && localMatch && localMatch.userId === params.userId) {
+    if (!updatedDoc && baseSnapshot && baseSnapshot.userId === params.userId) {
       updatedDoc = {
-        ...localMatch,
-        title: params.title.trim() || localMatch.title,
+        ...baseSnapshot,
+        title: params.title.trim() || baseSnapshot.title,
         generatedContent: params.generatedContent,
         visualModelId: params.visualModelId,
         presentationSettings: params.presentationSettings,
@@ -697,7 +715,12 @@ export const docGenerationService = {
 
         if (!error && data && data.user_id === userId) {
           const doc = unpackGeneratedDocRow(data);
-          await this.syncGeneratedDocSnapshot(doc).catch(() => {});
+          const localList = readLocalGeneratedDocs(userId);
+          const exists = localList.some((d) => d.id === doc.id);
+          const nextList = exists
+            ? localList.map((d) => (d.id === doc.id ? doc : d))
+            : [doc, ...localList];
+          writeLocalGeneratedDocs(userId, nextList);
           return doc;
         }
       } catch {

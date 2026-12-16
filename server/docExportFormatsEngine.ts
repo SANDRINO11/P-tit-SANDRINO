@@ -28,7 +28,9 @@ import {
   GeneratedDocument,
   getDefaultCustomizationForDoc,
   inferDocVisualFamily,
+  isCoverSectionImage,
   resolveReadableDocTextColor,
+  selectCoverSectionImage,
   shouldUseCoverPage,
   shouldUseSectionPageBreaks,
 } from '../src/types/sandrino.js';
@@ -310,9 +312,7 @@ export async function generateDocumentDocxBuffer(params: {
     Array.isArray(doc.sectionImages) &&
     doc.sectionImages.length > 0;
   const coverImage = showSectionImages && doc.sectionImages
-    ? doc.sectionImages.find(
-        (img) => img.sectionHeading === '__COVER__' || img.sectionIndex < 0
-      ) || doc.sectionImages[0]
+    ? selectCoverSectionImage(doc.sectionImages)
     : null;
   const matchedImgIds = new Set<string>(coverImage ? [coverImage.id] : []);
 
@@ -463,8 +463,7 @@ export async function generateDocumentDocxBuffer(params: {
     const norm = normalizeHeadingMatch(headingText);
     const exact = doc.sectionImages.find(
       (img) =>
-        img.sectionHeading !== '__COVER__' &&
-        img.sectionIndex >= 0 &&
+        !isCoverSectionImage(img) &&
         !matchedImgIds.has(img.id) &&
         normalizeHeadingMatch(img.sectionHeading) === norm
     );
@@ -473,7 +472,7 @@ export async function generateDocumentDocxBuffer(params: {
       return exact;
     }
     const partial = doc.sectionImages.find((img) => {
-      if (img.sectionHeading === '__COVER__' || img.sectionIndex < 0) return false;
+      if (isCoverSectionImage(img)) return false;
       if (matchedImgIds.has(img.id)) return false;
       const imgNorm = normalizeHeadingMatch(img.sectionHeading);
       return imgNorm.length > 3 && (norm.includes(imgNorm) || imgNorm.includes(norm));
