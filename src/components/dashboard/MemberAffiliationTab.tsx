@@ -337,8 +337,8 @@ export const MemberAffiliationTab: React.FC<MemberAffiliationTabProps> = ({
     try {
       const payload = await affiliationService.getMyLinks(userId);
       setLinksPayload(payload);
-    } catch {
-      // ignore silently if user has no active dossier yet
+    } catch (err: any) {
+      if (err?.message) setErrorMsg(err.message);
     } finally {
       setLoadingLinks(false);
     }
@@ -350,8 +350,8 @@ export const MemberAffiliationTab: React.FC<MemberAffiliationTabProps> = ({
     try {
       const p4 = await affiliationService.getMyPart4Data(userId);
       setPart4Data(p4);
-    } catch {
-      // ignore silently
+    } catch (err: any) {
+      if (err?.message) setErrorMsg(err.message);
     } finally {
       setLoadingPart4(false);
     }

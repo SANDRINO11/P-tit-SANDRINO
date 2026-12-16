@@ -119,8 +119,8 @@ export const AdminProgramOverviewPanel: React.FC<AdminProgramOverviewPanelProps>
     try {
       const list = await affiliationService.getAdminAnnouncements(adminEmail);
       setAnnouncements(list);
-    } catch {
-      // non-blocking
+    } catch (err: any) {
+      onFeedback('error', err?.message || 'Impossible de charger les annonces affiliés.');
     } finally {
       setLoadingAnnouncements(false);
     }

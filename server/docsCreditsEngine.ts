@@ -308,6 +308,66 @@ function ensureMemberAccountInternal(
   return account;
 }
 
+export function syncAuthoritativeSupabaseCreditAccount(row: {
+  user_id: string;
+  user_email?: string | null;
+  user_name?: string | null;
+  plan_id?: string | null;
+  plan_name?: string | null;
+  status?: string | null;
+  credits_total?: number | null;
+  credits_used?: number | null;
+  credits_available?: number | null;
+  free_granted_once?: boolean | null;
+  activated_at?: string | null;
+  expires_at?: string | null;
+  suspended_reason?: string | null;
+  updated_at?: string | null;
+}): void {
+  const cleanUserId = String(row?.user_id || '').trim();
+  if (!cleanUserId) return;
+  const existing = store.accounts[cleanUserId];
+  const supaAvail = Math.max(0, Number(row.credits_available ?? 0));
+  const rawBonus = Array.isArray(existing?.bonusGrants)
+    ? existing.bonusGrants.reduce((s, g) => s + Math.max(0, Number(g.remaining) || 0), 0)
+    : 0;
+  const bonusAvail = Math.min(rawBonus, supaAvail);
+  const purchasedAvail = Math.max(0, supaAvail - bonusAvail);
+
+  const rawStatus = String(row.status || existing?.status || 'active');
+  const status: MemberCreditAccount['status'] =
+    rawStatus === 'suspended' || rawStatus === 'expired' ? rawStatus : 'active';
+
+  const now = new Date().toISOString();
+  const nextAccount: MemberCreditAccount = {
+    userId: cleanUserId,
+    userEmail: row.user_email || existing?.userEmail || undefined,
+    userName: row.user_name || existing?.userName || undefined,
+    planId: row.plan_id || existing?.planId || 'free',
+    planName: row.plan_name || existing?.planName || 'Formule Gratuite',
+    status,
+    creditsTotal: Math.max(supaAvail, Number(row.credits_total ?? existing?.creditsTotal ?? supaAvail)),
+    creditsUsed: Math.max(0, Number(row.credits_used ?? existing?.creditsUsed ?? 0)),
+    creditsAvailable: supaAvail,
+    purchasedCreditsAvailable: purchasedAvail,
+    bonusCreditsAvailable: bonusAvail,
+    bonusCreditsTotal: existing?.bonusCreditsTotal ?? bonusAvail,
+    bonusCreditsUsed: existing?.bonusCreditsUsed ?? 0,
+    bonusGrants: existing?.bonusGrants || [],
+    freeGrantedOnce: Boolean(row.free_granted_once ?? existing?.freeGrantedOnce ?? true),
+    activatedAt: row.activated_at || existing?.activatedAt || now,
+    expiresAt: row.expires_at !== undefined ? row.expires_at : existing?.expiresAt ?? null,
+    suspendedReason:
+      row.suspended_reason !== undefined
+        ? row.suspended_reason || undefined
+        : existing?.suspendedReason,
+    updatedAt: row.updated_at || now,
+  };
+
+  store.accounts[cleanUserId] = nextAccount;
+  writeStore(store);
+}
+
 export function buildMemberCreditSummary(
   userId: string,
   userEmail?: string,

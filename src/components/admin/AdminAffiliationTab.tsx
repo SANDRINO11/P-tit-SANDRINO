@@ -369,8 +369,8 @@ export const AdminAffiliationTab: React.FC<AdminAffiliationTabProps> = ({
     try {
       const data = await affiliationService.getAdminLinksOverview(adminEmail);
       setLinksOverview(data);
-    } catch {
-      // ignore silently if transient
+    } catch (err: any) {
+      if (err?.message) setErrorMsg(err.message);
     } finally {
       setLoadingLinksOverview(false);
     }
@@ -382,8 +382,8 @@ export const AdminAffiliationTab: React.FC<AdminAffiliationTabProps> = ({
       const data = await affiliationService.getAdminPart4Overview(adminEmail);
       setPart4Overview(data);
       setConfigDraft(data.config);
-    } catch {
-      // ignore silently if transient
+    } catch (err: any) {
+      if (err?.message) setErrorMsg(err.message);
     } finally {
       setLoadingPart4(false);
     }

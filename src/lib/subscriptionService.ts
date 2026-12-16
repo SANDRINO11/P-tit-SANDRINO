@@ -752,6 +752,20 @@ export const subscriptionService = {
   },
 
   async rejectSubscriptionOrder(orderNumber: string, adminEmail: string): Promise<void> {
+    const ready = await ensureSupabaseReady(true);
+    if (ready && isSupabaseAvailable() && orderNumber) {
+      const { error } = await supabase
+        .from('orders')
+        .update({
+          status: 'Rejetee',
+          payment_status: 'rejected',
+        })
+        .eq('order_number', orderNumber);
+      if (error) {
+        throw new Error(formatSupabaseWriteError(error, 'le refus de cette commande abonnement'));
+      }
+    }
+
     try {
       await fetch('/api/admin/docs-subscriptions/reject-order', {
         method: 'POST',
@@ -760,7 +774,7 @@ export const subscriptionService = {
       });
       dispatchCreditsUpdated();
     } catch {
-      // ignore
+      // ignore cache sync error
     }
   },
 

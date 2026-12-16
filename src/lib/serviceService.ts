@@ -195,23 +195,21 @@ export const serviceService = {
     }
 
     const { blob, dataUrl } = await compressCoverForUpload(file, 960, 0.82);
-    const ready = await ensureSupabaseReady();
+    const ready = await ensureSupabaseReady(true);
     const path = `services/${serviceId}-${Date.now()}.jpg`;
 
     if (ready && isSupabaseAvailable()) {
-      try {
-        const { error: uploadErr } = await supabase.storage
-          .from('product-covers')
-          .upload(path, blob, { upsert: true, contentType: 'image/jpeg' });
+      const { error: uploadErr } = await supabase.storage
+        .from('product-covers')
+        .upload(path, blob, { upsert: true, contentType: 'image/jpeg' });
 
-        if (!uploadErr) {
-          const { data } = supabase.storage.from('product-covers').getPublicUrl(path);
-          if (data?.publicUrl) {
-            return data.publicUrl;
-          }
-        }
-      } catch {
-        // fallback to compressed data URL
+      if (uploadErr) {
+        throw new Error(formatSupabaseWriteError(uploadErr, 'la couverture du service'));
+      }
+
+      const { data } = supabase.storage.from('product-covers').getPublicUrl(path);
+      if (data?.publicUrl) {
+        return data.publicUrl;
       }
     }
 

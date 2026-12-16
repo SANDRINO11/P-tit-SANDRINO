@@ -234,23 +234,21 @@ export const productService = {
     }
 
     const { blob, dataUrl } = await compressImageForUpload(file, 960, 0.82);
-    const ready = await ensureSupabaseReady();
+    const ready = await ensureSupabaseReady(true);
     const path = `covers/${productId}-${Date.now()}.jpg`;
 
     if (ready && isSupabaseAvailable()) {
-      try {
-        const { error: uploadErr } = await supabase.storage
-          .from('product-covers')
-          .upload(path, blob, { upsert: true, contentType: 'image/jpeg' });
+      const { error: uploadErr } = await supabase.storage
+        .from('product-covers')
+        .upload(path, blob, { upsert: true, contentType: 'image/jpeg' });
 
-        if (!uploadErr) {
-          const { data } = supabase.storage.from('product-covers').getPublicUrl(path);
-          if (data?.publicUrl) {
-            return data.publicUrl;
-          }
-        }
-      } catch {
-        // fallback to compressed data URL
+      if (uploadErr) {
+        throw new Error(formatSupabaseWriteError(uploadErr, "l'envoi de l'image de couverture"));
+      }
+
+      const { data } = supabase.storage.from('product-covers').getPublicUrl(path);
+      if (data?.publicUrl) {
+        return data.publicUrl;
       }
     }
 
@@ -261,26 +259,24 @@ export const productService = {
     file: File,
     productId: string
   ): Promise<{ filePath: string; fileUrl?: string; fileName: string; fileSize: number }> {
-    const ready = await ensureSupabaseReady();
+    const ready = await ensureSupabaseReady(true);
     const ext = file.name.split('.').pop()?.toLowerCase() || 'pdf';
     const storagePath = `products/${productId}.${ext}`;
 
     if (ready && isSupabaseAvailable()) {
-      try {
-        const { error: uploadErr } = await supabase.storage
-          .from('digital-products')
-          .upload(storagePath, file, { upsert: true, contentType: file.type || undefined });
+      const { error: uploadErr } = await supabase.storage
+        .from('digital-products')
+        .upload(storagePath, file, { upsert: true, contentType: file.type || undefined });
 
-        if (!uploadErr) {
-          return {
-            filePath: storagePath,
-            fileName: file.name,
-            fileSize: file.size,
-          };
-        }
-      } catch {
-        // fallback below if storage returns 403/offline
+      if (uploadErr) {
+        throw new Error(formatSupabaseWriteError(uploadErr, 'le téléversement du fichier numérique'));
       }
+
+      return {
+        filePath: storagePath,
+        fileName: file.name,
+        fileSize: file.size,
+      };
     }
 
     let localDataUrl: string | undefined;
@@ -305,23 +301,21 @@ export const productService = {
       throw new Error("L'image de prévisualisation dépasse la limite de 10 Mo.");
     }
     const { blob, dataUrl } = await compressImageForUpload(file, 900, 0.8);
-    const ready = await ensureSupabaseReady();
+    const ready = await ensureSupabaseReady(true);
     const path = `previews/${productId}-page${pageNumber}-${Date.now()}.jpg`;
 
     if (ready && isSupabaseAvailable()) {
-      try {
-        const { error: uploadErr } = await supabase.storage
-          .from('product-covers')
-          .upload(path, blob, { upsert: true, contentType: 'image/jpeg' });
+      const { error: uploadErr } = await supabase.storage
+        .from('product-covers')
+        .upload(path, blob, { upsert: true, contentType: 'image/jpeg' });
 
-        if (!uploadErr) {
-          const { data } = supabase.storage.from('product-covers').getPublicUrl(path);
-          if (data?.publicUrl) {
-            return data.publicUrl;
-          }
-        }
-      } catch {
-        // fallback to compressed data URL
+      if (uploadErr) {
+        throw new Error(formatSupabaseWriteError(uploadErr, "l'image d'aperçu"));
+      }
+
+      const { data } = supabase.storage.from('product-covers').getPublicUrl(path);
+      if (data?.publicUrl) {
+        return data.publicUrl;
       }
     }
 

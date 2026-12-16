@@ -81,6 +81,7 @@ import {
   releaseUserGenerationLock,
   renewMemberSubscriptionByAdmin,
   setMemberSubscriptionStatusByAdmin,
+  syncAuthoritativeSupabaseCreditAccount,
   upsertPlan,
 } from './server/docsCreditsEngine.js';
 import {
@@ -609,9 +610,117 @@ function resolvePublicAppUrl(req?: express.Request): string | undefined {
     ) {
       return `${fwdProto === 'http' ? 'http' : 'https'}://${fwdHost}`.replace(/\/+$/, '');
     }
+
+    const originHeader = stripWrappingQuotesAndSpaces(req.headers.origin);
+    if (
+      originHeader &&
+      /^https?:\/\/[^/]+/i.test(originHeader) &&
+      !originHeader.includes('localhost') &&
+      !originHeader.includes('127.0.0.1')
+    ) {
+      return originHeader.replace(/\/+$/, '');
+    }
+
+    const refererHeader = stripWrappingQuotesAndSpaces(req.headers.referer);
+    if (refererHeader) {
+      try {
+        const refUrl = new URL(refererHeader);
+        if (
+          (refUrl.protocol === 'https:' || refUrl.protocol === 'http:') &&
+          refUrl.hostname !== 'localhost' &&
+          refUrl.hostname !== '127.0.0.1'
+        ) {
+          return refUrl.origin;
+        }
+      } catch {
+        // ignore invalid referer
+      }
+    }
   }
 
   return undefined;
+}
+
+function extractBearerTokenFromReq(req: express.Request): string {
+  const authHeader = String(req.headers.authorization || '').trim();
+  if (!/^Bearer\s+/i.test(authHeader)) return '';
+  return authHeader.replace(/^Bearer\s+/i, '').trim();
+}
+
+async function hydrateCreditsFromSupabaseForReq(
+  req: express.Request,
+  userEmail?: string,
+  userName?: string
+): Promise<void> {
+  const token = extractBearerTokenFromReq(req);
+  const { url, anonKey, configured } = resolveSupabaseServerConfig();
+  if (!token || !configured) return;
+  try {
+    const res = await fetch(`${url}/rest/v1/rpc/ensure_member_credit_account_rpc`, {
+      method: 'POST',
+      headers: {
+        apikey: anonKey,
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        p_user_email: userEmail || null,
+        p_user_name: userName || null,
+      }),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (res.ok) {
+      const row = await res.json().catch(() => null);
+      if (row && row.user_id) {
+        syncAuthoritativeSupabaseCreditAccount(row);
+      }
+    }
+  } catch {
+    // non-fatal
+  }
+}
+
+async function consumeCreditsInSupabaseForReq(
+  req: express.Request,
+  params: {
+    credits: number;
+    reason: string;
+    docId?: string;
+    docTitle?: string;
+    userEmail?: string;
+    userName?: string;
+  }
+): Promise<void> {
+  const token = extractBearerTokenFromReq(req);
+  const { url, anonKey, configured } = resolveSupabaseServerConfig();
+  if (!token || !configured || params.credits <= 0) return;
+  try {
+    const res = await fetch(`${url}/rest/v1/rpc/consume_member_doc_credits_rpc`, {
+      method: 'POST',
+      headers: {
+        apikey: anonKey,
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        p_credits: params.credits,
+        p_reason: params.reason,
+        p_doc_id: params.docId || null,
+        p_doc_title: params.docTitle || null,
+        p_user_email: params.userEmail || null,
+        p_user_name: params.userName || null,
+      }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (res.ok) {
+      const row = await res.json().catch(() => null);
+      if (row && row.user_id) {
+        syncAuthoritativeSupabaseCreditAccount(row);
+      }
+    }
+  } catch {
+    // non-fatal
+  }
 }
 
 function sanitizeHttpUrlServer(raw: unknown): string | undefined {
@@ -1095,6 +1204,8 @@ export async function createServerApp(): Promise<express.Express> {
     const cfg = getAiConfig();
     const creditsPerPage = getCreditsPerPage();
 
+    await hydrateCreditsFromSupabaseForReq(req, userEmail, userName);
+
     // Vérification d'éligibilité & solde minimum (1 page) AVANT limitation de fréquence & appel IA
     const eligibility = checkEligibilityForGeneration({
       userId,
@@ -1344,7 +1455,7 @@ export async function createServerApp(): Promise<express.Express> {
       writeGeneratedDocsStore(generatedDocsStore);
 
       // Déduction atomique proportionnelle au nombre réel de pages UNIQUEMENT après succès
-      const { amountDeducted, summary: updatedCreditSummary } = consumeCreditOnGenerationSuccess({
+      const { amountDeducted, summary: localCreditSummary } = consumeCreditOnGenerationSuccess({
         userId,
         userEmail,
         userName,
@@ -1353,6 +1464,21 @@ export async function createServerApp(): Promise<express.Express> {
         documentTitle: doc.title,
         cost: requiredCost,
       });
+
+      if (amountDeducted > 0) {
+        await consumeCreditsInSupabaseForReq(req, {
+          credits: amountDeducted,
+          reason: `Génération IA : ${doc.title}`,
+          docId: doc.id,
+          docTitle: doc.title,
+          userEmail,
+          userName,
+        });
+      }
+      const updatedCreditSummary =
+        amountDeducted > 0
+          ? buildMemberCreditSummary(userId, userEmail, userName)
+          : localCreditSummary;
 
       const successLog: DocGenerationLog = {
         id: `genlog-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -1610,6 +1736,8 @@ export async function createServerApp(): Promise<express.Express> {
     const startedMs = Date.now();
     const creditsPerPage = getCreditsPerPage();
 
+    await hydrateCreditsFromSupabaseForReq(req, userEmail, userName);
+
     const eligibility = checkEligibilityForGeneration({
       userId: cleanUserId,
       userEmail,
@@ -1838,7 +1966,7 @@ export async function createServerApp(): Promise<express.Express> {
       generatedDocsStore = [doc, ...generatedDocsStore];
       writeGeneratedDocsStore(generatedDocsStore);
 
-      const { amountDeducted, summary: updatedCreditSummary } = consumeCreditOnGenerationSuccess({
+      const { amountDeducted, summary: localCreditSummary } = consumeCreditOnGenerationSuccess({
         userId: cleanUserId,
         userEmail,
         userName,
@@ -1847,6 +1975,21 @@ export async function createServerApp(): Promise<express.Express> {
         documentTitle: doc.title,
         cost: requiredCost,
       });
+
+      if (amountDeducted > 0) {
+        await consumeCreditsInSupabaseForReq(req, {
+          credits: amountDeducted,
+          reason: `Création IA : ${doc.title}`,
+          docId: doc.id,
+          docTitle: doc.title,
+          userEmail,
+          userName,
+        });
+      }
+      const updatedCreditSummary =
+        amountDeducted > 0
+          ? buildMemberCreditSummary(cleanUserId, userEmail, userName)
+          : localCreditSummary;
 
       recordAiHistory({
         userId: cleanUserId,
@@ -2014,6 +2157,8 @@ export async function createServerApp(): Promise<express.Express> {
     const startedMs = Date.now();
     const actionCost = getCreditCostForAssistantAction(cleanAction);
 
+    await hydrateCreditsFromSupabaseForReq(req, userEmail, userName);
+
     const eligibility = checkEligibilityForGeneration({
       userId: cleanUserId,
       userEmail,
@@ -2103,7 +2248,7 @@ export async function createServerApp(): Promise<express.Express> {
       const resolvedIdemKey =
         idempotencyKey || `${cleanUserId}:assist:${cleanAction}:${Date.now()}`;
 
-      const { amountDeducted, summary: updatedCreditSummary } = consumeCreditOnGenerationSuccess({
+      const { amountDeducted, summary: localCreditSummary } = consumeCreditOnGenerationSuccess({
         userId: cleanUserId,
         userEmail,
         userName,
@@ -2112,6 +2257,21 @@ export async function createServerApp(): Promise<express.Express> {
         documentTitle: docTitle || `Assistant IA (${cleanAction})`,
         cost: actionCost,
       });
+
+      if (amountDeducted > 0) {
+        await consumeCreditsInSupabaseForReq(req, {
+          credits: amountDeducted,
+          reason: `Assistant IA (${cleanAction})`,
+          docId: docId || undefined,
+          docTitle: docTitle || `Assistant IA (${cleanAction})`,
+          userEmail,
+          userName,
+        });
+      }
+      const updatedCreditSummary =
+        amountDeducted > 0
+          ? buildMemberCreditSummary(cleanUserId, userEmail, userName)
+          : localCreditSummary;
 
       const histEntry = recordAiHistory({
         userId: cleanUserId,

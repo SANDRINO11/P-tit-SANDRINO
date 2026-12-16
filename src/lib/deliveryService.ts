@@ -463,33 +463,72 @@ export const deliveryService = {
     adminEmail = ''
   ): Promise<void> {
     const now = new Date().toISOString();
+    const ready = await ensureSupabaseReady(true);
     const purchases = readLocalList<PurchasedProduct>(LOCAL_PURCHASES_KEY);
+
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'la livraison de la commande'));
+    }
+
+    const productItems = order.items.filter((i) => i.type === 'product');
+    let cloudCatalogRows: any[] = [];
+    let existingCloudPurchases: any[] = [];
+
+    if (ready && isSupabaseAvailable() && productItems.length > 0 && isValidUuid(order.userId)) {
+      const productIds = productItems.map((i) => i.id);
+      const [{ data: catRows }, { data: purRows }] = await Promise.all([
+        supabase
+          .from('products')
+          .select('id, category, file_path, file_url, file_name')
+          .in('id', productIds),
+        supabase
+          .from('purchased_products')
+          .select('product_id, order_id')
+          .eq('user_id', order.userId)
+          .eq('order_id', order.id),
+      ]);
+      cloudCatalogRows = Array.isArray(catRows) ? catRows : [];
+      existingCloudPurchases = Array.isArray(purRows) ? purRows : [];
+    }
 
     for (const item of order.items) {
       if (item.type === 'product') {
-        const already = purchases.some(
+        const alreadyCloud = existingCloudPurchases.some(
+          (p) => p.product_id === item.id && p.order_id === order.id
+        );
+        const alreadyLocal = purchases.some(
           (p) => p.userId === order.userId && p.productId === item.id && p.orderId === order.id
         );
-        if (!already) {
+        if (!alreadyCloud && !alreadyLocal) {
           let catalogMatch: { filePath?: string; fileUrl?: string; fileName?: string; category?: string } = {};
-          try {
-            const rawCatalog = localStorage.getItem('sandrino_products_catalog');
-            if (rawCatalog) {
-              const parsed = JSON.parse(rawCatalog);
-              if (Array.isArray(parsed)) {
-                const found = parsed.find((p: any) => p.id === item.id);
-                if (found) {
-                  catalogMatch = {
-                    filePath: found.filePath,
-                    fileUrl: found.fileUrl,
-                    fileName: found.fileName,
-                    category: found.category,
-                  };
+          const cloudMatch = cloudCatalogRows.find((r: any) => r.id === item.id);
+          if (cloudMatch) {
+            catalogMatch = {
+              filePath: cloudMatch.file_path || undefined,
+              fileUrl: cloudMatch.file_url || undefined,
+              fileName: cloudMatch.file_name || undefined,
+              category: cloudMatch.category || undefined,
+            };
+          } else {
+            try {
+              const rawCatalog = localStorage.getItem('sandrino_products_catalog');
+              if (rawCatalog) {
+                const parsed = JSON.parse(rawCatalog);
+                if (Array.isArray(parsed)) {
+                  const found = parsed.find((p: any) => p.id === item.id);
+                  if (found) {
+                    catalogMatch = {
+                      filePath: found.filePath,
+                      fileUrl: found.fileUrl,
+                      fileName: found.fileName,
+                      category: found.category,
+                    };
+                  }
                 }
               }
+            } catch {
+              // ignore
             }
-          } catch {
-            // ignore
           }
 
           const entry: PurchasedProduct = {
@@ -509,7 +548,7 @@ export const deliveryService = {
           };
           purchases.unshift(entry);
 
-          if (isSupabaseAvailable() && isValidUuid(order.userId)) {
+          if (ready && isSupabaseAvailable() && isValidUuid(order.userId)) {
             const { error: purchaseErr } = await supabase.from('purchased_products').insert([
               {
                 user_id: order.userId,
@@ -608,6 +647,7 @@ export const deliveryService = {
     type: MemberNotification['type'];
     title: string;
     message: string;
+    category?: string;
   }): Promise<void> {
     if (!params.userId) return;
     const now = new Date().toISOString();
@@ -626,21 +666,22 @@ export const deliveryService = {
     list.unshift(notif);
     writeLocalList(LOCAL_NOTIFS_KEY, list.slice(0, 100));
 
-    if (isSupabaseAvailable() && isValidUuid(params.userId)) {
-      try {
-        await supabase.from('member_notifications').insert([
-          {
-            user_id: params.userId,
-            order_id: params.orderId || null,
-            type: params.type,
-            title: params.title,
-            message: params.message,
-            is_read: false,
-            created_at: now,
-          },
-        ]);
-      } catch {
-        // ignore
+    const ready = await ensureSupabaseReady(true);
+    if (ready && isSupabaseAvailable() && isValidUuid(params.userId)) {
+      const { error } = await supabase.from('member_notifications').insert([
+        {
+          user_id: params.userId,
+          order_id: params.orderId || null,
+          type: params.type,
+          category: params.category || (params.orderId ? 'orders' : 'system'),
+          title: params.title,
+          message: params.message,
+          is_read: false,
+          created_at: now,
+        },
+      ]);
+      if (error) {
+        console.warn('member_notifications insert warning:', error.message);
       }
     }
   },

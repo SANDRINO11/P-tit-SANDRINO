@@ -1290,6 +1290,10 @@ security definer
 set search_path = public
 as $$
 begin
+  if current_setting('app.bypass_affiliate_trigger', true) = 'on' then
+    new.updated_at := timezone('utc'::text, now());
+    return new;
+  end if;
   if not public.is_admin() then
     if tg_op = 'INSERT' then
       if new.status <> 'pending' then
@@ -1302,21 +1306,38 @@ begin
       new.admin_note := null;
       new.admin_id := null;
       new.admin_email := null;
+      new.affiliate_code_id := null;
+      new.referral_code := null;
     elsif tg_op = 'UPDATE' then
-      -- Un membre ne peut soumettre à nouveau que si sa demande précédente a été refusée avec autorisation explicite
-      if old.status <> 'rejected' or old.allow_resubmission is not true then
+      -- Cas 1 : un affilié actif met uniquement à jour son pseudonyme public
+      if old.status = 'active' and new.status = 'active' and old.user_id = auth.uid() then
+        new.allow_resubmission := old.allow_resubmission;
+        new.applied_at := old.applied_at;
+        new.activated_at := old.activated_at;
+        new.rejection_reason := old.rejection_reason;
+        new.suspension_reason := old.suspension_reason;
+        new.admin_note := old.admin_note;
+        new.admin_id := old.admin_id;
+        new.admin_email := old.admin_email;
+        new.affiliate_code_id := old.affiliate_code_id;
+        new.referral_code := old.referral_code;
+      -- Cas 2 : un membre refusé avec autorisation de nouvelle soumission renvoie sa candidature
+      elsif old.status = 'rejected' and old.allow_resubmission is true then
+        if new.status <> 'pending' then
+          raise exception 'Seul un administrateur peut valider ou changer le statut affilié.';
+        end if;
+        new.allow_resubmission := false;
+        new.activated_at := null;
+        new.rejection_reason := null;
+        new.suspension_reason := null;
+        new.admin_note := null;
+        new.admin_id := null;
+        new.admin_email := null;
+        new.affiliate_code_id := old.affiliate_code_id;
+        new.referral_code := old.referral_code;
+      else
         raise exception 'Modification du dossier affilié réservée à l''administration.';
       end if;
-      if new.status <> 'pending' then
-        raise exception 'Seul un administrateur peut valider ou changer le statut affilié.';
-      end if;
-      new.allow_resubmission := false;
-      new.activated_at := null;
-      new.rejection_reason := null;
-      new.suspension_reason := null;
-      new.admin_note := null;
-      new.admin_id := null;
-      new.admin_email := null;
     end if;
   end if;
   new.updated_at := timezone('utc'::text, now());
@@ -1344,9 +1365,13 @@ create policy "Affiliate accounts own pending insert" on public.affiliate_accoun
 
 drop policy if exists "Affiliate accounts admin or allowed resubmit update" on public.affiliate_accounts;
 create policy "Affiliate accounts admin or allowed resubmit update" on public.affiliate_accounts for update using (
-  public.is_admin() or (auth.uid() = user_id and status = 'rejected' and allow_resubmission = true)
+  public.is_admin()
+  or (auth.uid() = user_id and status = 'rejected' and allow_resubmission = true)
+  or (auth.uid() = user_id and status = 'active')
 ) with check (
-  public.is_admin() or (auth.uid() = user_id and status = 'pending')
+  public.is_admin()
+  or (auth.uid() = user_id and status = 'pending')
+  or (auth.uid() = user_id and status = 'active')
 );
 
 drop policy if exists "Affiliate accounts admin delete" on public.affiliate_accounts;
@@ -1409,6 +1434,10 @@ as $$
 declare
   v_acc record;
 begin
+  if current_setting('app.bypass_affiliate_trigger', true) = 'on' then
+    new.updated_at := timezone('utc'::text, now());
+    return new;
+  end if;
   if not public.is_admin() then
     select status, affiliate_code_id, referral_code into v_acc
     from public.affiliate_accounts
@@ -1671,6 +1700,9 @@ security definer
 set search_path = public
 as $$
 begin
+  if current_setting('app.bypass_affiliate_trigger', true) = 'on' then
+    return new;
+  end if;
   if not public.is_admin() then
     if tg_op = 'UPDATE' then
       if new.affiliate_id <> old.affiliate_id
@@ -1791,6 +1823,10 @@ security definer
 set search_path = public
 as $$
 begin
+  if current_setting('app.bypass_affiliate_trigger', true) = 'on' then
+    new.updated_at := timezone('utc'::text, now());
+    return new;
+  end if;
   if not public.is_admin() then
     raise exception 'Seul un administrateur autorisé ou le serveur peut créer, valider ou modifier une commission.';
   end if;
@@ -1985,6 +2021,11 @@ begin
     raise exception 'L''historique financier des retraits affiliés est immuable : la suppression est interdite.';
   end if;
 
+  if current_setting('app.bypass_affiliate_trigger', true) = 'on' then
+    new.updated_at := timezone('utc'::text, now());
+    return new;
+  end if;
+
   if not public.is_admin() then
     if tg_op = 'UPDATE' then
       raise exception 'Seul un administrateur autorisé peut modifier le statut ou le paiement d''une demande de retrait.';
@@ -2050,6 +2091,7 @@ begin
     raise exception 'Connexion requise.';
   end if;
 
+  perform set_config('app.bypass_affiliate_trigger', 'on', true);
   perform pg_advisory_xact_lock(hashtext(v_uid::text));
 
   select * into v_aff from public.affiliate_accounts where user_id = v_uid limit 1;
@@ -2262,6 +2304,818 @@ create policy "Affiliate admin audit select admin only" on public.affiliate_admi
 drop policy if exists "Affiliate admin audit insert admin only" on public.affiliate_admin_audit_log;
 create policy "Affiliate admin audit insert admin only" on public.affiliate_admin_audit_log
   for insert with check (public.is_admin());
+
+-- ============================================================================
+-- FONCTIONS RPC SÉCURISÉES : CLICS AFFILIÉS, ATTRIBUTION VENTES, CLASSEMENT,
+-- NOTIFICATIONS ADMIN, CRÉDITS IA & PARRAINAGE / FIDÉLITÉ
+-- ============================================================================
+
+-- 1. Notification administrative sécurisée pour actions membres (candidature affilié, retrait, paiement...)
+create or replace function public.notify_admin_event_rpc(
+  p_type text,
+  p_title text,
+  p_message text,
+  p_reference_id text default null,
+  p_dedupe_key text default null
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_prof record;
+  v_id text;
+begin
+  if v_uid is null then
+    return false;
+  end if;
+  if p_type not in (
+    'affiliate_application',
+    'affiliate_withdrawal_requested',
+    'payment_submitted',
+    'renewal_requested',
+    'member_registered',
+    'support_ticket',
+    'referral_registered'
+  ) then
+    return false;
+  end if;
+  select full_name, email into v_prof from public.profiles where id = v_uid limit 1;
+  v_id := 'admnotif-' || extract(epoch from now())::bigint::text || '-' || substr(md5(random()::text), 1, 6);
+  insert into public.admin_notifications (
+    id, type, title, message, target_user_id, target_user_name, target_user_email,
+    reference_id, is_read, dedupe_key, created_at
+  ) values (
+    v_id, p_type, left(coalesce(p_title, ''), 200), left(coalesce(p_message, ''), 1000),
+    v_uid::text, v_prof.full_name, v_prof.email, p_reference_id, false, p_dedupe_key, now()
+  )
+  on conflict (dedupe_key) do nothing;
+  return true;
+end;
+$$;
+
+-- 2. Suivi des clics sur liens d'affiliation (?ref=...)
+create or replace function public.track_affiliate_click_rpc(
+  p_code text,
+  p_target_type text default null,
+  p_target_id text default null,
+  p_visitor_token text default null,
+  p_ua text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_clean_code text := upper(trim(coalesce(p_code, '')));
+  v_acc record;
+  v_cfg record;
+  v_link record;
+  v_uid uuid := auth.uid();
+  v_hash text;
+  v_recent_count integer := 0;
+  v_is_self boolean := false;
+  v_is_suspicious boolean := false;
+  v_suspicious_reason text := null;
+  v_is_valid boolean := true;
+  v_click_id text;
+  v_window integer := 30;
+begin
+  if v_clean_code = '' then
+    return jsonb_build_object('matchedAffiliate', false, 'valid', false);
+  end if;
+
+  select * into v_cfg from public.affiliate_program_config limit 1;
+  if v_cfg is not null then
+    v_window := coalesce(v_cfg.attribution_window_days, 30);
+    if coalesce(v_cfg.program_enabled, true) = false then
+      return jsonb_build_object('matchedAffiliate', false, 'valid', false);
+    end if;
+  end if;
+
+  select * into v_acc
+  from public.affiliate_accounts
+  where (upper(coalesce(referral_code, '')) = v_clean_code or upper(coalesce(affiliate_code_id, '')) = v_clean_code)
+    and status = 'active'
+  limit 1;
+
+  if not found then
+    return jsonb_build_object('matchedAffiliate', false, 'valid', false);
+  end if;
+
+  if p_target_type is not null and p_target_id is not null then
+    select * into v_link
+    from public.affiliate_links
+    where affiliate_id = v_acc.id
+      and target_type = p_target_type
+      and target_id = p_target_id
+    limit 1;
+  end if;
+
+  if not found then
+    select * into v_link
+    from public.affiliate_links
+    where affiliate_id = v_acc.id and target_type = 'general'
+    order by created_at asc
+    limit 1;
+  end if;
+
+  if not found then
+    perform set_config('app.bypass_affiliate_trigger', 'on', true);
+    insert into public.affiliate_links (
+      id, affiliate_id, user_id, affiliate_code_id, referral_code,
+      target_type, target_id, target_name, target_category, target_path, is_active
+    ) values (
+      'afflink-' || extract(epoch from now())::bigint::text || '-' || substr(md5(random()::text), 1, 6),
+      v_acc.id, v_acc.user_id, coalesce(v_acc.affiliate_code_id, v_clean_code),
+      coalesce(v_acc.referral_code, v_clean_code),
+      'general', 'general', 'Boutique & Services SANDRINO', 'Général', '/', true
+    )
+    on conflict (user_id, target_type, target_id) do nothing;
+
+    select * into v_link
+    from public.affiliate_links
+    where affiliate_id = v_acc.id and target_type = 'general'
+    limit 1;
+  end if;
+
+  if v_link is null or v_link.is_active is false then
+    return jsonb_build_object('matchedAffiliate', true, 'valid', false);
+  end if;
+
+  if v_uid is not null and v_uid = v_acc.user_id then
+    v_is_self := true;
+    v_is_suspicious := true;
+    v_suspicious_reason := 'Auto-clic détecté sur votre propre lien affilié.';
+    v_is_valid := false;
+  end if;
+
+  v_hash := md5(coalesce(nullif(trim(p_visitor_token), ''), coalesce(v_uid::text, 'anon')) || '|' || v_link.id);
+
+  if v_is_valid then
+    select count(*) into v_recent_count
+    from public.affiliate_clicks
+    where link_id = v_link.id
+      and technical_hash = v_hash
+      and created_at >= (now() - interval '15 minutes');
+    if v_recent_count >= 1 then
+      v_is_valid := false;
+    end if;
+  end if;
+
+  perform set_config('app.bypass_affiliate_trigger', 'on', true);
+  v_click_id := 'affclk-' || extract(epoch from now())::bigint::text || '-' || substr(md5(random()::text), 1, 6);
+
+  insert into public.affiliate_clicks (
+    id, link_id, affiliate_id, affiliate_user_id, affiliate_code_id, referral_code,
+    target_type, target_id, target_name, technical_hash, visitor_token,
+    user_agent_summary, is_valid_attribution, is_suspicious, suspicious_reason
+  ) values (
+    v_click_id, v_link.id, v_acc.id, v_acc.user_id, v_link.affiliate_code_id, v_link.referral_code,
+    v_link.target_type, v_link.target_id, v_link.target_name, v_hash,
+    nullif(trim(coalesce(p_visitor_token, '')), ''), left(coalesce(p_ua, ''), 120),
+    v_is_valid, v_is_suspicious, v_suspicious_reason
+  );
+
+  update public.affiliate_links
+  set
+    clicks_count = clicks_count + 1,
+    valid_clicks_count = valid_clicks_count + case when v_is_valid then 1 else 0 end,
+    blocked_clicks_count = blocked_clicks_count + case when v_is_suspicious then 1 else 0 end,
+    suspicious_flag = suspicious_flag or v_is_suspicious,
+    suspicious_reason = coalesce(suspicious_reason, v_suspicious_reason),
+    updated_at = now()
+  where id = v_link.id;
+
+  return jsonb_build_object(
+    'matchedAffiliate', true,
+    'valid', true,
+    'referralCode', v_link.referral_code,
+    'affiliateCodeId', v_link.affiliate_code_id,
+    'linkId', v_link.id,
+    'attributionWindowDays', v_window
+  );
+end;
+$$;
+
+-- 3. Attribution d'une commande à un affilié et création des commissions en attente de paiement
+create or replace function public.attribute_order_to_affiliate_rpc(
+  p_order_id text,
+  p_order_number text,
+  p_affiliate_code text,
+  p_link_id text default null,
+  p_initial_payment_status text default 'payment_declared',
+  p_payment_method text default null,
+  p_transaction_ref text default null,
+  p_items jsonb default '[]'::jsonb,
+  p_total_amount numeric default 0
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_clean_code text := upper(trim(coalesce(p_affiliate_code, '')));
+  v_acc record;
+  v_link record;
+  v_cfg record;
+  v_attr_id text;
+  v_existing_id text;
+  v_summary text;
+  v_window integer := 30;
+  v_item jsonb;
+  v_rule record;
+  v_eligible boolean;
+  v_mode text;
+  v_val numeric;
+  v_qty integer;
+  v_unit_price numeric;
+  v_line_amount numeric;
+  v_comm_amount numeric;
+  v_comm_status text;
+  v_history jsonb;
+  v_snapshots jsonb := '[]'::jsonb;
+begin
+  if v_uid is null or v_clean_code = '' or coalesce(trim(p_order_number), '') = '' then
+    return false;
+  end if;
+
+  select id into v_existing_id
+  from public.affiliate_order_attributions
+  where order_number = p_order_number or order_id = p_order_id
+  limit 1;
+  if found then
+    return true;
+  end if;
+
+  select * into v_acc
+  from public.affiliate_accounts
+  where (upper(coalesce(referral_code, '')) = v_clean_code or upper(coalesce(affiliate_code_id, '')) = v_clean_code)
+    and status = 'active'
+  limit 1;
+  if not found or v_acc.user_id = v_uid then
+    return false;
+  end if;
+
+  select * into v_cfg from public.affiliate_program_config limit 1;
+  v_window := coalesce(v_cfg.attribution_window_days, 30);
+
+  if p_link_id is not null then
+    select * into v_link
+    from public.affiliate_links
+    where id = p_link_id and affiliate_id = v_acc.id
+    limit 1;
+  end if;
+  if not found then
+    select * into v_link
+    from public.affiliate_links
+    where affiliate_id = v_acc.id and target_type = 'general'
+    order by created_at asc
+    limit 1;
+  end if;
+  if not found or v_link.is_active is false then
+    return false;
+  end if;
+
+  select string_agg(coalesce(el->>'title', 'Article') || ' ×' || coalesce((el->>'quantity')::text, '1'), ', ')
+  into v_summary
+  from jsonb_array_elements(coalesce(p_items, '[]'::jsonb)) el;
+
+  v_attr_id := 'affattr-' || extract(epoch from now())::bigint::text || '-' || substr(md5(random()::text), 1, 6);
+  v_history := jsonb_build_array(
+    jsonb_build_object(
+      'id', 'st-' || extract(epoch from now())::bigint::text,
+      'newStatus', coalesce(nullif(p_initial_payment_status, ''), 'payment_declared'),
+      'actorRole', 'member',
+      'note', 'Commande attribuée via lien affilié ' || v_link.referral_code,
+      'createdAt', now()
+    )
+  );
+
+  perform set_config('app.bypass_affiliate_trigger', 'on', true);
+
+  insert into public.affiliate_order_attributions (
+    id, order_id, order_number, buyer_user_id, affiliate_id, affiliate_user_id,
+    affiliate_code_id, referral_code, link_id, attribution_window_days,
+    items_summary, total_amount, payment_status, payment_method, transaction_ref,
+    status_history, attributed_at
+  ) values (
+    v_attr_id, p_order_id, p_order_number, v_uid, v_acc.id, v_acc.user_id,
+    v_link.affiliate_code_id, v_link.referral_code, v_link.id, v_window,
+    coalesce(v_summary, 'Commande SANDRINO'), greatest(0, coalesce(p_total_amount, 0)),
+    case when p_initial_payment_status in ('pending_payment', 'payment_declared') then p_initial_payment_status else 'payment_declared' end,
+    p_payment_method, p_transaction_ref, v_history, now()
+  );
+
+  insert into public.affiliate_attribution_history (
+    id, attribution_id, order_number, previous_status, new_status, actor_role, note
+  ) values (
+    'affattrh-' || extract(epoch from now())::bigint::text || '-' || substr(md5(random()::text), 1, 6),
+    v_attr_id, p_order_number, null,
+    case when p_initial_payment_status in ('pending_payment', 'payment_declared') then p_initial_payment_status else 'payment_declared' end,
+    'member', 'Commande attribuée au code ' || v_link.referral_code
+  );
+
+  v_comm_status := case when p_initial_payment_status = 'pending_payment' then 'pending_payment' else 'awaiting_validation' end;
+
+  for v_item in select * from jsonb_array_elements(coalesce(p_items, '[]'::jsonb))
+  loop
+    if coalesce(v_item->>'type', '') not in ('product', 'service', 'subscription') then
+      continue;
+    end if;
+
+    select * into v_rule
+    from public.affiliate_offer_rules
+    where target_type = (v_item->>'type') and target_id = (v_item->>'id')
+    limit 1;
+
+    v_eligible := coalesce(v_rule.eligible, true);
+    v_qty := greatest(1, coalesce((v_item->>'quantity')::integer, 1));
+    v_unit_price := greatest(0, coalesce((v_item->>'price')::numeric, 0));
+    v_line_amount := v_unit_price * v_qty;
+
+    if v_rule is not null and v_rule.use_custom_commission then
+      v_mode := coalesce(v_rule.commission_mode, 'percentage');
+      v_val := coalesce(v_rule.commission_value, 15);
+    else
+      v_mode := coalesce(v_cfg.default_commission_mode, 'percentage');
+      if v_mode = 'fixed' then
+        v_val := case (v_item->>'type')
+          when 'service' then coalesce(v_cfg.service_fixed_amount_fcfa, 2500)
+          when 'subscription' then coalesce(v_cfg.subscription_fixed_amount_fcfa, 1000)
+          else coalesce(v_cfg.product_fixed_amount_fcfa, 1000)
+        end;
+      else
+        v_val := case (v_item->>'type')
+          when 'service' then coalesce(v_cfg.service_default_rate, 10)
+          when 'subscription' then coalesce(v_cfg.subscription_default_rate, 15)
+          else coalesce(v_cfg.product_default_rate, 15)
+        end;
+      end if;
+    end if;
+
+    v_snapshots := v_snapshots || jsonb_build_array(
+      jsonb_build_object(
+        'targetType', v_item->>'type',
+        'targetId', v_item->>'id',
+        'targetName', coalesce(v_item->>'title', 'Offre SANDRINO'),
+        'quantity', v_qty,
+        'unitPrice', v_unit_price,
+        'eligibleBaseAmount', v_line_amount,
+        'eligible', v_eligible,
+        'useCustomCommission', coalesce(v_rule.use_custom_commission, false),
+        'commissionMode', v_mode,
+        'commissionValue', v_val,
+        'capturedAt', now()
+      )
+    );
+
+    if not v_eligible then
+      continue;
+    end if;
+
+    v_comm_amount := case
+      when v_mode = 'fixed' then round(v_val * v_qty)
+      else round((v_line_amount * v_val) / 100.0)
+    end;
+
+    insert into public.affiliate_commissions (
+      id, attribution_id, order_id, order_number, affiliate_id, affiliate_user_id,
+      affiliate_code_id, referral_code, target_type, target_id, target_name,
+      order_amount, quantity, commission_mode, commission_rate_or_fixed,
+      original_commission_amount, commission_amount, status, payment_confirmed, audit_history
+    ) values (
+      'affcom-' || extract(epoch from now())::bigint::text || '-' || substr(md5(random()::text), 1, 6),
+      v_attr_id, p_order_id, p_order_number, v_acc.id, v_acc.user_id,
+      v_link.affiliate_code_id, v_link.referral_code, (v_item->>'type'), (v_item->>'id'),
+      coalesce(v_item->>'title', 'Offre SANDRINO'), v_line_amount, v_qty,
+      v_mode, v_val, v_comm_amount, v_comm_amount, v_comm_status, false,
+      jsonb_build_array(
+        jsonb_build_object(
+          'id', 'caud-' || extract(epoch from now())::bigint::text,
+          'action', 'created',
+          'newStatus', v_comm_status,
+          'newAmountFcfa', v_comm_amount,
+          'reason', 'Commission calculée à la création de la commande',
+          'actorRole', 'system',
+          'createdAt', now()
+        )
+      )
+    )
+    on conflict (order_number, target_type, target_id) do nothing;
+  end loop;
+
+  update public.affiliate_order_attributions
+  set rule_snapshots = v_snapshots
+  where id = v_attr_id;
+
+  return true;
+end;
+$$;
+
+-- 4. Déclaration de paiement acheteur sur une commande attribuée
+create or replace function public.declare_affiliate_order_payment_rpc(
+  p_order_number text,
+  p_payment_method text default null,
+  p_transaction_ref text default null
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_attr record;
+begin
+  if v_uid is null or coalesce(trim(p_order_number), '') = '' then
+    return false;
+  end if;
+
+  select * into v_attr
+  from public.affiliate_order_attributions
+  where order_number = p_order_number and buyer_user_id = v_uid
+  limit 1;
+
+  if not found then
+    return false;
+  end if;
+
+  perform set_config('app.bypass_affiliate_trigger', 'on', true);
+
+  update public.affiliate_order_attributions
+  set
+    payment_status = case when payment_status = 'paid' then 'paid' else 'payment_declared' end,
+    payment_method = coalesce(nullif(trim(p_payment_method), ''), payment_method),
+    transaction_ref = coalesce(nullif(trim(p_transaction_ref), ''), transaction_ref),
+    payment_updated_at = now()
+  where id = v_attr.id;
+
+  update public.affiliate_commissions
+  set
+    status = case when status = 'pending_payment' then 'awaiting_validation' else status end,
+    updated_at = now()
+  where attribution_id = v_attr.id and status = 'pending_payment';
+
+  return true;
+end;
+$$;
+
+-- 5. Classement public anonymisé des affiliés (Part 7)
+create or replace function public.get_affiliate_leaderboard_rpc()
+returns table (
+  affiliate_id text,
+  display_name text,
+  referral_code text,
+  confirmed_sales_count bigint,
+  confirmed_sales_volume_fcfa numeric,
+  commissions_generated_fcfa numeric,
+  status text,
+  is_self boolean
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  return query
+  select
+    a.id as affiliate_id,
+    coalesce(nullif(trim(a.public_display_name), ''), split_part(a.full_name, ' ', 1) || ' (' || coalesce(a.referral_code, 'AFF') || ')') as display_name,
+    coalesce(a.referral_code, '') as referral_code,
+    coalesce((
+      select count(*)::bigint
+      from public.affiliate_order_attributions o
+      where o.affiliate_id = a.id and o.payment_status = 'paid'
+    ), 0) as confirmed_sales_count,
+    coalesce((
+      select sum(greatest(0, o.total_amount - coalesce(o.refunded_amount, 0)))
+      from public.affiliate_order_attributions o
+      where o.affiliate_id = a.id and o.payment_status = 'paid'
+    ), 0) as confirmed_sales_volume_fcfa,
+    coalesce((
+      select sum(c.commission_amount)
+      from public.affiliate_commissions c
+      where c.affiliate_id = a.id
+        and c.status in ('validated', 'available', 'withdrawing', 'paid')
+    ), 0) as commissions_generated_fcfa,
+    a.status as status,
+    (v_uid is not null and a.user_id = v_uid) as is_self
+  from public.affiliate_accounts a
+  where a.status = 'active'
+  order by confirmed_sales_volume_fcfa desc, commissions_generated_fcfa desc
+  limit 50;
+end;
+$$;
+
+-- 6. Initialisation & consommation atomique des crédits IA (appelable via JWT membre)
+create or replace function public.ensure_member_credit_account_rpc(
+  p_user_email text default null,
+  p_user_name text default null
+)
+returns public.member_credit_accounts
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_row public.member_credit_accounts;
+  v_tx_id text;
+begin
+  if v_uid is null then
+    raise exception 'Connexion requise.';
+  end if;
+
+  select * into v_row from public.member_credit_accounts where user_id = v_uid limit 1;
+  if not found then
+    insert into public.member_credit_accounts (
+      user_id, user_email, user_name, plan_id, plan_name, status,
+      credits_total, credits_used, credits_available, free_granted_once, activated_at, updated_at
+    ) values (
+      v_uid, p_user_email, p_user_name, 'free', 'Formule Gratuite', 'active',
+      1, 0, 1, true, now(), now()
+    )
+    on conflict (user_id) do nothing
+    returning * into v_row;
+
+    if v_row is null then
+      select * into v_row from public.member_credit_accounts where user_id = v_uid limit 1;
+    else
+      v_tx_id := 'ctx-free-' || v_uid::text;
+      insert into public.credit_transactions (
+        id, user_id, user_email, user_name, type, amount, balance_after,
+        plan_id, plan_name, reason, actor_email, created_at
+      ) values (
+        v_tx_id, v_uid, p_user_email, p_user_name, 'free_grant', 1, 1,
+        'free', 'Formule Gratuite', 'Crédit gratuit de bienvenue SANDRINO DOCS', 'system', now()
+      )
+      on conflict (id) do nothing;
+    end if;
+  end if;
+
+  -- Expiration automatique si la date limite est dépassée
+  if v_row.expires_at is not null and v_row.expires_at <= now() and v_row.status = 'active' then
+    update public.member_credit_accounts
+    set status = 'expired', updated_at = now()
+    where user_id = v_uid
+    returning * into v_row;
+  end if;
+
+  return v_row;
+end;
+$$;
+
+create or replace function public.consume_member_doc_credits_rpc(
+  p_credits integer,
+  p_reason text default 'Génération de document SANDRINO DOCS',
+  p_doc_id text default null,
+  p_doc_title text default null,
+  p_user_email text default null,
+  p_user_name text default null
+)
+returns public.member_credit_accounts
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_acc public.member_credit_accounts;
+  v_cost integer := greatest(0, coalesce(p_credits, 0));
+  v_tx_id text;
+begin
+  if v_uid is null then
+    raise exception 'Connexion requise.';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtext('credits:' || v_uid::text));
+  v_acc := public.ensure_member_credit_account_rpc(p_user_email, p_user_name);
+
+  if v_acc.status = 'suspended' then
+    raise exception 'Votre accès aux crédits est suspendu.';
+  end if;
+  if v_acc.status = 'expired' or (v_acc.expires_at is not null and v_acc.expires_at <= now()) then
+    raise exception 'Votre abonnement SANDRINO DOCS est expiré.';
+  end if;
+  if v_acc.credits_available < v_cost then
+    raise exception 'Crédits insuffisants.';
+  end if;
+
+  if v_cost > 0 then
+    update public.member_credit_accounts
+    set
+      credits_available = credits_available - v_cost,
+      credits_used = credits_used + v_cost,
+      updated_at = now()
+    where user_id = v_uid
+    returning * into v_acc;
+
+    v_tx_id := 'ctx-' || extract(epoch from now())::bigint::text || '-' || substr(md5(random()::text), 1, 6);
+    insert into public.credit_transactions (
+      id, user_id, user_email, user_name, type, amount, balance_after,
+      plan_id, plan_name, document_id, document_title, reason, actor_email, created_at
+    ) values (
+      v_tx_id, v_uid, coalesce(p_user_email, v_acc.user_email), coalesce(p_user_name, v_acc.user_name),
+      'consumption', -v_cost, v_acc.credits_available, v_acc.plan_id, v_acc.plan_name,
+      p_doc_id, p_doc_title, coalesce(nullif(trim(p_reason), ''), 'Génération IA SANDRINO DOCS'), 'system', now()
+    );
+  end if;
+
+  return v_acc;
+end;
+$$;
+
+-- 7. PARRAINAGE & FIDÉLITÉ (Tables persistantes sur Supabase)
+create table if not exists public.referral_codes (
+  user_id uuid references auth.users(id) on delete cascade primary key,
+  code text not null unique,
+  user_email text,
+  user_name text,
+  clicks_count integer not null default 0,
+  suspended boolean not null default false,
+  suspended_reason text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.referral_attributions (
+  id text primary key,
+  sponsor_user_id uuid references auth.users(id) on delete cascade not null,
+  sponsor_code text not null,
+  referee_user_id uuid references auth.users(id) on delete cascade not null unique,
+  referee_name text,
+  referee_email text,
+  referee_phone text,
+  fingerprint text,
+  status text not null default 'registered' check (status in ('registered', 'paid_rewarded', 'blocked')),
+  reason_code text,
+  first_order_number text,
+  bonus_credits_granted integer not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.loyalty_states (
+  user_id uuid references auth.users(id) on delete cascade primary key,
+  user_email text,
+  user_name text,
+  points integer not null default 0,
+  tier_id text not null default 'bronze',
+  tier_name text not null default 'Bronze',
+  discount_percent numeric not null default 0,
+  total_spent_fcfa numeric not null default 0,
+  paid_orders_count integer not null default 0,
+  community_actions jsonb not null default '[]'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.rewards_history (
+  id text primary key,
+  user_id uuid references auth.users(id) on delete cascade not null,
+  type text not null,
+  title text not null,
+  description text,
+  credits_delta integer not null default 0,
+  points_delta integer not null default 0,
+  discount_percent numeric not null default 0,
+  actor_email text,
+  created_at timestamptz not null default now()
+);
+
+alter table public.referral_codes enable row level security;
+alter table public.referral_attributions enable row level security;
+alter table public.loyalty_states enable row level security;
+alter table public.rewards_history enable row level security;
+
+drop policy if exists "Referral codes own or admin read" on public.referral_codes;
+create policy "Referral codes own or admin read" on public.referral_codes for select using (
+  auth.uid() = user_id or public.is_admin()
+);
+drop policy if exists "Referral codes own insert" on public.referral_codes;
+create policy "Referral codes own insert" on public.referral_codes for insert with check (
+  auth.uid() = user_id or public.is_admin()
+);
+drop policy if exists "Referral codes admin all" on public.referral_codes;
+create policy "Referral codes admin all" on public.referral_codes for all using (
+  public.is_admin()
+);
+
+drop policy if exists "Referral attributions own or admin read" on public.referral_attributions;
+create policy "Referral attributions own or admin read" on public.referral_attributions for select using (
+  auth.uid() = sponsor_user_id or auth.uid() = referee_user_id or public.is_admin()
+);
+drop policy if exists "Referral attributions admin all" on public.referral_attributions;
+create policy "Referral attributions admin all" on public.referral_attributions for all using (
+  public.is_admin()
+);
+
+drop policy if exists "Loyalty states own or admin read" on public.loyalty_states;
+create policy "Loyalty states own or admin read" on public.loyalty_states for select using (
+  auth.uid() = user_id or public.is_admin()
+);
+drop policy if exists "Loyalty states own upsert" on public.loyalty_states;
+create policy "Loyalty states own upsert" on public.loyalty_states for insert with check (
+  auth.uid() = user_id or public.is_admin()
+);
+drop policy if exists "Loyalty states own update" on public.loyalty_states;
+create policy "Loyalty states own update" on public.loyalty_states for update using (
+  auth.uid() = user_id or public.is_admin()
+);
+
+drop policy if exists "Rewards history own or admin read" on public.rewards_history;
+create policy "Rewards history own or admin read" on public.rewards_history for select using (
+  auth.uid() = user_id or public.is_admin()
+);
+drop policy if exists "Rewards history own or admin insert" on public.rewards_history;
+create policy "Rewards history own or admin insert" on public.rewards_history for insert with check (
+  auth.uid() = user_id or public.is_admin()
+);
+
+create or replace function public.track_referral_click_rpc(p_code text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_clean text := upper(regexp_replace(trim(coalesce(p_code, '')), '[^A-Z0-9-]', '', 'g'));
+  v_rec record;
+begin
+  if v_clean = '' then
+    return jsonb_build_object('valid', false);
+  end if;
+  select * into v_rec from public.referral_codes where code = v_clean limit 1;
+  if not found then
+    return jsonb_build_object('valid', false, 'code', v_clean);
+  end if;
+  update public.referral_codes set clicks_count = clicks_count + 1, updated_at = now() where user_id = v_rec.user_id;
+  return jsonb_build_object(
+    'valid', not v_rec.suspended,
+    'code', v_rec.code,
+    'sponsorDisplayName', coalesce(nullif(trim(v_rec.user_name), ''), 'Membre SANDRINO'),
+    'suspended', v_rec.suspended
+  );
+end;
+$$;
+
+create or replace function public.bind_referral_rpc(
+  p_sponsor_code text,
+  p_referee_name text default null,
+  p_referee_email text default null,
+  p_referee_phone text default null,
+  p_fingerprint text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_clean text := upper(regexp_replace(trim(coalesce(p_sponsor_code, '')), '[^A-Z0-9-]', '', 'g'));
+  v_sponsor record;
+  v_existing record;
+  v_id text;
+begin
+  if v_uid is null or v_clean = '' then
+    return jsonb_build_object('bound', false, 'reasonCode', 'invalid_request', 'message', 'Connexion ou code requis.');
+  end if;
+  select * into v_existing from public.referral_attributions where referee_user_id = v_uid limit 1;
+  if found then
+    return jsonb_build_object('bound', false, 'reasonCode', 'already_bound', 'message', 'Un parrain est déjà associé à votre compte.');
+  end if;
+  select * into v_sponsor from public.referral_codes where code = v_clean limit 1;
+  if not found then
+    return jsonb_build_object('bound', false, 'reasonCode', 'code_not_found', 'message', 'Code parrain introuvable.');
+  end if;
+  if v_sponsor.user_id = v_uid then
+    return jsonb_build_object('bound', false, 'reasonCode', 'self_referral', 'message', 'Auto-parrainage non autorisé.');
+  end if;
+  if v_sponsor.suspended then
+    return jsonb_build_object('bound', false, 'reasonCode', 'sponsor_suspended', 'message', 'Ce code parrain est temporairement suspendu.');
+  end if;
+
+  v_id := 'refattr-' || extract(epoch from now())::bigint::text || '-' || substr(md5(random()::text), 1, 6);
+  insert into public.referral_attributions (
+    id, sponsor_user_id, sponsor_code, referee_user_id,
+    referee_name, referee_email, referee_phone, fingerprint, status, reason_code
+  ) values (
+    v_id, v_sponsor.user_id, v_sponsor.code, v_uid,
+    p_referee_name, p_referee_email, p_referee_phone, p_fingerprint, 'registered', 'bound_ok'
+  );
+
+  return jsonb_build_object('bound', true, 'reasonCode', 'bound_ok', 'message', 'Parrainage enregistré avec succès.');
+end;
+$$;
+
 
 
 

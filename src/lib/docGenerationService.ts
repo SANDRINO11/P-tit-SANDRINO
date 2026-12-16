@@ -168,6 +168,20 @@ export class DocGenerationError extends Error {
   }
 }
 
+async function getAuthHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (!isSupabaseConfigured) return headers;
+  try {
+    const { data } = await supabase.auth.getSession();
+    if (data?.session?.access_token) {
+      headers.Authorization = `Bearer ${data.session.access_token}`;
+    }
+  } catch {
+    // ignore
+  }
+  return headers;
+}
+
 export const docGenerationService = {
   async getAiStatus(): Promise<{ configured: boolean }> {
     try {
@@ -217,9 +231,10 @@ export const docGenerationService = {
 
     let res: Response;
     try {
+      const headers = await getAuthHeaders();
       res = await fetch('/api/docs-ai/generate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           ...params,
           idempotencyKey,

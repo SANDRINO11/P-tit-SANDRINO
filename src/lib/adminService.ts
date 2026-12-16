@@ -1071,7 +1071,8 @@ export const adminService = {
       // ignore
     }
 
-    if (isSupabaseAvailable()) {
+    const ready = await ensureSupabaseReady();
+    if (ready && isSupabaseAvailable()) {
       const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       const safeAdminId =
         entry.admin_id && uuidRegex.test(entry.admin_id) ? entry.admin_id : null;
@@ -1388,10 +1389,62 @@ export const adminService = {
     title: string,
     message: string
   ): Promise<number> {
+    const cleanTitle = String(title || '').trim();
+    const cleanMessage = String(message || '').trim();
+    if (!cleanTitle || !cleanMessage) {
+      throw new Error("Titre et message obligatoires pour diffuser une annonce.");
+    }
+
+    const ready = await ensureSupabaseReady(true);
+    if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+      throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), "l'annonce aux membres"));
+    }
+
+    if (ready && isSupabaseAvailable()) {
+      const { data: profiles, error: profErr } = await supabase
+        .from('profiles')
+        .select('id, status')
+        .eq('status', 'active');
+
+      if (profErr) {
+        throw new Error(formatSupabaseWriteError(profErr, 'la liste des membres'));
+      }
+
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const recipients = (profiles || []).filter((p: any) => p?.id && uuidRegex.test(String(p.id)));
+      if (recipients.length === 0) {
+        return 0;
+      }
+
+      const nowIso = new Date().toISOString();
+      const rows = recipients.map((p: any) => ({
+        user_id: p.id,
+        type: 'feature_announcement',
+        category: 'announcements',
+        title: cleanTitle,
+        message: cleanMessage,
+        is_read: false,
+        created_at: nowIso,
+      }));
+
+      const { error: insErr } = await supabase.from('member_notifications').insert(rows);
+      if (insErr) {
+        throw new Error(formatSupabaseWriteError(insErr, "la diffusion de l'annonce"));
+      }
+
+      fetch('/api/admin/notifications/broadcast-feature', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminEmail, title: cleanTitle, message: cleanMessage }),
+      }).catch(() => {});
+
+      return rows.length;
+    }
+
     const res = await fetch('/api/admin/notifications/broadcast-feature', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ adminEmail, title, message }),
+      body: JSON.stringify({ adminEmail, title: cleanTitle, message: cleanMessage }),
     });
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.ok) {

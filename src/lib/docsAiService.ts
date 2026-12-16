@@ -19,8 +19,78 @@ import {
   isSupabaseConfigured,
   isSupabaseAvailable,
   ensureSupabaseReady,
+  hasActiveSupabaseSession,
   formatSupabaseWriteError,
 } from './supabase';
+
+const isValidUuid = (id?: string | null): boolean =>
+  Boolean(id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
+
+async function getAuthHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (!isSupabaseConfigured) return headers;
+  try {
+    const { data } = await supabase.auth.getSession();
+    if (data?.session?.access_token) {
+      headers.Authorization = `Bearer ${data.session.access_token}`;
+    }
+  } catch {
+    // ignore
+  }
+  return headers;
+}
+
+function mapAiHistoryRow(row: any): AiRequestHistoryEntry {
+  return {
+    id: String(row.id),
+    userId: String(row.user_id),
+    userEmail: row.user_email || undefined,
+    userName: row.user_name || undefined,
+    mode: row.mode,
+    actionId: row.action_id,
+    actionLabel: row.action_label,
+    templateId: row.template_id || undefined,
+    templateName: row.template_name || undefined,
+    categoryName: row.category_name || undefined,
+    promptSummary: String(row.prompt_summary || ''),
+    responsePreview: row.response_preview || undefined,
+    generatedDocId: row.generated_doc_id || undefined,
+    creditsConsumed: Number(row.credits_consumed || 0),
+    status: row.status === 'error' ? 'error' : 'success',
+    errorCode: row.error_code || undefined,
+    errorMessage: row.error_message || undefined,
+    modelUsed: String(row.model_used || 'gemini'),
+    inputTokens: row.input_tokens ?? undefined,
+    outputTokens: row.output_tokens ?? undefined,
+    totalTokens: row.total_tokens ?? undefined,
+    estimatedCostUsd: row.estimated_cost_usd ?? undefined,
+    durationMs: Number(row.duration_ms || 0),
+    createdAt: String(row.created_at),
+  };
+}
+
+function mapDocFileExportRow(row: any): DocFileExportRecord {
+  return {
+    id: String(row.id),
+    generatedDocId: String(row.generated_doc_id),
+    userId: String(row.user_id),
+    userEmail: row.user_email || undefined,
+    userName: row.user_name || undefined,
+    templateId: String(row.template_id),
+    templateName: String(row.template_name),
+    categoryName: String(row.category_name),
+    documentName: String(row.document_name),
+    format: row.format,
+    fileName: String(row.file_name),
+    mimeType: String(row.mime_type),
+    pageFormat: row.page_format || undefined,
+    fileSize: Number(row.file_size || 0),
+    storagePath: String(row.storage_path || ''),
+    docCreatedAt: String(row.doc_created_at),
+    docUpdatedAt: row.doc_updated_at || undefined,
+    exportedAt: String(row.exported_at),
+  };
+}
 
 export interface PublicAiStatus {
   configured: boolean;
@@ -131,9 +201,10 @@ export const docsAiService = {
     creditsDeducted: number;
     creditSummary?: MemberCreditSummary;
   }> {
+    const headers = await getAuthHeaders();
     const res = await fetch('/api/docs-ai/prompt-document', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(params),
     });
 
@@ -188,9 +259,10 @@ export const docsAiService = {
     creditSummary?: MemberCreditSummary;
     historyEntry?: AiRequestHistoryEntry;
   }> {
+    const headers = await getAuthHeaders();
     const res = await fetch('/api/docs-ai/assist', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(params),
     });
 
@@ -210,6 +282,45 @@ export const docsAiService = {
       );
     }
 
+    const histEntry = json.historyEntry as AiRequestHistoryEntry | undefined;
+    if (histEntry && isValidUuid(params.userId)) {
+      const ready = await ensureSupabaseReady();
+      const hasSession = await hasActiveSupabaseSession();
+      if (ready && isSupabaseAvailable() && hasSession) {
+        try {
+          await supabase.from('ai_request_history').upsert(
+            {
+              id: histEntry.id,
+              user_id: params.userId,
+              user_email: histEntry.userEmail || params.userEmail || null,
+              user_name: histEntry.userName || params.userName || null,
+              mode: histEntry.mode,
+              action_id: histEntry.actionId,
+              action_label: histEntry.actionLabel,
+              template_id: histEntry.templateId || null,
+              template_name: histEntry.templateName || null,
+              category_name: histEntry.categoryName || null,
+              prompt_summary: histEntry.promptSummary,
+              response_preview: histEntry.responsePreview || null,
+              generated_doc_id: histEntry.generatedDocId || null,
+              credits_consumed: Number(histEntry.creditsConsumed || 0),
+              status: histEntry.status,
+              model_used: histEntry.modelUsed,
+              input_tokens: histEntry.inputTokens ?? null,
+              output_tokens: histEntry.outputTokens ?? null,
+              total_tokens: histEntry.totalTokens ?? null,
+              estimated_cost_usd: histEntry.estimatedCostUsd ?? null,
+              duration_ms: Number(histEntry.durationMs || 0),
+              created_at: histEntry.createdAt,
+            },
+            { onConflict: 'id' }
+          );
+        } catch {
+          // non-fatal
+        }
+      }
+    }
+
     window.dispatchEvent(new CustomEvent('sandrino:credits-updated'));
     window.dispatchEvent(new CustomEvent('sandrino:doc-activities-updated'));
     window.dispatchEvent(new CustomEvent('sandrino:ai-history-updated'));
@@ -219,12 +330,31 @@ export const docsAiService = {
       modelUsed: json.modelUsed || 'gemini',
       creditsDeducted: Number(json.creditsDeducted ?? 0),
       creditSummary: json.creditSummary as MemberCreditSummary | undefined,
-      historyEntry: json.historyEntry as AiRequestHistoryEntry | undefined,
+      historyEntry: histEntry,
     };
   },
 
   async listMemberAiHistory(userId: string): Promise<AiRequestHistoryEntry[]> {
     if (!userId) return [];
+    const ready = await ensureSupabaseReady();
+    const hasSession = await hasActiveSupabaseSession();
+    let supaItems: AiRequestHistoryEntry[] = [];
+    if (ready && isSupabaseAvailable() && hasSession && isValidUuid(userId)) {
+      try {
+        const { data, error } = await supabase
+          .from('ai_request_history')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(100);
+        if (!error && Array.isArray(data)) {
+          supaItems = data.map(mapAiHistoryRow);
+        }
+      } catch {
+        // ignore
+      }
+    }
+
     try {
       const res = await fetch(`/api/docs-ai/history?userId=${encodeURIComponent(userId)}`, {
         cache: 'no-store',
@@ -232,13 +362,17 @@ export const docsAiService = {
       if (res.ok) {
         const json = await res.json();
         if (Array.isArray(json?.items)) {
-          return json.items as AiRequestHistoryEntry[];
+          const map = new Map<string, AiRequestHistoryEntry>();
+          [...supaItems, ...(json.items as AiRequestHistoryEntry[])].forEach((item) => {
+            if (!map.has(item.id)) map.set(item.id, item);
+          });
+          return Array.from(map.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         }
       }
     } catch {
       // ignore
     }
-    return [];
+    return supaItems;
   },
 
   async getAdminAiConfig(
@@ -432,6 +566,40 @@ export const docsAiService = {
       await docGenerationService.syncGeneratedDocSnapshot(updatedDoc).catch(() => {});
     }
 
+    if (isValidUuid(params.userId)) {
+      const ready = await ensureSupabaseReady();
+      const hasSession = await hasActiveSupabaseSession();
+      if (ready && isSupabaseAvailable() && hasSession) {
+        try {
+          await supabase.from('doc_file_exports').upsert(
+            {
+              id: exportRecord.id,
+              generated_doc_id: exportRecord.generatedDocId,
+              user_id: params.userId,
+              user_email: exportRecord.userEmail || null,
+              user_name: exportRecord.userName || null,
+              template_id: exportRecord.templateId,
+              template_name: exportRecord.templateName,
+              category_name: exportRecord.categoryName,
+              document_name: exportRecord.documentName,
+              format: exportRecord.format,
+              file_name: exportRecord.fileName,
+              mime_type: exportRecord.mimeType,
+              page_format: exportRecord.pageFormat || null,
+              file_size: Number(exportRecord.fileSize || 0),
+              storage_path: exportRecord.storagePath,
+              doc_created_at: exportRecord.docCreatedAt,
+              doc_updated_at: exportRecord.docUpdatedAt || null,
+              exported_at: exportRecord.exportedAt,
+            },
+            { onConflict: 'id' }
+          );
+        } catch {
+          // non-fatal
+        }
+      }
+    }
+
     const downloadUrl = `/api/doc-file-exports/${encodeURIComponent(
       exportRecord.id
     )}/download?userId=${encodeURIComponent(params.userId)}&fromExport=1`;
@@ -463,6 +631,24 @@ export const docsAiService = {
 
   async listMemberExtraExports(userId: string): Promise<DocFileExportRecord[]> {
     if (!userId) return [];
+    const ready = await ensureSupabaseReady();
+    const hasSession = await hasActiveSupabaseSession();
+    let supaItems: DocFileExportRecord[] = [];
+    if (ready && isSupabaseAvailable() && hasSession && isValidUuid(userId)) {
+      try {
+        const { data, error } = await supabase
+          .from('doc_file_exports')
+          .select('*')
+          .eq('user_id', userId)
+          .order('exported_at', { ascending: false });
+        if (!error && Array.isArray(data)) {
+          supaItems = data.map(mapDocFileExportRow);
+        }
+      } catch {
+        // ignore
+      }
+    }
+
     try {
       const res = await fetch(`/api/doc-file-exports?userId=${encodeURIComponent(userId)}`, {
         cache: 'no-store',
@@ -470,13 +656,19 @@ export const docsAiService = {
       if (res.ok) {
         const json = await res.json();
         if (Array.isArray(json?.items)) {
-          return (json.items as DocFileExportRecord[]).filter((r) => r.userId === userId);
+          const map = new Map<string, DocFileExportRecord>();
+          [...supaItems, ...(json.items as DocFileExportRecord[]).filter((r) => r.userId === userId)].forEach(
+            (r) => {
+              if (!map.has(r.id)) map.set(r.id, r);
+            }
+          );
+          return Array.from(map.values()).sort((a, b) => b.exportedAt.localeCompare(a.exportedAt));
         }
       }
     } catch {
       // ignore
     }
-    return [];
+    return supaItems;
   },
 
   async redownloadExtraFile(record: DocFileExportRecord, userId: string): Promise<void> {
@@ -512,7 +704,22 @@ export const docsAiService = {
     await fetch(
       `/api/doc-file-exports/${encodeURIComponent(exportId)}?userId=${encodeURIComponent(userId)}`,
       { method: 'DELETE' }
-    );
+    ).catch(() => {});
+    if (isValidUuid(userId)) {
+      const ready = await ensureSupabaseReady();
+      const hasSession = await hasActiveSupabaseSession();
+      if (ready && isSupabaseAvailable() && hasSession) {
+        try {
+          await supabase
+            .from('doc_file_exports')
+            .delete()
+            .eq('id', exportId)
+            .eq('user_id', userId);
+        } catch {
+          // non-fatal
+        }
+      }
+    }
     window.dispatchEvent(new CustomEvent('sandrino:extra-exports-updated'));
     window.dispatchEvent(new CustomEvent('sandrino:doc-activities-updated'));
   },
