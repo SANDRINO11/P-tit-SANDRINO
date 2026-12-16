@@ -1049,7 +1049,21 @@ export const referralLoyaltyService = {
       );
     }
 
-    const existing = ready && isSupabaseAvailable() ? (await fetchProgramConfigsFromSupabase()).referralConfig : defaultReferralConfig();
+    let existing = defaultReferralConfig();
+    if (ready && isSupabaseAvailable()) {
+      const { data: rRow, error: rErr } = await supabase
+        .from('payment_settings')
+        .select('settings')
+        .eq('id', 'referral_program_config')
+        .maybeSingle();
+      if (rErr) {
+        throw new Error(formatSupabaseWriteError(rErr, 'la configuration parrainage'));
+      }
+      if (rRow?.settings) {
+        existing = { ...existing, ...rRow.settings };
+      }
+    }
+
     const merged: ReferralProgramConfig = {
       ...existing,
       ...config,
@@ -1093,7 +1107,21 @@ export const referralLoyaltyService = {
       );
     }
 
-    const existing = ready && isSupabaseAvailable() ? (await fetchProgramConfigsFromSupabase()).loyaltyConfig : defaultLoyaltyConfig();
+    let existing = defaultLoyaltyConfig();
+    if (ready && isSupabaseAvailable()) {
+      const { data: lRow, error: lErr } = await supabase
+        .from('payment_settings')
+        .select('settings')
+        .eq('id', 'loyalty_program_config')
+        .maybeSingle();
+      if (lErr) {
+        throw new Error(formatSupabaseWriteError(lErr, 'la configuration fidélité'));
+      }
+      if (lRow?.settings) {
+        existing = { ...existing, ...lRow.settings };
+      }
+    }
+
     const merged: LoyaltyProgramConfig = {
       ...existing,
       ...config,

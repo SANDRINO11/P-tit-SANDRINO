@@ -6,6 +6,7 @@ import {
   formatSupabaseWriteError,
 } from './supabase';
 import {
+  DEFAULT_SUPPORT_FAQS,
   DOCS_SUPPORT_CATEGORIES,
   FAQ_CATEGORIES,
   FaqItem,
@@ -898,10 +899,17 @@ export const supportService = {
       }
     }
 
-    const res = await fetch('/api/support/faq', { cache: 'no-store' });
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.ok) return [];
-    return (json.items || []) as FaqItem[];
+    try {
+      const res = await fetch('/api/support/faq', { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok && Array.isArray(json.items) && json.items.length > 0) {
+        return json.items as FaqItem[];
+      }
+    } catch {
+      // fallback below
+    }
+
+    return DEFAULT_SUPPORT_FAQS;
   },
 
   async getAdminFaqs(adminEmail: string): Promise<FaqItem[]> {
@@ -937,15 +945,20 @@ export const supportService = {
       }
     }
 
-    const res = await fetch(
-      `/api/admin/support/faq?adminEmail=${encodeURIComponent(adminEmail)}`,
-      { cache: 'no-store' }
-    );
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.ok) {
-      throw new Error(json?.error || 'Impossible de charger la FAQ administrateur.');
+    try {
+      const res = await fetch(
+        `/api/admin/support/faq?adminEmail=${encodeURIComponent(adminEmail)}`,
+        { cache: 'no-store' }
+      );
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok && Array.isArray(json.items)) {
+        return json.items as FaqItem[];
+      }
+    } catch {
+      // fallback below
     }
-    return (json.items || []) as FaqItem[];
+
+    return DEFAULT_SUPPORT_FAQS;
   },
 
   async saveAdminFaq(
@@ -977,6 +990,47 @@ export const supportService = {
         throw new Error(
           "Connexion à la base de données indisponible. Impossible d'enregistrer cette FAQ."
         );
+      }
+
+      const [{ data: existingRows, error: listErr }, { data: initRow, error: initErr }] =
+        await Promise.all([
+          supabase.from('support_faqs').select('id'),
+          supabase
+            .from('payment_settings')
+            .select('settings')
+            .eq('id', FAQS_INIT_SETTINGS_ID)
+            .maybeSingle(),
+        ]);
+
+      if (listErr) {
+        throw new Error(formatSupabaseWriteError(listErr, 'la FAQ existante'));
+      }
+      if (initErr) {
+        throw new Error(formatSupabaseWriteError(initErr, 'la configuration FAQ'));
+      }
+
+      const initialized = Boolean((initRow?.settings as any)?.initialized);
+      if (!initialized) {
+        const existingIds = new Set((existingRows || []).map((r: any) => String(r.id)));
+        const toSeed = DEFAULT_SUPPORT_FAQS.filter(
+          (f) => f.id !== item.id && !existingIds.has(f.id)
+        );
+        if (toSeed.length > 0) {
+          const { error: seedErr } = await supabase.from('support_faqs').upsert(
+            toSeed.map((f) => ({
+              id: f.id,
+              category: f.category,
+              question: f.question,
+              answer: f.answer,
+              sort_order: f.sortOrder,
+              is_published: f.isPublished,
+              updated_at: now,
+            }))
+          );
+          if (seedErr) {
+            throw new Error(formatSupabaseWriteError(seedErr, 'les questions FAQ existantes'));
+          }
+        }
       }
 
       const { error } = await supabase.from('support_faqs').upsert({
@@ -1033,6 +1087,49 @@ export const supportService = {
           'Connexion à la base de données indisponible. Impossible de supprimer cette FAQ.'
         );
       }
+
+      const [{ data: existingRows, error: listErr }, { data: initRow, error: initErr }] =
+        await Promise.all([
+          supabase.from('support_faqs').select('id'),
+          supabase
+            .from('payment_settings')
+            .select('settings')
+            .eq('id', FAQS_INIT_SETTINGS_ID)
+            .maybeSingle(),
+        ]);
+
+      if (listErr) {
+        throw new Error(formatSupabaseWriteError(listErr, 'la FAQ existante'));
+      }
+      if (initErr) {
+        throw new Error(formatSupabaseWriteError(initErr, 'la configuration FAQ'));
+      }
+
+      const initialized = Boolean((initRow?.settings as any)?.initialized);
+      if (!initialized) {
+        const existingIds = new Set((existingRows || []).map((r: any) => String(r.id)));
+        const now = new Date().toISOString();
+        const toSeed = DEFAULT_SUPPORT_FAQS.filter(
+          (f) => f.id !== faqId && !existingIds.has(f.id)
+        );
+        if (toSeed.length > 0) {
+          const { error: seedErr } = await supabase.from('support_faqs').upsert(
+            toSeed.map((f) => ({
+              id: f.id,
+              category: f.category,
+              question: f.question,
+              answer: f.answer,
+              sort_order: f.sortOrder,
+              is_published: f.isPublished,
+              updated_at: now,
+            }))
+          );
+          if (seedErr) {
+            throw new Error(formatSupabaseWriteError(seedErr, 'les questions FAQ existantes'));
+          }
+        }
+      }
+
       const { error } = await supabase.from('support_faqs').delete().eq('id', faqId);
       if (error) {
         throw new Error(formatSupabaseWriteError(error, 'la suppression de cette question FAQ'));
@@ -1067,6 +1164,46 @@ export const supportService = {
           "Connexion à la base de données indisponible. Impossible de réordonner la FAQ."
         );
       }
+
+      const [{ data: existingRows, error: listErr }, { data: initRow, error: initErr }] =
+        await Promise.all([
+          supabase.from('support_faqs').select('id'),
+          supabase
+            .from('payment_settings')
+            .select('settings')
+            .eq('id', FAQS_INIT_SETTINGS_ID)
+            .maybeSingle(),
+        ]);
+
+      if (!listErr && !initErr && !Boolean((initRow?.settings as any)?.initialized)) {
+        const existingIds = new Set((existingRows || []).map((r: any) => String(r.id)));
+        const now = new Date().toISOString();
+        const toSeed = DEFAULT_SUPPORT_FAQS.filter((f) => !existingIds.has(f.id));
+        if (toSeed.length > 0) {
+          await supabase.from('support_faqs').upsert(
+            toSeed.map((f) => ({
+              id: f.id,
+              category: f.category,
+              question: f.question,
+              answer: f.answer,
+              sort_order: f.sortOrder,
+              is_published: f.isPublished,
+              updated_at: now,
+            }))
+          );
+        }
+        try {
+          await supabase.from('payment_settings').upsert({
+            id: FAQS_INIT_SETTINGS_ID,
+            settings: { initialized: true },
+            updated_at: now,
+            updated_by: adminEmail,
+          });
+        } catch {
+          // non-fatal
+        }
+      }
+
       await Promise.all(
         orderedIds.map((id, idx) =>
           supabase

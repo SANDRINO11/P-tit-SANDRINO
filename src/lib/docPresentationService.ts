@@ -94,6 +94,9 @@ export const docPresentationService = {
     if (adminEmail.trim().toLowerCase() !== 'petitsandrino1@gmail.com') {
       throw new Error('Action réservée à l’administrateur SANDRINO.');
     }
+    if (!Array.isArray(models) || models.length === 0) {
+      throw new Error('Aucun modèle de présentation valide à enregistrer.');
+    }
 
     const ready = await ensureSupabaseReady(true);
     if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
@@ -102,8 +105,22 @@ export const docPresentationService = {
       );
     }
     if (ready && isSupabaseAvailable()) {
+      const { data: existingRows, error: listErr } = await supabase
+        .from('doc_presentation_models')
+        .select('id');
+      if (listErr) {
+        throw new Error(formatSupabaseWriteError(listErr, 'les modèles de présentation'));
+      }
+      const incomingIds = new Set(models.map((m) => m.id));
+      const existingIds = new Set((existingRows || []).map((r: any) => String(r.id)));
+      const missingDefaults =
+        existingIds.size === 0
+          ? DEFAULT_DOC_PRESENTATION_MODELS.filter((m) => !incomingIds.has(m.id))
+          : [];
+      const toUpsert = [...models, ...missingDefaults];
+
       const { error } = await supabase.from('doc_presentation_models').upsert(
-        models.map((m) => ({
+        toUpsert.map((m) => ({
           id: m.id,
           family: m.family,
           name: m.name,

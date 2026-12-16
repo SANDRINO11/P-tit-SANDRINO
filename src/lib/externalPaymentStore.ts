@@ -1,4 +1,4 @@
-import { supabase, isSupabaseAvailable } from './supabase';
+import { ensureSupabaseReady, isSupabaseAvailable, supabase } from './supabase';
 import { sanitizeExternalPaymentUrl } from '../types/sandrino';
 
 const EXTERNAL_LINKS_ROW_ID = 'external_payment_links';
@@ -81,31 +81,62 @@ export async function saveExternalPaymentLink(
 ): Promise<void> {
   if (!itemId) return;
   const safeUrl = sanitizeExternalPaymentUrl(url);
-  const current = await fetchExternalPaymentLinks();
-  const nextBucket = { ...current[bucket] };
+  const ready = await ensureSupabaseReady(true);
 
+  if (ready && isSupabaseAvailable()) {
+    const { data, error } = await supabase
+      .from('payment_settings')
+      .select('settings')
+      .eq('id', EXTERNAL_LINKS_ROW_ID)
+      .maybeSingle();
+
+    // Never overwrite remote links if we could not verify the current remote row
+    if (error) {
+      return;
+    }
+
+    const remoteCurrent: ExternalPaymentLinksMap = data?.settings
+      ? {
+          products: sanitizeLinksRecord((data.settings as any).products),
+          plans: sanitizeLinksRecord((data.settings as any).plans),
+        }
+      : emptyLinksMap();
+
+    const nextBucket = { ...remoteCurrent[bucket] };
+    if (safeUrl) {
+      nextBucket[itemId] = safeUrl;
+    } else {
+      delete nextBucket[itemId];
+    }
+
+    const nextMap: ExternalPaymentLinksMap = {
+      ...remoteCurrent,
+      [bucket]: nextBucket,
+    };
+    writeLocalExternalPaymentLinks(nextMap);
+
+    try {
+      await supabase.from('payment_settings').upsert({
+        id: EXTERNAL_LINKS_ROW_ID,
+        settings: nextMap,
+        updated_at: new Date().toISOString(),
+        updated_by: adminEmail,
+      });
+    } catch {
+      // non-fatal mirror
+    }
+    return;
+  }
+
+  const current = readLocalExternalPaymentLinks();
+  const nextBucket = { ...current[bucket] };
   if (safeUrl) {
     nextBucket[itemId] = safeUrl;
   } else {
     delete nextBucket[itemId];
   }
-
-  const nextMap: ExternalPaymentLinksMap = {
+  writeLocalExternalPaymentLinks({
     ...current,
     [bucket]: nextBucket,
-  };
-  writeLocalExternalPaymentLinks(nextMap);
-
-  if (!isSupabaseAvailable()) return;
-
-  try {
-    await supabase.from('payment_settings').upsert({
-      id: EXTERNAL_LINKS_ROW_ID,
-      settings: nextMap,
-      updated_at: new Date().toISOString(),
-      updated_by: adminEmail,
-    });
-  } catch {
-    // non-fatal mirror
-  }
+  });
 }

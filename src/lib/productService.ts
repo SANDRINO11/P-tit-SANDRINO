@@ -149,6 +149,152 @@ async function syncProductsToServer(items: Product[], adminEmail?: string): Prom
   }
 }
 
+const PRODUCTS_INIT_SETTINGS_ID = 'products_catalog_initialized';
+
+function mapProductRow(p: any, externalLinks: Record<string, string>): Product {
+  return {
+    id: p.id,
+    name: p.name,
+    category: p.category || 'Guides pratiques',
+    shortDescription: p.short_description || '',
+    fullDescription: p.full_description || '',
+    price: Number(p.price) || 0,
+    image: p.image || 'shop_banner',
+    format: p.format || 'PDF',
+    whatWillYouLearn: Array.isArray(p.what_will_you_learn) ? p.what_will_you_learn : [],
+    advantages: Array.isArray(p.advantages) ? p.advantages : [],
+    fileUrl: p.file_url || undefined,
+    filePath: p.file_path || undefined,
+    fileName: p.file_name || undefined,
+    fileSize: p.file_size ? Number(p.file_size) : undefined,
+    explanationVideoUrl: p.explanation_video_url || undefined,
+    externalPaymentUrl: sanitizeExternalPaymentUrl(
+      p.external_payment_url || externalLinks[p.id]
+    ),
+    previewPages: Array.isArray(p.preview_pages) ? p.preview_pages : undefined,
+  };
+}
+
+function buildProductDbPayloads(product: Product) {
+  const basePayload = {
+    id: product.id,
+    name: product.name,
+    category: product.category,
+    short_description: product.shortDescription,
+    full_description: product.fullDescription,
+    price: product.price,
+    image: product.image,
+    format: product.format,
+    what_will_you_learn: product.whatWillYouLearn,
+    advantages: product.advantages,
+    file_url: product.fileUrl || null,
+    file_path: product.filePath || null,
+    file_name: product.fileName || null,
+    file_size: product.fileSize || null,
+    updated_at: new Date().toISOString(),
+  };
+  const fullPayload = {
+    ...basePayload,
+    explanation_video_url: product.explanationVideoUrl || null,
+    external_payment_url: product.externalPaymentUrl || null,
+    preview_pages: product.previewPages || [],
+  };
+  return { basePayload, fullPayload };
+}
+
+async function upsertProductRowsToSupabase(items: Product[]): Promise<void> {
+  if (items.length === 0) return;
+  const payloads = items.map(buildProductDbPayloads);
+  const { error } = await supabase.from('products').upsert(payloads.map((p) => p.fullPayload));
+  if (error) {
+    const msg = String(error.message || '').toLowerCase();
+    const isMissingOptionalCol =
+      error.code === '42703' ||
+      error.code === 'PGRST204' ||
+      msg.includes('explanation_video_url') ||
+      msg.includes('external_payment_url') ||
+      msg.includes('preview_pages');
+    if (isMissingOptionalCol) {
+      const retry = await supabase.from('products').upsert(payloads.map((p) => p.basePayload));
+      if (retry.error) {
+        throw new Error(formatSupabaseWriteError(retry.error, 'ce produit'));
+      }
+    } else {
+      throw new Error(formatSupabaseWriteError(error, 'ce produit'));
+    }
+  }
+}
+
+async function recoverPreSupabaseProducts(): Promise<Product[]> {
+  const merged = new Map<string, Product>();
+  try {
+    const res = await fetch('/api/products', { cache: 'no-store' });
+    if (res.ok) {
+      const json = await res.json();
+      if (Array.isArray(json?.items)) {
+        (json.items as Product[]).forEach((p) => {
+          if (p?.id) merged.set(p.id, p);
+        });
+      }
+    }
+  } catch {
+    // ignore offline errors
+  }
+  readLocalProducts().forEach((p) => {
+    if (p?.id && !merged.has(p.id)) merged.set(p.id, p);
+  });
+  PRODUCTS.forEach((p) => {
+    if (p?.id && !merged.has(p.id)) merged.set(p.id, p);
+  });
+  return Array.from(merged.values());
+}
+
+async function ensureProductsSeededInSupabase(excludeProductId?: string): Promise<void> {
+  if (!isSupabaseAvailable()) return;
+
+  const [{ data: existingRows, error: listErr }, { data: initRow, error: initErr }] =
+    await Promise.all([
+      supabase.from('products').select('id'),
+      supabase
+        .from('payment_settings')
+        .select('settings')
+        .eq('id', PRODUCTS_INIT_SETTINGS_ID)
+        .maybeSingle(),
+    ]);
+
+  if (listErr) {
+    throw new Error(formatSupabaseWriteError(listErr, 'le catalogue produits'));
+  }
+  if (initErr) {
+    throw new Error(formatSupabaseWriteError(initErr, 'la configuration du catalogue produits'));
+  }
+
+  const initialized = Boolean((initRow?.settings as any)?.initialized);
+  if (initialized) return;
+
+  const existingIds = new Set((existingRows || []).map((r: any) => String(r.id)));
+  const candidates = await recoverPreSupabaseProducts();
+  const toSeed = candidates.filter(
+    (p) => p?.id && p.id !== excludeProductId && !existingIds.has(p.id)
+  );
+  if (toSeed.length > 0) {
+    await upsertProductRowsToSupabase(toSeed);
+  }
+}
+
+async function markProductsInitialized(adminEmail: string): Promise<void> {
+  try {
+    await supabase.from('payment_settings').upsert({
+      id: PRODUCTS_INIT_SETTINGS_ID,
+      settings: { initialized: true },
+      updated_at: new Date().toISOString(),
+      updated_by: adminEmail,
+    });
+  } catch {
+    // non-fatal
+  }
+}
+
 export const productService = {
   getLocalProductsSync(): Product[] {
     return readLocalProducts();
@@ -159,36 +305,22 @@ export const productService = {
 
     if (ready && isSupabaseAvailable()) {
       try {
-        const [{ data, error }, extraLinks] = await Promise.all([
+        const [{ data, error }, { data: initRow }, extraLinks] = await Promise.all([
           supabase
             .from('products')
             .select('*')
             .order('created_at', { ascending: false }),
+          supabase
+            .from('payment_settings')
+            .select('settings')
+            .eq('id', PRODUCTS_INIT_SETTINGS_ID)
+            .maybeSingle(),
           fetchExternalPaymentLinks(),
         ]);
 
-        if (!error && Array.isArray(data)) {
-          const mapped: Product[] = data.map((p: any) => ({
-            id: p.id,
-            name: p.name,
-            category: p.category || 'Guides pratiques',
-            shortDescription: p.short_description || '',
-            fullDescription: p.full_description || '',
-            price: Number(p.price) || 0,
-            image: p.image || 'shop_banner',
-            format: p.format || 'PDF',
-            whatWillYouLearn: Array.isArray(p.what_will_you_learn) ? p.what_will_you_learn : [],
-            advantages: Array.isArray(p.advantages) ? p.advantages : [],
-            fileUrl: p.file_url || undefined,
-            filePath: p.file_path || undefined,
-            fileName: p.file_name || undefined,
-            fileSize: p.file_size ? Number(p.file_size) : undefined,
-            explanationVideoUrl: p.explanation_video_url || undefined,
-            externalPaymentUrl: sanitizeExternalPaymentUrl(
-              p.external_payment_url || extraLinks.products[p.id]
-            ),
-            previewPages: Array.isArray(p.preview_pages) ? p.preview_pages : undefined,
-          }));
+        const initialized = Boolean((initRow?.settings as any)?.initialized);
+        if (!error && Array.isArray(data) && (data.length > 0 || initialized)) {
+          const mapped = data.map((p: any) => mapProductRow(p, extraLinks.products));
           writeLocalProducts(mapped);
           return mapped;
         }
@@ -201,7 +333,7 @@ export const productService = {
       const res = await fetch('/api/products', { cache: 'no-store' });
       if (res.ok) {
         const json = await res.json();
-        if (Array.isArray(json?.items)) {
+        if (Array.isArray(json?.items) && json.items.length > 0) {
           writeLocalProducts(json.items);
           return json.items as Product[];
         }
@@ -334,53 +466,31 @@ export const productService = {
     }
 
     if (ready && isSupabaseAvailable()) {
-      const basePayload = {
-        id: cleanProduct.id,
-        name: cleanProduct.name,
-        category: cleanProduct.category,
-        short_description: cleanProduct.shortDescription,
-        full_description: cleanProduct.fullDescription,
-        price: cleanProduct.price,
-        image: cleanProduct.image,
-        format: cleanProduct.format,
-        what_will_you_learn: cleanProduct.whatWillYouLearn,
-        advantages: cleanProduct.advantages,
-        file_url: cleanProduct.fileUrl || null,
-        file_path: cleanProduct.filePath || null,
-        file_name: cleanProduct.fileName || null,
-        file_size: cleanProduct.fileSize || null,
-        updated_at: new Date().toISOString(),
-      };
-      const { error } = await supabase.from('products').upsert({
-        ...basePayload,
-        explanation_video_url: cleanProduct.explanationVideoUrl || null,
-        external_payment_url: cleanProduct.externalPaymentUrl || null,
-        preview_pages: cleanProduct.previewPages || [],
-      });
-      if (error) {
-        const msg = String(error.message || '').toLowerCase();
-        const isMissingOptionalCol =
-          error.code === '42703' ||
-          error.code === 'PGRST204' ||
-          msg.includes('explanation_video_url') ||
-          msg.includes('external_payment_url') ||
-          msg.includes('preview_pages');
-        if (isMissingOptionalCol) {
-          const retry = await supabase.from('products').upsert(basePayload);
-          if (retry.error) {
-            throw new Error(formatSupabaseWriteError(retry.error, 'ce produit'));
-          }
-        } else {
-          throw new Error(formatSupabaseWriteError(error, 'ce produit'));
-        }
-      }
-
+      await ensureProductsSeededInSupabase();
+      await upsertProductRowsToSupabase([cleanProduct]);
       await saveExternalPaymentLink(
         'products',
         cleanProduct.id,
         cleanProduct.externalPaymentUrl,
         adminEmail
       );
+      await markProductsInitialized(adminEmail);
+
+      // Refresh local & server cache from the authoritative Supabase list so nothing is dropped
+      try {
+        const [{ data, error }, extraLinks] = await Promise.all([
+          supabase.from('products').select('*').order('created_at', { ascending: false }),
+          fetchExternalPaymentLinks(),
+        ]);
+        if (!error && Array.isArray(data)) {
+          const authoritative = data.map((p: any) => mapProductRow(p, extraLinks.products));
+          writeLocalProducts(authoritative);
+          syncProductsToServer(authoritative, adminEmail).catch(() => {});
+          return authoritative.find((p) => p.id === cleanProduct.id) || cleanProduct;
+        }
+      } catch {
+        // fallback cache update below
+      }
     }
 
     const list = readLocalProducts();
@@ -403,11 +513,28 @@ export const productService = {
     }
 
     if (ready && isSupabaseAvailable()) {
+      await ensureProductsSeededInSupabase(productId);
       const { error } = await supabase.from('products').delete().eq('id', productId);
       if (error) {
         throw new Error(formatSupabaseWriteError(error, 'la suppression de ce produit'));
       }
       await saveExternalPaymentLink('products', productId, undefined, adminEmail);
+      await markProductsInitialized(adminEmail);
+
+      try {
+        const [{ data, error: listErr }, extraLinks] = await Promise.all([
+          supabase.from('products').select('*').order('created_at', { ascending: false }),
+          fetchExternalPaymentLinks(),
+        ]);
+        if (!listErr && Array.isArray(data)) {
+          const authoritative = data.map((p: any) => mapProductRow(p, extraLinks.products));
+          writeLocalProducts(authoritative);
+          syncProductsToServer(authoritative, adminEmail).catch(() => {});
+          return;
+        }
+      } catch {
+        // fallback cache update below
+      }
     }
 
     const list = readLocalProducts().filter((p) => p.id !== productId);

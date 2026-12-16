@@ -119,6 +119,53 @@ async function syncCatalogToSupabase(catalog: DocsCatalogData, adminEmail: strin
   }
 }
 
+async function getAuthoritativeCatalogForMutation(): Promise<DocsCatalogData> {
+  const ready = await ensureSupabaseReady(true);
+  if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
+    throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'le catalogue SANDRINO DOCS'));
+  }
+
+  if (ready && isSupabaseAvailable()) {
+    const { data, error } = await supabase
+      .from('payment_settings')
+      .select('settings')
+      .eq('id', 'docs_catalog')
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(formatSupabaseWriteError(error, 'le catalogue SANDRINO DOCS'));
+    }
+
+    const remote = data?.settings;
+    if (
+      remote &&
+      Array.isArray((remote as any).categories) &&
+      Array.isArray((remote as any).templates)
+    ) {
+      return remote as DocsCatalogData;
+    }
+  }
+
+  try {
+    const res = await fetch('/api/docs-catalog', { cache: 'no-store' });
+    if (res.ok) {
+      const json = await res.json();
+      const catalog = json?.catalog;
+      if (
+        catalog &&
+        Array.isArray(catalog.categories) &&
+        Array.isArray(catalog.templates)
+      ) {
+        return catalog as DocsCatalogData;
+      }
+    }
+  } catch {
+    // ignore offline errors
+  }
+
+  return readLocalCatalog();
+}
+
 export const docsCatalogService = {
   getLocalCatalogSync(): DocsCatalogData {
     return readLocalCatalog();
@@ -188,7 +235,7 @@ export const docsCatalogService = {
   },
 
   async saveTemplate(template: DocTemplate, adminEmail = 'petitsandrino1@gmail.com'): Promise<DocsCatalogData> {
-    const current = await this.getCatalog();
+    const current = await getAuthoritativeCatalogForMutation();
     const exists = current.templates.some((t) => t.id === template.id);
     const updatedTemplates = exists
       ? current.templates.map((t) => (t.id === template.id ? template : t))
@@ -201,7 +248,7 @@ export const docsCatalogService = {
   },
 
   async toggleTemplateActive(templateId: string, adminEmail = 'petitsandrino1@gmail.com'): Promise<DocsCatalogData> {
-    const current = await this.getCatalog();
+    const current = await getAuthoritativeCatalogForMutation();
     const next: DocsCatalogData = {
       ...current,
       templates: current.templates.map((t) =>
@@ -212,7 +259,7 @@ export const docsCatalogService = {
   },
 
   async deleteTemplate(templateId: string, adminEmail = 'petitsandrino1@gmail.com'): Promise<DocsCatalogData> {
-    const current = await this.getCatalog();
+    const current = await getAuthoritativeCatalogForMutation();
     const next: DocsCatalogData = {
       ...current,
       templates: current.templates.filter((t) => t.id !== templateId),
@@ -221,7 +268,7 @@ export const docsCatalogService = {
   },
 
   async saveCategory(category: DocCategory, adminEmail = 'petitsandrino1@gmail.com'): Promise<DocsCatalogData> {
-    const current = await this.getCatalog();
+    const current = await getAuthoritativeCatalogForMutation();
     const exists = current.categories.some((c) => c.id === category.id);
     const updatedCategories = exists
       ? current.categories.map((c) => (c.id === category.id ? category : c))
@@ -234,7 +281,7 @@ export const docsCatalogService = {
   },
 
   async deleteCategory(categoryId: string, adminEmail = 'petitsandrino1@gmail.com'): Promise<DocsCatalogData> {
-    const current = await this.getCatalog();
+    const current = await getAuthoritativeCatalogForMutation();
     const next: DocsCatalogData = {
       categories: current.categories.filter((c) => c.id !== categoryId),
       templates: current.templates.filter((t) => t.categoryId !== categoryId),

@@ -137,6 +137,45 @@ async function syncServicesToServer(items: Service[], adminEmail?: string): Prom
   }
 }
 
+async function recoverPreSupabaseServices(): Promise<Service[]> {
+  try {
+    const res = await fetch('/api/services', { cache: 'no-store' });
+    if (res.ok) {
+      const json = await res.json();
+      if (Array.isArray(json?.items) && json.items.length > 0) {
+        return json.items as Service[];
+      }
+    }
+  } catch {
+    // ignore offline errors
+  }
+  const local = readLocalServices();
+  return local.length > 0 ? local : SERVICES;
+}
+
+async function getAuthoritativeServicesForWrite(): Promise<Service[]> {
+  if (isSupabaseAvailable()) {
+    const { data, error } = await supabase
+      .from('payment_settings')
+      .select('settings')
+      .eq('id', 'services_catalog')
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(formatSupabaseWriteError(error, 'le catalogue des services'));
+    }
+
+    if (data?.settings && Array.isArray((data.settings as any).items)) {
+      return (data.settings as any).items as Service[];
+    }
+
+    // Row does not exist yet in Supabase: preserve any existing local/server services on first write
+    return await recoverPreSupabaseServices();
+  }
+
+  return await recoverPreSupabaseServices();
+}
+
 export const serviceService = {
   getLocalServicesSync(): Service[] {
     return readLocalServices();
@@ -153,16 +192,12 @@ export const serviceService = {
           .eq('id', 'services_catalog')
           .maybeSingle();
 
-        if (!error) {
-          if (data?.settings && Array.isArray(data.settings.items)) {
-            writeLocalServices(data.settings.items);
-            return data.settings.items as Service[];
-          }
-          if (data === null) {
-            writeLocalServices([]);
-            return [];
-          }
+        if (!error && data?.settings && Array.isArray((data.settings as any).items)) {
+          const remoteItems = (data.settings as any).items as Service[];
+          writeLocalServices(remoteItems);
+          return remoteItems;
         }
+        // If data === null (not yet seeded in Supabase), do NOT overwrite local/server cache with []
       } catch {
         // fallback below
       }
@@ -172,7 +207,7 @@ export const serviceService = {
       const res = await fetch('/api/services', { cache: 'no-store' });
       if (res.ok) {
         const json = await res.json();
-        if (Array.isArray(json?.items)) {
+        if (Array.isArray(json?.items) && json.items.length > 0) {
           writeLocalServices(json.items);
           return json.items as Service[];
         }
@@ -227,7 +262,7 @@ export const serviceService = {
       throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'ce service'));
     }
 
-    const current = ready && isSupabaseAvailable() ? await this.getAllServices() : readLocalServices();
+    const current = await getAuthoritativeServicesForWrite();
     const exists = current.some((s) => s.id === cleanService.id);
     const updated = exists
       ? current.map((s) => (s.id === cleanService.id ? cleanService : s))
@@ -258,7 +293,7 @@ export const serviceService = {
       throw new Error(formatSupabaseWriteError(new Error('Failed to fetch'), 'la suppression de ce service'));
     }
 
-    const current = ready && isSupabaseAvailable() ? await this.getAllServices() : readLocalServices();
+    const current = await getAuthoritativeServicesForWrite();
     const updated = current.filter((s) => s.id !== serviceId);
 
     if (ready && isSupabaseAvailable()) {

@@ -334,6 +334,101 @@ async function getAuthoritativeAccountAndTxs(
   return { account, transactions };
 }
 
+function buildPlanDbPayloads(plan: SubscriptionPlan) {
+  const basePayload = {
+    id: plan.id,
+    name: plan.name,
+    price: plan.price,
+    credits: plan.credits,
+    validity_days: plan.validityDays,
+    is_single_use: Boolean(plan.isSingleUse),
+    is_active: Boolean(plan.isActive),
+    description: plan.description,
+    billing_cycle: plan.billingCycle,
+    features: plan.features,
+    is_highlighted: Boolean(plan.isHighlighted),
+    sort_order: plan.sortOrder || 1,
+    updated_at: new Date().toISOString(),
+  };
+  const fullPayload = {
+    ...basePayload,
+    external_payment_url: plan.externalPaymentUrl || null,
+  };
+  return { basePayload, fullPayload };
+}
+
+async function upsertPlanRowsToSupabase(plans: SubscriptionPlan[]): Promise<void> {
+  if (plans.length === 0) return;
+  const payloads = plans.map(buildPlanDbPayloads);
+  const { error } = await supabase
+    .from('subscription_plans')
+    .upsert(payloads.map((p) => p.fullPayload));
+  if (error) {
+    const msg = String(error.message || '').toLowerCase();
+    const isMissingOptionalCol =
+      error.code === '42703' ||
+      error.code === 'PGRST204' ||
+      msg.includes('external_payment_url');
+    if (isMissingOptionalCol) {
+      const retry = await supabase
+        .from('subscription_plans')
+        .upsert(payloads.map((p) => p.basePayload));
+      if (retry.error) {
+        throw new Error(formatSupabaseWriteError(retry.error, "cette formule d'abonnement"));
+      }
+    } else {
+      throw new Error(formatSupabaseWriteError(error, "cette formule d'abonnement"));
+    }
+  }
+}
+
+async function ensurePlansSeededInSupabase(excludePlanId?: string): Promise<void> {
+  if (!isSupabaseAvailable()) return;
+
+  const [{ data: existingRows, error: listErr }, { data: initRow, error: initErr }] =
+    await Promise.all([
+      supabase.from('subscription_plans').select('id'),
+      supabase
+        .from('payment_settings')
+        .select('settings')
+        .eq('id', PLANS_INIT_SETTINGS_ID)
+        .maybeSingle(),
+    ]);
+
+  if (listErr) {
+    throw new Error(formatSupabaseWriteError(listErr, "les formules d'abonnement"));
+  }
+  if (initErr) {
+    throw new Error(formatSupabaseWriteError(initErr, "la configuration des formules d'abonnement"));
+  }
+
+  const existingIds = new Set((existingRows || []).map((r: any) => String(r.id)));
+  const initialized = Boolean((initRow?.settings as any)?.initialized);
+
+  if (!initialized) {
+    const serverAndLocal = new Map<string, SubscriptionPlan>();
+    SUBSCRIPTION_PLANS.forEach((p) => serverAndLocal.set(p.id, p));
+    readLocalPlans().forEach((p) => {
+      if (p?.id && !serverAndLocal.has(p.id)) serverAndLocal.set(p.id, p);
+    });
+    const toSeed = Array.from(serverAndLocal.values()).filter(
+      (p) => (p.id === 'free' || p.id !== excludePlanId) && !existingIds.has(p.id)
+    );
+    if (toSeed.length > 0) {
+      await upsertPlanRowsToSupabase(toSeed);
+    }
+    return;
+  }
+
+  // 'free' plan cannot be deleted; self-heal if it was missing from an earlier unseeded upsert
+  if (!existingIds.has('free')) {
+    const freePlan = SUBSCRIPTION_PLANS.find((p) => p.id === 'free');
+    if (freePlan) {
+      await upsertPlanRowsToSupabase([freePlan]);
+    }
+  }
+}
+
 export const subscriptionService = {
   async getAllPlans(includeInactive = false, adminEmail?: string): Promise<SubscriptionPlan[]> {
     const ready = await ensureSupabaseReady();
@@ -404,41 +499,8 @@ export const subscriptionService = {
         );
       }
 
-      const basePlanPayload = {
-        id: cleanPlan.id,
-        name: cleanPlan.name,
-        price: cleanPlan.price,
-        credits: cleanPlan.credits,
-        validity_days: cleanPlan.validityDays,
-        is_single_use: Boolean(cleanPlan.isSingleUse),
-        is_active: Boolean(cleanPlan.isActive),
-        description: cleanPlan.description,
-        billing_cycle: cleanPlan.billingCycle,
-        features: cleanPlan.features,
-        is_highlighted: Boolean(cleanPlan.isHighlighted),
-        sort_order: cleanPlan.sortOrder || 1,
-        updated_at: new Date().toISOString(),
-      };
-
-      const { error } = await supabase.from('subscription_plans').upsert({
-        ...basePlanPayload,
-        external_payment_url: cleanPlan.externalPaymentUrl || null,
-      });
-      if (error) {
-        const msg = String(error.message || '').toLowerCase();
-        const isMissingOptionalCol =
-          error.code === '42703' ||
-          error.code === 'PGRST204' ||
-          msg.includes('external_payment_url');
-        if (isMissingOptionalCol) {
-          const retry = await supabase.from('subscription_plans').upsert(basePlanPayload);
-          if (retry.error) {
-            throw new Error(formatSupabaseWriteError(retry.error, "cette formule d'abonnement"));
-          }
-        } else {
-          throw new Error(formatSupabaseWriteError(error, "cette formule d'abonnement"));
-        }
-      }
+      await ensurePlansSeededInSupabase();
+      await upsertPlanRowsToSupabase([cleanPlan]);
 
       await saveExternalPaymentLink(
         'plans',
@@ -465,13 +527,19 @@ export const subscriptionService = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ adminEmail, plan: cleanPlan }),
       });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.ok && Array.isArray(json.plans)) {
-        writeLocalPlans(json.plans.filter((p: SubscriptionPlan) => p.isActive !== false));
-        return (json.plan || cleanPlan) as SubscriptionPlan;
-      }
+      await res.json().catch(() => null);
     } catch {
       // fallback local update below
+    }
+
+    if (ready && isSupabaseAvailable()) {
+      try {
+        const allRemote = await this.getAllPlans(true, adminEmail);
+        writeLocalPlans(allRemote.filter((p) => p.isActive !== false));
+        return allRemote.find((p) => p.id === cleanPlan.id) || cleanPlan;
+      } catch {
+        // fallback below
+      }
     }
 
     const current = readLocalPlans();
@@ -496,6 +564,8 @@ export const subscriptionService = {
         );
       }
 
+      await ensurePlansSeededInSupabase(planId);
+
       const { error } = await supabase.from('subscription_plans').delete().eq('id', planId);
       if (error) {
         throw new Error(formatSupabaseWriteError(error, "la suppression de cette formule"));
@@ -512,6 +582,14 @@ export const subscriptionService = {
         });
       } catch {
         // non-fatal
+      }
+
+      try {
+        const allRemote = await this.getAllPlans(true, adminEmail);
+        writeLocalPlans(allRemote.filter((p) => p.isActive !== false));
+        return;
+      } catch {
+        // fallback below
       }
     }
 
