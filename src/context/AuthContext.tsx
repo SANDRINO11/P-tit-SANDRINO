@@ -263,6 +263,12 @@ function formatSupabaseAuthError(err: unknown, fallbackMessage: string): string 
   const msg = String((err as any)?.message || err || '').trim();
   const lower = msg.toLowerCase();
   if (!msg) return fallbackMessage;
+  if (lower.includes('invalid path specified in request url')) {
+    return "L'URL Supabase configurée sur l'hébergeur contient un chemin invalide (ex. /rest/v1 ou /auth/v1). Définissez VITE_SUPABASE_URL exactement sous la forme https://votre-projet.supabase.co puis redéployez.";
+  }
+  if (lower.includes('invalid api key') || lower.includes('no api key found')) {
+    return "La clé publique Supabase (VITE_SUPABASE_ANON_KEY) est invalide ou incomplète dans les variables d'environnement Vercel.";
+  }
   if (lower.includes('invalid login credentials') || lower.includes('invalid credentials')) {
     return 'Adresse e-mail ou mot de passe incorrect.';
   }

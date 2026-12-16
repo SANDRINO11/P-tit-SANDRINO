@@ -517,31 +517,144 @@ let paymentDeclarationsStore: PaymentDeclaration[] = readPaymentDeclarationsStor
 
 let supabaseReachableCache: { url: string; reachable: boolean; checkedAt: number } | null = null;
 
+function stripWrappingQuotesAndSpaces(raw?: string): string {
+  return String(raw || '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .trim()
+    .replace(/^['"`]+|['"`]+$/g, '')
+    .trim();
+}
+
+function normalizeSupabaseUrlServer(raw?: string): string {
+  let cleaned = stripWrappingQuotesAndSpaces(raw);
+  if (!cleaned) return '';
+
+  const dashboardMatch = cleaned.match(/supabase\.com\/dashboard\/project\/([a-z0-9]+)/i);
+  if (dashboardMatch && dashboardMatch[1]) {
+    return `https://${dashboardMatch[1]}.supabase.co`;
+  }
+
+  if (!/^https?:\/\//i.test(cleaned) && cleaned.includes('.supabase.')) {
+    cleaned = `https://${cleaned.replace(/^\/+/, '')}`;
+  }
+
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.origin;
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return cleaned.replace(/\/+$/, '');
+}
+
+function normalizeSupabaseAnonKeyServer(raw?: string): string {
+  return stripWrappingQuotesAndSpaces(raw)
+    .replace(/^Bearer\s+/i, '')
+    .replace(/\s+/g, '');
+}
+
+function resolveSupabaseServerConfig(): { url: string; anonKey: string; configured: boolean } {
+  const rawUrl =
+    process.env.VITE_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    '';
+  const rawAnonKey =
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    '';
+  const url = normalizeSupabaseUrlServer(rawUrl);
+  const anonKey = normalizeSupabaseAnonKeyServer(rawAnonKey);
+  const configured = Boolean(
+    url &&
+      anonKey &&
+      /^https?:\/\/[^/]+/i.test(url) &&
+      !url.includes('your-project-id.supabase.co') &&
+      anonKey !== 'your-anon-key'
+  );
+  return { url, anonKey, configured };
+}
+
+function resolvePublicAppUrl(req?: express.Request): string | undefined {
+  const explicitAppUrl = stripWrappingQuotesAndSpaces(process.env.APP_URL);
+  if (explicitAppUrl && /^https?:\/\//i.test(explicitAppUrl)) {
+    return explicitAppUrl.replace(/\/+$/, '');
+  }
+
+  const vercelHost = stripWrappingQuotesAndSpaces(
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ||
+      process.env.VERCEL_BRANCH_URL ||
+      process.env.VERCEL_URL
+  );
+  if (vercelHost) {
+    const withProto = /^https?:\/\//i.test(vercelHost) ? vercelHost : `https://${vercelHost}`;
+    return withProto.replace(/\/+$/, '');
+  }
+
+  if (req) {
+    const fwdHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0]
+      .trim();
+    const fwdProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
+      .split(',')[0]
+      .trim();
+    if (
+      fwdHost &&
+      !fwdHost.startsWith('localhost') &&
+      !fwdHost.startsWith('127.0.0.1') &&
+      !fwdHost.startsWith('0.0.0.0')
+    ) {
+      return `${fwdProto === 'http' ? 'http' : 'https'}://${fwdHost}`.replace(/\/+$/, '');
+    }
+  }
+
+  return undefined;
+}
+
+function sanitizeHttpUrlServer(raw: unknown): string | undefined {
+  const clean = stripWrappingQuotesAndSpaces(String(raw || ''));
+  if (!clean) return undefined;
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return undefined;
+}
+
 async function isSupabaseServerReachable(
   supabaseUrl?: string,
   supabaseAnonKey?: string
 ): Promise<boolean> {
-  if (!supabaseUrl || supabaseUrl === 'https://your-project-id.supabase.co') {
+  const cleanUrl = normalizeSupabaseUrlServer(supabaseUrl);
+  const cleanKey = normalizeSupabaseAnonKeyServer(supabaseAnonKey);
+  if (!cleanUrl || cleanUrl.includes('your-project-id.supabase.co')) {
     return false;
   }
   const now = Date.now();
   if (
     supabaseReachableCache &&
-    supabaseReachableCache.url === supabaseUrl &&
+    supabaseReachableCache.url === cleanUrl &&
     now - supabaseReachableCache.checkedAt < 30_000
   ) {
     return supabaseReachableCache.reachable;
   }
   try {
-    const res = await fetch(`${supabaseUrl}/auth/v1/health`, {
-      headers: supabaseAnonKey ? { apikey: supabaseAnonKey } : undefined,
+    const res = await fetch(`${cleanUrl}/auth/v1/health`, {
+      headers: cleanKey ? { apikey: cleanKey } : undefined,
       signal: AbortSignal.timeout(3000),
     });
     const reachable = res.status < 500;
-    supabaseReachableCache = { url: supabaseUrl, reachable, checkedAt: now };
+    supabaseReachableCache = { url: cleanUrl, reachable, checkedAt: now };
     return reachable;
   } catch {
-    supabaseReachableCache = { url: supabaseUrl, reachable: false, checkedAt: now };
+    supabaseReachableCache = { url: cleanUrl, reachable: false, checkedAt: now };
     return false;
   }
 }
@@ -641,13 +754,8 @@ export async function createServerApp(): Promise<express.Express> {
   });
 
   app.get('/api/supabase-status', async (req, res) => {
-    const supabaseUrl = process.env.VITE_SUPABASE_URL?.trim();
-    const supabaseAnonKey = process.env.VITE_SUPABASE_ANON_KEY?.trim();
-    const configured = Boolean(
-      supabaseUrl &&
-        supabaseAnonKey &&
-        supabaseUrl !== 'https://your-project-id.supabase.co'
-    );
+    const { url: supabaseUrl, anonKey: supabaseAnonKey, configured } =
+      resolveSupabaseServerConfig();
     const shouldProbe = req.query.probe === '1';
     const reachable = configured
       ? shouldProbe
@@ -682,32 +790,19 @@ export async function createServerApp(): Promise<express.Express> {
       return;
     }
 
-    const sanitizeHttpUrl = (raw: unknown): string | undefined => {
-      const clean = String(raw || '').trim();
-      if (!clean) return undefined;
-      try {
-        const parsed = new URL(clean);
-        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-          return parsed.toString();
-        }
-      } catch {
-        // ignore invalid URL
-      }
-      return undefined;
-    };
-
     const sanitizePreviewImageUrl = (raw: unknown): string | undefined => {
       const clean = String(raw || '').trim();
       if (!clean) return undefined;
       if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(clean)) {
         return clean;
       }
-      return sanitizeHttpUrl(clean);
+      return sanitizeHttpUrlServer(clean);
     };
 
     const sanitizedProducts = items.map((item: any) => {
       if (!item || typeof item !== 'object') return item;
-      const safeVideoUrl = sanitizeHttpUrl(item.explanationVideoUrl);
+      const safeVideoUrl = sanitizeHttpUrlServer(item.explanationVideoUrl);
+      const safeExternalPaymentUrl = sanitizeHttpUrlServer(item.externalPaymentUrl);
       const rawPages = Array.isArray(item.previewPages) ? item.previewPages : [];
       const seenPageNums = new Set<number>();
       const safePreviewPages = rawPages
@@ -735,6 +830,7 @@ export async function createServerApp(): Promise<express.Express> {
       return {
         ...item,
         explanationVideoUrl: safeVideoUrl,
+        externalPaymentUrl: safeExternalPaymentUrl,
         previewPages: safePreviewPages.length > 0 ? safePreviewPages : undefined,
       };
     });
@@ -762,19 +858,13 @@ export async function createServerApp(): Promise<express.Express> {
     }
     const sanitizedServices = items.map((item: any) => {
       if (!item || typeof item !== 'object') return item;
-      const rawWa = String(item.whatsappGroupLink || '').trim();
-      let safeWa: string | undefined;
-      if (rawWa) {
-        try {
-          const parsed = new URL(rawWa);
-          if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-            safeWa = parsed.toString();
-          }
-        } catch {
-          // ignore malformed URL
-        }
-      }
-      return { ...item, whatsappGroupLink: safeWa };
+      const safeWa = sanitizeHttpUrlServer(item.whatsappGroupLink);
+      const safeExternalPaymentUrl = sanitizeHttpUrlServer(item.externalPaymentUrl);
+      return {
+        ...item,
+        whatsappGroupLink: safeWa,
+        externalPaymentUrl: safeExternalPaymentUrl,
+      };
     });
     catalogStore = { ...catalogStore, services: sanitizedServices };
     writeCatalogStore(catalogStore);
@@ -5440,7 +5530,7 @@ export async function createServerApp(): Promise<express.Express> {
       rawContact && rawContact.toLowerCase() !== 'petitsandrino1@gmail.com'
         ? rawContact
         : 'contact@sandrino.tg';
-    const appUrl = process.env.APP_URL?.trim() || 'http://localhost:3000';
+    const appUrl = resolvePublicAppUrl(req) || 'http://localhost:3000';
 
     const safeCustomerName = escapeHtmlServer(String(customerName || 'Membre SANDRINO'));
     const safeOrderNumber = escapeHtmlServer(String(orderNumber));
@@ -6878,13 +6968,11 @@ export async function createServerApp(): Promise<express.Express> {
       res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
       return;
     }
-    const supabaseUrl = process.env.VITE_SUPABASE_URL;
-    const supabaseAnonKey = process.env.VITE_SUPABASE_ANON_KEY;
-    const supabaseConfigured = Boolean(
-      supabaseUrl &&
-        supabaseAnonKey &&
-        supabaseUrl !== 'https://your-project-id.supabase.co'
-    );
+    const {
+      url: supabaseUrl,
+      anonKey: supabaseAnonKey,
+      configured: supabaseConfigured,
+    } = resolveSupabaseServerConfig();
     const supabaseReachable = supabaseConfigured
       ? await isSupabaseServerReachable(supabaseUrl, supabaseAnonKey)
       : false;
@@ -6898,6 +6986,7 @@ export async function createServerApp(): Promise<express.Express> {
         configured: supabaseConfigured,
         reachable: supabaseReachable,
       },
+      resolvedAppUrl: resolvePublicAppUrl(req),
     });
     res.set('Cache-Control', 'no-store');
     res.json({ ok: true, audit });

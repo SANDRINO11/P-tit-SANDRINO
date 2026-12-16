@@ -5,7 +5,7 @@ import {
   ensureSupabaseReady,
   formatSupabaseWriteError,
 } from './supabase';
-import { Service, SERVICES } from '../types/sandrino';
+import { Service, SERVICES, sanitizeExternalPaymentUrl } from '../types/sandrino';
 
 const LOCAL_SERVICES_KEY = 'sandrino_services_catalog';
 
@@ -219,6 +219,10 @@ export const serviceService = {
   },
 
   async saveService(service: Service, adminEmail = 'petitsandrino1@gmail.com'): Promise<Service> {
+    const cleanService: Service = {
+      ...service,
+      externalPaymentUrl: sanitizeExternalPaymentUrl(service.externalPaymentUrl),
+    };
     const ready = await ensureSupabaseReady(true);
 
     if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
@@ -226,10 +230,10 @@ export const serviceService = {
     }
 
     const current = ready && isSupabaseAvailable() ? await this.getAllServices() : readLocalServices();
-    const exists = current.some((s) => s.id === service.id);
+    const exists = current.some((s) => s.id === cleanService.id);
     const updated = exists
-      ? current.map((s) => (s.id === service.id ? service : s))
-      : [service, ...current];
+      ? current.map((s) => (s.id === cleanService.id ? cleanService : s))
+      : [cleanService, ...current];
 
     if (ready && isSupabaseAvailable()) {
       const { error } = await supabase.from('payment_settings').upsert({
@@ -246,7 +250,7 @@ export const serviceService = {
     writeLocalServices(updated);
     syncServicesToServer(updated, adminEmail).catch(() => {});
 
-    return service;
+    return cleanService;
   },
 
   async deleteService(serviceId: string, adminEmail = 'petitsandrino1@gmail.com'): Promise<void> {

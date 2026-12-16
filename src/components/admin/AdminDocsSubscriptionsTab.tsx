@@ -6,6 +6,7 @@ import {
   Clock,
   Coins,
   Crown,
+  Globe,
   History,
   Loader2,
   Plus,
@@ -19,6 +20,7 @@ import {
   AdminDocsSubscriptionsOverview,
   MemberCreditAccount,
   SubscriptionPlan,
+  sanitizeExternalPaymentUrl,
 } from '../../types/sandrino';
 import { subscriptionService } from '../../lib/subscriptionService';
 import { adminService, MemberProfile } from '../../lib/adminService';
@@ -50,6 +52,7 @@ export const AdminDocsSubscriptionsTab = ({
     credits: 10,
     validityDays: 30,
     description: '',
+    externalPaymentUrl: '',
     isHighlighted: false,
   });
 
@@ -98,9 +101,20 @@ export const AdminDocsSubscriptionsTab = ({
   const handleSavePlan = async (planId: string) => {
     const draft = draftPlans[planId];
     if (!draft) return;
+    const rawPayUrl = String(draft.externalPaymentUrl || '').trim();
+    const safePayUrl = rawPayUrl ? sanitizeExternalPaymentUrl(rawPayUrl) : undefined;
+    if (rawPayUrl && !safePayUrl) {
+      onNotifyError(
+        'Le lien de paiement hors du Togo doit être une URL valide commençant par http:// ou https://.'
+      );
+      return;
+    }
     setSavingPlanId(planId);
     try {
-      const saved = await subscriptionService.savePlan(draft, adminUser.email);
+      const saved = await subscriptionService.savePlan(
+        { ...draft, externalPaymentUrl: safePayUrl },
+        adminUser.email
+      );
       setOverview((prev) =>
         prev
           ? {
@@ -169,6 +183,15 @@ export const AdminDocsSubscriptionsTab = ({
       '-' +
       Date.now().toString(36).slice(-4);
 
+    const rawNewPayUrl = newPlan.externalPaymentUrl.trim();
+    const safeNewPayUrl = rawNewPayUrl ? sanitizeExternalPaymentUrl(rawNewPayUrl) : undefined;
+    if (rawNewPayUrl && !safeNewPayUrl) {
+      onNotifyError(
+        'Le lien de paiement hors du Togo doit être une URL valide commençant par http:// ou https://.'
+      );
+      return;
+    }
+
     setSavingPlanId(slug);
     try {
       const created = await subscriptionService.savePlan(
@@ -191,6 +214,7 @@ export const AdminDocsSubscriptionsTab = ({
           ],
           isHighlighted: newPlan.isHighlighted,
           sortOrder: (overview?.plans.length || 4) + 1,
+          externalPaymentUrl: safeNewPayUrl,
         },
         adminUser.email
       );
@@ -215,6 +239,7 @@ export const AdminDocsSubscriptionsTab = ({
         credits: 10,
         validityDays: 30,
         description: '',
+        externalPaymentUrl: '',
         isHighlighted: false,
       });
       onNotifySuccess(`Nouvelle formule « ${created.name} » créée.`);
@@ -492,13 +517,27 @@ export const AdminDocsSubscriptionsTab = ({
                   className="w-full px-3 py-2.5 rounded-xl bg-white text-brand-navy font-mono"
                 />
               </div>
-              <div className="sm:col-span-2 lg:col-span-4">
+              <div className="sm:col-span-2 lg:col-span-2">
                 <label className="block font-bold text-slate-300 mb-1">Description</label>
                 <input
                   type="text"
                   value={newPlan.description}
                   onChange={(e) => setNewPlan({ ...newPlan, description: e.target.value })}
                   placeholder="Description courte affichée aux membres..."
+                  className="w-full px-3 py-2.5 rounded-xl bg-white text-brand-navy"
+                />
+              </div>
+              <div className="sm:col-span-2 lg:col-span-2">
+                <label className="block font-bold text-slate-300 mb-1">
+                  Lien de paiement hors du Togo (facultatif)
+                </label>
+                <input
+                  type="url"
+                  value={newPlan.externalPaymentUrl}
+                  onChange={(e) =>
+                    setNewPlan({ ...newPlan, externalPaymentUrl: e.target.value })
+                  }
+                  placeholder="https://pay.exemple.com/abonnement"
                   className="w-full px-3 py-2.5 rounded-xl bg-white text-brand-navy"
                 />
               </div>
@@ -622,6 +661,26 @@ export const AdminDocsSubscriptionsTab = ({
                       />
                     </div>
                   </div>
+
+                  {(draft.id !== 'free' || draft.price > 0 || draft.externalPaymentUrl) && (
+                    <div>
+                      <label className="font-bold text-brand-navy/70 flex items-center gap-1.5 mb-1">
+                        <Globe size={12} className="text-brand-green" />
+                        Lien de paiement hors du Togo (facultatif)
+                      </label>
+                      <input
+                        type="url"
+                        value={draft.externalPaymentUrl || ''}
+                        onChange={(e) =>
+                          handlePlanFieldChange(plan.id, {
+                            externalPaymentUrl: e.target.value,
+                          })
+                        }
+                        placeholder="https://pay.exemple.com/formule"
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-brand-grey text-brand-navy"
+                      />
+                    </div>
+                  )}
 
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                     <label className="inline-flex items-center gap-2 text-brand-navy/75 cursor-pointer">

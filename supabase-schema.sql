@@ -170,6 +170,7 @@ create table if not exists public.products (
   file_name text,
   file_size bigint,
   explanation_video_url text,
+  external_payment_url text,
   preview_pages jsonb default '[]'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -177,6 +178,7 @@ create table if not exists public.products (
 
 alter table public.products
   add column if not exists explanation_video_url text,
+  add column if not exists external_payment_url text,
   add column if not exists preview_pages jsonb default '[]'::jsonb;
 
 -- 12. SUBSCRIPTION PLANS (Tarifs et avantages configurables par l'admin)
@@ -809,7 +811,8 @@ alter table public.subscription_plans
   add column if not exists validity_days integer,
   add column if not exists is_single_use boolean not null default false,
   add column if not exists is_active boolean not null default true,
-  add column if not exists description text not null default '';
+  add column if not exists description text not null default '',
+  add column if not exists external_payment_url text;
 
 create table if not exists public.member_credit_accounts (
   user_id uuid references auth.users(id) on delete cascade primary key,

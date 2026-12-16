@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, BookOpen, CheckCircle2, FileText, Loader2, PlayCircle, ShieldCheck, ShoppingBag } from 'lucide-react';
-import { Product } from '../types/sandrino';
+import { ArrowLeft, BookOpen, CheckCircle2, ExternalLink, FileText, Globe, Loader2, PlayCircle, ShieldCheck, ShoppingBag } from 'lucide-react';
+import { Product, sanitizeExternalPaymentUrl } from '../types/sandrino';
 import { productService } from '../lib/productService';
 import { resolveMediaUrl } from '../lib/mediaAssets';
 import { Button } from '../components/ui/Button';
@@ -59,6 +59,7 @@ export const ProductDetail = () => {
   }
 
   const hasSafeVideo = Boolean(sanitizeExternalVideoUrl(product.explanationVideoUrl));
+  const safeExternalPayUrl = sanitizeExternalPaymentUrl(product.externalPaymentUrl);
 
   return (
     <>
@@ -203,6 +204,19 @@ export const ProductDetail = () => {
                   </Button>
                 </Link>
 
+                {safeExternalPayUrl && (
+                  <a
+                    href={safeExternalPayUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-center gap-2 w-full h-12 px-4 rounded-2xl bg-brand-navy hover:bg-brand-navy/90 text-white text-xs sm:text-sm font-extrabold uppercase tracking-wider transition-colors whitespace-nowrap"
+                  >
+                    <Globe size={16} className="text-emerald-400 shrink-0" />
+                    Hors du Togo : Payer en ligne
+                    <ExternalLink size={14} className="shrink-0" />
+                  </a>
+                )}
+
                 <Link to="/contact" className="block">
                   <Button variant="outline" size="md" className="w-full rounded-xl text-xs font-bold">
                     Poser une question avant achat
@@ -213,7 +227,9 @@ export const ProductDetail = () => {
               <div className="pt-4 border-t border-brand-grey flex items-start gap-3 text-xs text-brand-navy/60">
                 <ShieldCheck size={18} className="text-brand-green shrink-0 mt-0.5" />
                 <p>
-                  Règlement sécurisé par T-Money (Mixx by Yas) ou Moov Money. Téléchargement débloqué dans votre espace membre dès validation.
+                  {safeExternalPayUrl
+                    ? 'Règlement sécurisé par T-Money (Mixx by Yas), Moov Money ou par lien international hors du Togo. Téléchargement débloqué dès validation.'
+                    : 'Règlement sécurisé par T-Money (Mixx by Yas) ou Moov Money. Téléchargement débloqué dans votre espace membre dès validation.'}
                 </p>
               </div>
             </div>

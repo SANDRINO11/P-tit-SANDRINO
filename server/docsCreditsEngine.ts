@@ -11,6 +11,7 @@ import {
   PendingSubscriptionOrder,
   SUBSCRIPTION_PLANS,
   SubscriptionPlan,
+  sanitizeExternalPaymentUrl,
 } from '../src/types/sandrino.js';
 
 const CREDITS_STORE_FILE = resolveDataFilePath('.sandrino-docs-credits.json');
@@ -391,6 +392,10 @@ export function upsertPlan(planInput: Partial<SubscriptionPlan> & { id: string; 
         ? planInput.isHighlighted
         : existing?.isHighlighted || false,
     sortOrder: Number(planInput.sortOrder ?? existing?.sortOrder ?? store.plans.length + 1),
+    externalPaymentUrl:
+      planInput.externalPaymentUrl !== undefined
+        ? sanitizeExternalPaymentUrl(planInput.externalPaymentUrl)
+        : sanitizeExternalPaymentUrl(existing?.externalPaymentUrl),
   };
 
   store.plans = existing

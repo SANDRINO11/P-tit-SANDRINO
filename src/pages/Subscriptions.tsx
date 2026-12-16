@@ -7,9 +7,11 @@ import {
   Clock,
   Coins,
   Crown,
+  ExternalLink,
   FileCheck2,
   FileText,
   Gift,
+  Globe,
   Handshake,
   Loader2,
   ShieldCheck,
@@ -24,6 +26,7 @@ import {
   MemberLoyaltyDiscount,
   SUBSCRIPTION_PLANS,
   SubscriptionPlan,
+  sanitizeExternalPaymentUrl,
 } from '../types/sandrino';
 import { Button } from '../components/ui/Button';
 import { PageBanner } from '../components/ui/PageBanner';
@@ -388,7 +391,7 @@ export const Subscriptions = () => {
                       </ul>
                     </div>
 
-                    <div className="pt-6 mt-6">
+                    <div className="pt-6 mt-6 space-y-2.5">
                       {isFree ? (
                         freeAlreadyConsumed ? (
                           <div className="w-full py-3 px-4 rounded-2xl bg-brand-grey text-brand-navy/65 text-xs font-bold text-center">
@@ -407,16 +410,38 @@ export const Subscriptions = () => {
                           </Link>
                         )
                       ) : (
-                        <Link to={`/checkout?type=subscription&id=${encodeURIComponent(plan.id)}`}>
-                          <Button
-                            variant="secondary"
-                            size="md"
-                            className="w-full rounded-2xl text-xs font-black uppercase tracking-wide"
-                          >
-                            Choisir cette formule
-                            <ArrowRight size={14} className="ml-1.5" />
-                          </Button>
-                        </Link>
+                        <>
+                          <Link to={`/checkout?type=subscription&id=${encodeURIComponent(plan.id)}`} className="block">
+                            <Button
+                              variant="secondary"
+                              size="md"
+                              className="w-full rounded-2xl text-xs font-black uppercase tracking-wide"
+                            >
+                              Choisir cette formule
+                              <ArrowRight size={14} className="ml-1.5" />
+                            </Button>
+                          </Link>
+                          {(() => {
+                            const safePlanPayUrl = sanitizeExternalPaymentUrl(plan.externalPaymentUrl);
+                            if (!safePlanPayUrl) return null;
+                            return (
+                              <a
+                                href={safePlanPayUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={`flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-2xl text-xs font-extrabold transition-colors whitespace-nowrap border ${
+                                  isHighlighted
+                                    ? 'bg-white/10 hover:bg-white/20 text-white border-white/20'
+                                    : 'bg-emerald-50 hover:bg-emerald-100 text-brand-navy border-emerald-200'
+                                }`}
+                              >
+                                <Globe size={14} className="text-brand-green shrink-0" />
+                                Hors du Togo : Payer en ligne
+                                <ExternalLink size={13} className="shrink-0" />
+                              </a>
+                            );
+                          })()}
+                        </>
                       )}
                     </div>
                   </div>
@@ -433,9 +458,9 @@ export const Subscriptions = () => {
                 Activation sécurisée par validation réelle
               </h3>
               <p className="leading-relaxed">
-                Les paiements des formules payantes s&apos;effectuent manuellement via{' '}
-                <strong>Flooz Togo</strong> ou <strong>Mixx by Yas Togo</strong> sur la page de confirmation.
-                Votre demande passe en attente puis votre abonnement et vos crédits sont activés dès vérification du transfert par l&apos;administration SANDRINO.
+                Les paiements des formules payantes s&apos;effectuent via{' '}
+                <strong>Flooz Togo</strong>, <strong>Mixx by Yas Togo</strong> ou via le lien de paiement international (pour les clients situés hors du Togo).
+                Votre abonnement et vos crédits sont activés dès confirmation par l&apos;administration SANDRINO.
               </p>
             </div>
             <div className="space-y-2">

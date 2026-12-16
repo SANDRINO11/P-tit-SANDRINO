@@ -1,13 +1,58 @@
 import { createClient } from '@supabase/supabase-js';
 
-let activeSupabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-let activeSupabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+export function normalizeSupabaseUrl(raw: unknown): string {
+  const cleaned = String(raw ?? '')
+    .trim()
+    .replace(/^[\s"'`\u200B-\u200D\uFEFF]+|[\s"'`\u200B-\u200D\uFEFF]+$/g, '');
+  if (!cleaned) return '';
 
-export let isSupabaseConfigured = Boolean(
-  activeSupabaseUrl &&
-  activeSupabaseAnonKey &&
-  activeSupabaseUrl !== 'https://your-project-id.supabase.co'
-);
+  const lower = cleaned.toLowerCase();
+  if (
+    lower.includes('your-project-id.supabase.co') ||
+    lower === 'placeholder' ||
+    lower === 'https://placeholder.supabase.co'
+  ) {
+    return '';
+  }
+
+  // Si l'utilisateur a collé l'URL du tableau de bord (supabase.com/dashboard/project/<ref>)
+  const dashboardMatch = cleaned.match(
+    /(?:supabase\.com|app\.supabase\.com)\/(?:dashboard\/)?project\/([a-z0-9]{12,40})/i
+  );
+  if (dashboardMatch?.[1]) {
+    return `https://${dashboardMatch[1]}.supabase.co`;
+  }
+
+  const withProtocol = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
+  try {
+    const parsed = new URL(withProtocol);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return '';
+    }
+    return parsed.origin;
+  } catch {
+    return '';
+  }
+}
+
+export function normalizeSupabaseAnonKey(raw: unknown): string {
+  const cleaned = String(raw ?? '')
+    .trim()
+    .replace(/^[\s"'`\u200B-\u200D\uFEFF]+|[\s"'`\u200B-\u200D\uFEFF]+$/g, '')
+    .replace(/^bearer\s+/i, '')
+    .replace(/[\r\n\s]+/g, '');
+  if (!cleaned) return '';
+  const lower = cleaned.toLowerCase();
+  if (lower === 'placeholder' || lower.includes('your-anon-key')) {
+    return '';
+  }
+  return cleaned;
+}
+
+let activeSupabaseUrl = normalizeSupabaseUrl(import.meta.env.VITE_SUPABASE_URL);
+let activeSupabaseAnonKey = normalizeSupabaseAnonKey(import.meta.env.VITE_SUPABASE_ANON_KEY);
+
+export let isSupabaseConfigured = Boolean(activeSupabaseUrl && activeSupabaseAnonKey);
 
 const fastFetch: typeof fetch = (input, init = {}) => {
   if (init.signal) {
@@ -83,9 +128,11 @@ export async function checkSupabaseHealth(forceRetry = false): Promise<boolean> 
         return res.json();
       })
       .then((json) => {
-        if (json?.configured && json?.publicConfig?.url && json?.publicConfig?.anonKey) {
-          activeSupabaseUrl = json.publicConfig.url;
-          activeSupabaseAnonKey = json.publicConfig.anonKey;
+        const cleanUrl = normalizeSupabaseUrl(json?.publicConfig?.url);
+        const cleanKey = normalizeSupabaseAnonKey(json?.publicConfig?.anonKey);
+        if (json?.configured && cleanUrl && cleanKey) {
+          activeSupabaseUrl = cleanUrl;
+          activeSupabaseAnonKey = cleanKey;
           if (!runtimeHydrated) {
             supabase = createClient(activeSupabaseUrl, activeSupabaseAnonKey, {
               global: { fetch: fastFetch },

@@ -19,7 +19,12 @@ import {
   SUBSCRIPTION_PLANS,
   SubscriptionPlan,
   UserSubscription,
+  sanitizeExternalPaymentUrl,
 } from '../types/sandrino';
+import {
+  fetchExternalPaymentLinks,
+  saveExternalPaymentLink,
+} from './externalPaymentStore';
 
 const LOCAL_PLANS_KEY = 'sandrino_subscription_plans_v2';
 const PLANS_INIT_SETTINGS_ID = 'subscription_plans_initialized';
@@ -56,7 +61,7 @@ function dispatchCreditsUpdated(): void {
   }
 }
 
-function mapPlanRow(row: any): SubscriptionPlan {
+function mapPlanRow(row: any, extraPlanLinks?: Record<string, string>): SubscriptionPlan {
   return {
     id: row.id,
     name: row.name,
@@ -73,6 +78,9 @@ function mapPlanRow(row: any): SubscriptionPlan {
     features: Array.isArray(row.features) ? row.features : [],
     isHighlighted: Boolean(row.is_highlighted),
     sortOrder: Number(row.sort_order) || 1,
+    externalPaymentUrl: sanitizeExternalPaymentUrl(
+      row.external_payment_url || extraPlanLinks?.[row.id]
+    ),
   };
 }
 
@@ -332,7 +340,7 @@ export const subscriptionService = {
 
     if (ready && isSupabaseAvailable()) {
       try {
-        const [{ data, error }, { data: initRow }] = await Promise.all([
+        const [{ data, error }, { data: initRow }, extraLinks] = await Promise.all([
           supabase
             .from('subscription_plans')
             .select('*')
@@ -342,11 +350,12 @@ export const subscriptionService = {
             .select('settings')
             .eq('id', PLANS_INIT_SETTINGS_ID)
             .maybeSingle(),
+          fetchExternalPaymentLinks(),
         ]);
 
         const initialized = Boolean((initRow?.settings as any)?.initialized);
         if (!error && Array.isArray(data) && (data.length > 0 || initialized)) {
-          const mapped = data.map(mapPlanRow);
+          const mapped = data.map((row) => mapPlanRow(row, extraLinks.plans));
           writeLocalPlans(mapped.filter((p) => p.isActive !== false));
           return includeInactive ? mapped : mapped.filter((p) => p.isActive !== false);
         }
@@ -382,6 +391,10 @@ export const subscriptionService = {
   },
 
   async savePlan(plan: SubscriptionPlan, adminEmail: string): Promise<SubscriptionPlan> {
+    const cleanPlan: SubscriptionPlan = {
+      ...plan,
+      externalPaymentUrl: sanitizeExternalPaymentUrl(plan.externalPaymentUrl),
+    };
     const ready = await ensureSupabaseReady(true);
 
     if (isSupabaseConfigured) {
@@ -391,24 +404,48 @@ export const subscriptionService = {
         );
       }
 
-      const { error } = await supabase.from('subscription_plans').upsert({
-        id: plan.id,
-        name: plan.name,
-        price: plan.price,
-        credits: plan.credits,
-        validity_days: plan.validityDays,
-        is_single_use: Boolean(plan.isSingleUse),
-        is_active: Boolean(plan.isActive),
-        description: plan.description,
-        billing_cycle: plan.billingCycle,
-        features: plan.features,
-        is_highlighted: Boolean(plan.isHighlighted),
-        sort_order: plan.sortOrder || 1,
+      const basePlanPayload = {
+        id: cleanPlan.id,
+        name: cleanPlan.name,
+        price: cleanPlan.price,
+        credits: cleanPlan.credits,
+        validity_days: cleanPlan.validityDays,
+        is_single_use: Boolean(cleanPlan.isSingleUse),
+        is_active: Boolean(cleanPlan.isActive),
+        description: cleanPlan.description,
+        billing_cycle: cleanPlan.billingCycle,
+        features: cleanPlan.features,
+        is_highlighted: Boolean(cleanPlan.isHighlighted),
+        sort_order: cleanPlan.sortOrder || 1,
         updated_at: new Date().toISOString(),
+      };
+
+      const { error } = await supabase.from('subscription_plans').upsert({
+        ...basePlanPayload,
+        external_payment_url: cleanPlan.externalPaymentUrl || null,
       });
       if (error) {
-        throw new Error(formatSupabaseWriteError(error, "cette formule d'abonnement"));
+        const msg = String(error.message || '').toLowerCase();
+        const isMissingOptionalCol =
+          error.code === '42703' ||
+          error.code === 'PGRST204' ||
+          msg.includes('external_payment_url');
+        if (isMissingOptionalCol) {
+          const retry = await supabase.from('subscription_plans').upsert(basePlanPayload);
+          if (retry.error) {
+            throw new Error(formatSupabaseWriteError(retry.error, "cette formule d'abonnement"));
+          }
+        } else {
+          throw new Error(formatSupabaseWriteError(error, "cette formule d'abonnement"));
+        }
       }
+
+      await saveExternalPaymentLink(
+        'plans',
+        cleanPlan.id,
+        cleanPlan.externalPaymentUrl,
+        adminEmail
+      );
 
       try {
         await supabase.from('payment_settings').upsert({
@@ -426,22 +463,24 @@ export const subscriptionService = {
       const res = await fetch('/api/admin/subscription-plans', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ adminEmail, plan }),
+        body: JSON.stringify({ adminEmail, plan: cleanPlan }),
       });
       const json = await res.json().catch(() => null);
       if (res.ok && json?.ok && Array.isArray(json.plans)) {
         writeLocalPlans(json.plans.filter((p: SubscriptionPlan) => p.isActive !== false));
-        return (json.plan || plan) as SubscriptionPlan;
+        return (json.plan || cleanPlan) as SubscriptionPlan;
       }
     } catch {
       // fallback local update below
     }
 
     const current = readLocalPlans();
-    const exists = current.some((p) => p.id === plan.id);
-    const updated = exists ? current.map((p) => (p.id === plan.id ? plan : p)) : [...current, plan];
+    const exists = current.some((p) => p.id === cleanPlan.id);
+    const updated = exists
+      ? current.map((p) => (p.id === cleanPlan.id ? cleanPlan : p))
+      : [...current, cleanPlan];
     writeLocalPlans(updated.filter((p) => p.isActive !== false));
-    return plan;
+    return cleanPlan;
   },
 
   async deletePlan(planId: string, adminEmail: string): Promise<void> {
@@ -461,6 +500,8 @@ export const subscriptionService = {
       if (error) {
         throw new Error(formatSupabaseWriteError(error, "la suppression de cette formule"));
       }
+
+      await saveExternalPaymentLink('plans', planId, undefined, adminEmail);
 
       try {
         await supabase.from('payment_settings').upsert({

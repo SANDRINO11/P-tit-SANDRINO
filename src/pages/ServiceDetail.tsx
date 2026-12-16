@@ -9,8 +9,9 @@ import {
   Briefcase,
   MessageCircle,
   ExternalLink,
+  Globe,
 } from 'lucide-react';
-import { Service } from '../types/sandrino';
+import { Service, sanitizeExternalPaymentUrl } from '../types/sandrino';
 import { serviceService } from '../lib/serviceService';
 import { deliveryService } from '../lib/deliveryService';
 import { useAuth } from '../context/AuthContext';
@@ -86,6 +87,7 @@ export const ServiceDetail = () => {
   }
 
   const safeWhatsAppUrl = sanitizeExternalHttpUrl(service.whatsappGroupLink);
+  const safeExternalPayUrl = sanitizeExternalPaymentUrl(service.externalPaymentUrl);
 
   return (
     <>
@@ -226,6 +228,19 @@ export const ServiceDetail = () => {
                     Réserver cette prestation
                   </Button>
                 </Link>
+
+                {safeExternalPayUrl && (
+                  <a
+                    href={safeExternalPayUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-center gap-2 w-full h-12 px-4 rounded-2xl bg-brand-navy hover:bg-brand-navy/90 text-white text-xs sm:text-sm font-extrabold uppercase tracking-wider transition-colors whitespace-nowrap"
+                  >
+                    <Globe size={16} className="text-emerald-400 shrink-0" />
+                    Hors du Togo : Payer en ligne
+                    <ExternalLink size={14} className="shrink-0" />
+                  </a>
+                )}
 
                 <Link to="/contact" className="block">
                   <Button variant="outline" size="md" className="w-full rounded-xl text-xs font-bold">

@@ -5,7 +5,11 @@ import {
   ensureSupabaseReady,
   formatSupabaseWriteError,
 } from './supabase';
-import { Product, PRODUCTS } from '../types/sandrino';
+import { Product, PRODUCTS, sanitizeExternalPaymentUrl } from '../types/sandrino';
+import {
+  fetchExternalPaymentLinks,
+  saveExternalPaymentLink,
+} from './externalPaymentStore';
 
 const LOCAL_PRODUCTS_KEY = 'sandrino_products_catalog';
 
@@ -155,10 +159,13 @@ export const productService = {
 
     if (ready && isSupabaseAvailable()) {
       try {
-        const { data, error } = await supabase
-          .from('products')
-          .select('*')
-          .order('created_at', { ascending: false });
+        const [{ data, error }, extraLinks] = await Promise.all([
+          supabase
+            .from('products')
+            .select('*')
+            .order('created_at', { ascending: false }),
+          fetchExternalPaymentLinks(),
+        ]);
 
         if (!error && Array.isArray(data)) {
           const mapped: Product[] = data.map((p: any) => ({
@@ -177,6 +184,9 @@ export const productService = {
             fileName: p.file_name || undefined,
             fileSize: p.file_size ? Number(p.file_size) : undefined,
             explanationVideoUrl: p.explanation_video_url || undefined,
+            externalPaymentUrl: sanitizeExternalPaymentUrl(
+              p.external_payment_url || extraLinks.products[p.id]
+            ),
             previewPages: Array.isArray(p.preview_pages) ? p.preview_pages : undefined,
           }));
           writeLocalProducts(mapped);
@@ -319,6 +329,10 @@ export const productService = {
   },
 
   async saveProduct(product: Product, adminEmail = 'petitsandrino1@gmail.com'): Promise<Product> {
+    const cleanProduct: Product = {
+      ...product,
+      externalPaymentUrl: sanitizeExternalPaymentUrl(product.externalPaymentUrl),
+    };
     const ready = await ensureSupabaseReady(true);
 
     if (isSupabaseConfigured && (!ready || !isSupabaseAvailable())) {
@@ -327,26 +341,27 @@ export const productService = {
 
     if (ready && isSupabaseAvailable()) {
       const basePayload = {
-        id: product.id,
-        name: product.name,
-        category: product.category,
-        short_description: product.shortDescription,
-        full_description: product.fullDescription,
-        price: product.price,
-        image: product.image,
-        format: product.format,
-        what_will_you_learn: product.whatWillYouLearn,
-        advantages: product.advantages,
-        file_url: product.fileUrl || null,
-        file_path: product.filePath || null,
-        file_name: product.fileName || null,
-        file_size: product.fileSize || null,
+        id: cleanProduct.id,
+        name: cleanProduct.name,
+        category: cleanProduct.category,
+        short_description: cleanProduct.shortDescription,
+        full_description: cleanProduct.fullDescription,
+        price: cleanProduct.price,
+        image: cleanProduct.image,
+        format: cleanProduct.format,
+        what_will_you_learn: cleanProduct.whatWillYouLearn,
+        advantages: cleanProduct.advantages,
+        file_url: cleanProduct.fileUrl || null,
+        file_path: cleanProduct.filePath || null,
+        file_name: cleanProduct.fileName || null,
+        file_size: cleanProduct.fileSize || null,
         updated_at: new Date().toISOString(),
       };
       const { error } = await supabase.from('products').upsert({
         ...basePayload,
-        explanation_video_url: product.explanationVideoUrl || null,
-        preview_pages: product.previewPages || [],
+        explanation_video_url: cleanProduct.explanationVideoUrl || null,
+        external_payment_url: cleanProduct.externalPaymentUrl || null,
+        preview_pages: cleanProduct.previewPages || [],
       });
       if (error) {
         const msg = String(error.message || '').toLowerCase();
@@ -354,6 +369,7 @@ export const productService = {
           error.code === '42703' ||
           error.code === 'PGRST204' ||
           msg.includes('explanation_video_url') ||
+          msg.includes('external_payment_url') ||
           msg.includes('preview_pages');
         if (isMissingOptionalCol) {
           const retry = await supabase.from('products').upsert(basePayload);
@@ -364,16 +380,25 @@ export const productService = {
           throw new Error(formatSupabaseWriteError(error, 'ce produit'));
         }
       }
+
+      await saveExternalPaymentLink(
+        'products',
+        cleanProduct.id,
+        cleanProduct.externalPaymentUrl,
+        adminEmail
+      );
     }
 
     const list = readLocalProducts();
-    const index = list.findIndex((p) => p.id === product.id);
+    const index = list.findIndex((p) => p.id === cleanProduct.id);
     const updated =
-      index >= 0 ? list.map((p, idx) => (idx === index ? product : p)) : [product, ...list];
+      index >= 0
+        ? list.map((p, idx) => (idx === index ? cleanProduct : p))
+        : [cleanProduct, ...list];
     writeLocalProducts(updated);
     syncProductsToServer(updated, adminEmail).catch(() => {});
 
-    return product;
+    return cleanProduct;
   },
 
   async deleteProduct(productId: string, adminEmail = 'petitsandrino1@gmail.com'): Promise<void> {
@@ -388,6 +413,7 @@ export const productService = {
       if (error) {
         throw new Error(formatSupabaseWriteError(error, 'la suppression de ce produit'));
       }
+      await saveExternalPaymentLink('products', productId, undefined, adminEmail);
     }
 
     const list = readLocalProducts().filter((p) => p.id !== productId);

@@ -283,6 +283,7 @@ export async function runLiveSystemHealthAudit(params: {
   aiConfigured: boolean;
   aiConfig: AiModuleConfig;
   supabaseStatus: { configured: boolean; reachable: boolean };
+  resolvedAppUrl?: string;
 }): Promise<SystemHealthAuditPayload> {
   const [pdfProbe, docxProbe] = await Promise.all([probePdfEngine(), probeDocxEngine()]);
 
@@ -425,8 +426,26 @@ export async function runLiveSystemHealthAudit(params: {
   if (!mobileMoneyReady) {
     needsConfiguration.push('Activer et vérifier vos numéros Mobile Money définitifs dans « Config. Mobile Money »');
   }
-  const appUrl = (process.env.APP_URL || '').trim();
-  if (!appUrl || appUrl === 'MY_APP_URL') {
+  const rawEnvAppUrl = (process.env.APP_URL || '').trim();
+  const cleanEnvAppUrl =
+    rawEnvAppUrl && rawEnvAppUrl !== 'MY_APP_URL' ? rawEnvAppUrl.replace(/\/+$/, '') : '';
+  const vercelHost = (
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ||
+    process.env.VERCEL_BRANCH_URL ||
+    process.env.VERCEL_URL ||
+    ''
+  ).trim();
+  const vercelAppUrl = vercelHost
+    ? /^https?:\/\//i.test(vercelHost)
+      ? vercelHost.replace(/\/+$/, '')
+      : `https://${vercelHost.replace(/\/+$/, '')}`
+    : '';
+  const appUrl =
+    cleanEnvAppUrl ||
+    params.resolvedAppUrl?.trim().replace(/\/+$/, '') ||
+    vercelAppUrl;
+
+  if (!appUrl) {
     needsConfiguration.push('Définir APP_URL avec le nom de domaine public final en HTTPS');
   }
 
@@ -452,8 +471,8 @@ export async function runLiveSystemHealthAudit(params: {
 
   return {
     checkedAt: new Date().toISOString(),
-    environmentMode: process.env.NODE_ENV === 'production' ? 'production' : 'development',
-    appUrl: appUrl && appUrl !== 'MY_APP_URL' ? appUrl : 'Non défini (mode aperçu)',
+    environmentMode: process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL || process.env.VERCEL_ENV) ? 'production' : 'development',
+    appUrl: appUrl || 'Non défini (mode aperçu)',
     services,
     operationalFeatures,
     needsConfiguration,

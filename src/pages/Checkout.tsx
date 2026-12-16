@@ -6,6 +6,8 @@ import {
   BookOpen,
   CheckCircle2,
   CreditCard,
+  ExternalLink,
+  Globe,
   Loader2,
   Phone,
   PlayCircle,
@@ -28,7 +30,9 @@ import {
   Order,
   OrderItem,
   Product,
+  Service,
   SubscriptionPlan,
+  sanitizeExternalPaymentUrl,
 } from '../types/sandrino';
 import { resolveMediaUrl } from '../lib/mediaAssets';
 import { PageBanner } from '../components/ui/PageBanner';
@@ -55,6 +59,7 @@ export const Checkout = () => {
 
   const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlan | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [selectedService, setSelectedService] = useState<Service | null>(null);
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
   const [loyaltyDiscount, setLoyaltyDiscount] = useState<MemberLoyaltyDiscount | null>(null);
 
@@ -110,6 +115,13 @@ export const Checkout = () => {
               if (foundOrder.items[0].type === 'product') {
                 const prod = await productService.getProductById(foundOrder.items[0].id);
                 if (prod && active) setSelectedProduct(prod);
+              } else if (foundOrder.items[0].type === 'service') {
+                const serv = await serviceService.getServiceById(foundOrder.items[0].id);
+                if (serv && active) setSelectedService(serv);
+              } else if (foundOrder.items[0].type === 'subscription') {
+                const plansList = await subscriptionService.getAllPlans(false);
+                const foundPlan = plansList.find((pl) => pl.id === foundOrder.items[0].id);
+                if (foundPlan && active) setSelectedPlan(foundPlan);
               }
             }
           }
@@ -136,6 +148,7 @@ export const Checkout = () => {
         } else if (itemType === 'service' && itemId) {
           itemPromise = serviceService.getServiceById(itemId).then((serv) => {
             if (serv && active) {
+              setSelectedService(serv);
               setOrderItem({
                 id: serv.id,
                 title: serv.title,
@@ -622,6 +635,12 @@ export const Checkout = () => {
 
   const enabledOperators = availableOperators.filter((op) => op.enabled);
   const currentOperatorConfigured = Boolean(activeMerchantNumber?.trim()) && enabledOperators.some((o) => o.method === paymentMethod);
+  const safeExternalPayUrl = sanitizeExternalPaymentUrl(
+    selectedProduct?.externalPaymentUrl ||
+      selectedService?.externalPaymentUrl ||
+      selectedPlan?.externalPaymentUrl
+  );
+  const cleanSupportWa = (paymentSettings.whatsappNumber || '').replace(/[^0-9]/g, '');
 
   return (
     <>
@@ -639,7 +658,7 @@ export const Checkout = () => {
             Retour au catalogue
           </Link>
         }
-        kicker="Paiement Manuel Mobile Money"
+        kicker={safeExternalPayUrl ? 'Paiement Togo & International' : 'Paiement Manuel Mobile Money'}
         title={
           isSubscriptionFlow ? (
             <>
@@ -651,7 +670,11 @@ export const Checkout = () => {
             </>
           )
         }
-        subtitle="Effectuez votre transfert Mixx by Yas Togo ou Moov Money Flooz et déclarez votre paiement pour validation immédiate."
+        subtitle={
+          safeExternalPayUrl
+            ? 'Au Togo, réglez par Mixx by Yas Togo ou Moov Money Flooz. Hors du Togo, utilisez le lien de paiement international dédié.'
+            : 'Effectuez votre transfert Mixx by Yas Togo ou Moov Money Flooz et déclarez votre paiement pour validation immédiate.'
+        }
       />
       <section className="py-10 sm:py-14 bg-brand-grey min-h-screen">
         <div className="mx-auto max-w-6xl px-6">
@@ -676,15 +699,69 @@ export const Checkout = () => {
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Left: Payment Method & Declaration Form */}
-            <div className="lg:col-span-7 bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm">
-              <div className="flex items-center gap-2.5 text-brand-green text-xs font-bold uppercase tracking-wider mb-2">
-                <CreditCard size={16} />
-                Déclaration de paiement sécurisée
-              </div>
-              <h2 className="text-xl sm:text-2xl font-black text-brand-navy uppercase tracking-tight mb-6">
-                Confirmation du transfert Mobile Money
-              </h2>
+            {/* Left: International Payment (if configured) & Mobile Money Declaration Form */}
+            <div className="lg:col-span-7 space-y-6">
+              {safeExternalPayUrl && (
+                <div className="bg-brand-navy text-white p-6 sm:p-8 rounded-3xl border border-emerald-500/30 shadow-sm space-y-4">
+                  <div className="flex items-center gap-2.5 text-emerald-400 text-xs font-bold uppercase tracking-wider">
+                    <Globe size={16} />
+                    Vous êtes hors du Togo ?
+                  </div>
+                  <div className="space-y-1.5">
+                    <h2 className="text-lg sm:text-xl font-black uppercase tracking-tight">
+                      Paiement international en ligne
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                      Si vous résidez à l&apos;étranger (hors du Togo), utilisez directement notre lien de paiement sécurisé ci-dessous pour régler{' '}
+                      <strong className="text-white tabular-nums">
+                        {finalTotal.toLocaleString('fr-FR')} FCFA
+                      </strong>{' '}
+                      ({orderItem?.title || existingOrder?.items[0]?.title}).
+                    </p>
+                  </div>
+                  <div className="flex flex-col sm:flex-row flex-wrap gap-3 pt-1">
+                    <a
+                      href={safeExternalPayUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-brand-green hover:bg-emerald-600 text-white text-xs sm:text-sm font-black uppercase tracking-wider transition-colors whitespace-nowrap"
+                    >
+                      <Globe size={16} className="shrink-0" />
+                      Payer en ligne (Hors du Togo)
+                      <ExternalLink size={14} className="shrink-0" />
+                    </a>
+                    {cleanSupportWa && (
+                      <a
+                        href={`https://wa.me/${cleanSupportWa}?text=${encodeURIComponent(
+                          `Bonjour SANDRINO, je suis hors du Togo et je viens de payer en ligne pour : ${
+                            orderItem?.title || existingOrder?.items[0]?.title || 'ma commande'
+                          } (${finalTotal.toLocaleString('fr-FR')} FCFA).`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-bold transition-colors whitespace-nowrap"
+                      >
+                        <Phone size={15} className="text-emerald-400 shrink-0" />
+                        Confirmer sur WhatsApp
+                      </a>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    Après votre règlement international, confirmez via WhatsApp ou utilisez le bouton &laquo;&nbsp;Enregistrer la commande&nbsp;&raquo; ci-dessous pour activer rapidement votre accès.
+                  </p>
+                </div>
+              )}
+
+              <div className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm">
+                <div className="flex items-center gap-2.5 text-brand-green text-xs font-bold uppercase tracking-wider mb-2">
+                  <CreditCard size={16} />
+                  {safeExternalPayUrl
+                    ? 'Clients au Togo · Paiement Mobile Money'
+                    : 'Déclaration de paiement sécurisée'}
+                </div>
+                <h2 className="text-xl sm:text-2xl font-black text-brand-navy uppercase tracking-tight mb-6">
+                  Confirmation du transfert Mobile Money
+                </h2>
 
             {errorMsg && (
               <div className="mb-6 p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2.5">
@@ -922,7 +999,8 @@ export const Checkout = () => {
                 )}
               </div>
             </form>
-          </div>
+              </div>
+            </div>
 
           {/* Right: Order / Formula Summary */}
           <div className="lg:col-span-5 space-y-6 lg:sticky lg:top-24">

@@ -17,6 +17,7 @@ import {
   Order,
   PaymentDeclaration,
   UserSubscription,
+  sanitizeExternalPaymentUrl,
 } from '../types/sandrino';
 import { resolveMediaUrl } from '../lib/mediaAssets';
 import { Button } from '../components/ui/Button';
@@ -56,6 +57,7 @@ import {
   Handshake,
   PlayCircle,
   BookOpen,
+  Globe,
 } from 'lucide-react';
 import { AdminSupportView } from '../components/admin/AdminSupportView';
 import { AnalyticsView } from '../components/admin/AnalyticsView';
@@ -108,6 +110,7 @@ const EMPTY_PRODUCT_FORM = {
   fileName: '',
   fileSize: 0,
   explanationVideoUrl: '',
+  externalPaymentUrl: '',
   previewPages: EMPTY_PREVIEW_PAGES.map((p) => ({ ...p })),
 };
 
@@ -176,6 +179,7 @@ export const AdminPage = () => {
     includedFeaturesText: 'Analyse initiale\nRéalisation complète\nSuivi post-livraison',
     idealFor: 'Entrepreneurs, porteurs de projets et professionnels.',
     whatsappGroupLink: '',
+    externalPaymentUrl: '',
   });
   const [uploadingServiceCover, setUploadingServiceCover] = useState(false);
   const [savingService, setSavingService] = useState(false);
@@ -441,6 +445,7 @@ export const AdminPage = () => {
       fileName: prod.fileName || '',
       fileSize: prod.fileSize || 0,
       explanationVideoUrl: prod.explanationVideoUrl || '',
+      externalPaymentUrl: prod.externalPaymentUrl || '',
       previewPages: normalizedPages,
     });
     setProductModalError(null);
@@ -553,6 +558,15 @@ export const AdminPage = () => {
       }
     }
 
+    const rawExternalPay = productForm.externalPaymentUrl.trim();
+    const safeExternalPay = rawExternalPay ? sanitizeExternalPaymentUrl(rawExternalPay) : undefined;
+    if (rawExternalPay && !safeExternalPay) {
+      setProductModalError(
+        'Le lien de paiement hors du Togo doit être une URL valide commençant par http:// ou https://.'
+      );
+      return;
+    }
+
     setSavingProduct(true);
     setProductModalError(null);
     try {
@@ -592,6 +606,7 @@ export const AdminPage = () => {
         fileName: productForm.fileName || undefined,
         fileSize: productForm.fileSize || undefined,
         explanationVideoUrl: rawVideo || undefined,
+        externalPaymentUrl: safeExternalPay,
         previewPages: cleanedPreviewPages.length > 0 ? cleanedPreviewPages : undefined,
       };
       await productService.saveProduct(item, user?.email || 'petitsandrino1@gmail.com');
@@ -633,6 +648,7 @@ export const AdminPage = () => {
       includedFeaturesText: 'Analyse initiale\nRéalisation complète\nSuivi post-livraison',
       idealFor: 'Entrepreneurs, porteurs de projets et professionnels.',
       whatsappGroupLink: '',
+      externalPaymentUrl: '',
     });
   };
 
@@ -650,6 +666,7 @@ export const AdminPage = () => {
       includedFeaturesText: (serv.includedFeatures || []).join('\n'),
       idealFor: serv.idealFor || '',
       whatsappGroupLink: serv.whatsappGroupLink || '',
+      externalPaymentUrl: serv.externalPaymentUrl || '',
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -675,6 +692,17 @@ export const AdminPage = () => {
   const handleSaveService = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!serviceForm.title.trim()) return;
+    const rawServicePayUrl = serviceForm.externalPaymentUrl.trim();
+    const safeServicePayUrl = rawServicePayUrl
+      ? sanitizeExternalPaymentUrl(rawServicePayUrl)
+      : undefined;
+    if (rawServicePayUrl && !safeServicePayUrl) {
+      setActionErrorMsg(
+        'Le lien de paiement hors du Togo doit être une URL valide commençant par http:// ou https://.'
+      );
+      return;
+    }
+
     setSavingService(true);
     setActionErrorMsg(null);
     try {
@@ -700,6 +728,7 @@ export const AdminPage = () => {
           .filter(Boolean),
         idealFor: serviceForm.idealFor.trim() || 'Entrepreneurs, porteurs de projets et professionnels.',
         whatsappGroupLink: serviceForm.whatsappGroupLink.trim() || undefined,
+        externalPaymentUrl: safeServicePayUrl,
       };
       await serviceService.saveService(item, user?.email || 'petitsandrino1@gmail.com');
       setServices((prev) => {
@@ -1499,8 +1528,16 @@ export const AdminPage = () => {
                                 Fichier attaché : {prod.fileName}
                               </div>
                             )}
-                            {(prod.explanationVideoUrl || (prod.previewPages && prod.previewPages.length > 0)) && (
+                            {(prod.explanationVideoUrl ||
+                              prod.externalPaymentUrl ||
+                              (prod.previewPages && prod.previewPages.length > 0)) && (
                               <div className="text-[11px] text-brand-navy/60 font-medium mt-0.5 flex flex-wrap items-center gap-2">
+                                {prod.externalPaymentUrl && (
+                                  <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                                    <Globe size={12} />
+                                    Paiement hors Togo configuré
+                                  </span>
+                                )}
                                 {prod.explanationVideoUrl && (
                                   <span className="inline-flex items-center gap-1 text-brand-green">
                                     <PlayCircle size={12} />
@@ -1685,6 +1722,24 @@ export const AdminPage = () => {
                           Collez ici le lien d&apos;invitation vers votre groupe WhatsApp. Il sera communiqué au membre ayant commandé ce service pour suivre son accompagnement.
                         </p>
                       </div>
+                      <div className="sm:col-span-2 p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                        <label className="font-black uppercase tracking-wider text-brand-navy flex items-center gap-2">
+                          <Globe size={15} className="text-brand-green" />
+                          Lien de paiement international — Clients hors du Togo (facultatif)
+                        </label>
+                        <input
+                          type="url"
+                          value={serviceForm.externalPaymentUrl}
+                          onChange={(e) =>
+                            setServiceForm({ ...serviceForm, externalPaymentUrl: e.target.value })
+                          }
+                          placeholder="https://pay.exemple.com/mon-service"
+                          className="w-full px-4 py-3 rounded-2xl bg-white border border-brand-grey font-medium text-brand-navy focus:border-brand-green focus:outline-none"
+                        />
+                        <p className="text-[11px] text-brand-navy/65">
+                          Collez votre lien de paiement international (FedaPay, Paystack, Stripe, PayPal, Chariow, Moneroo...) pour les clients situés hors du Togo. Il s&apos;affichera automatiquement sur la fiche service et au paiement.
+                        </p>
+                      </div>
                     </div>
 
                     <div>
@@ -1732,6 +1787,7 @@ export const AdminPage = () => {
                               {serv.price.toLocaleString('fr-FR')} FCFA
                             </strong>
                             {serv.whatsappGroupLink ? ' · Groupe WhatsApp configuré' : ''}
+                            {serv.externalPaymentUrl ? ' · Paiement hors Togo configuré' : ''}
                           </div>
                         </div>
                       </div>
@@ -2462,6 +2518,25 @@ export const AdminPage = () => {
                   />
                   <p className="text-[11px] text-brand-navy/55">
                     Collez le lien d&apos;une vidéo (YouTube, Vimeo, MP4 ou lien web) expliquant au client comment utiliser le produit avant achat.
+                  </p>
+                </div>
+
+                <div className="sm:col-span-2 p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                  <label className="font-black uppercase tracking-wider text-brand-navy flex items-center gap-2">
+                    <Globe size={15} className="text-brand-green" />
+                    Lien de paiement international — Clients hors du Togo (facultatif)
+                  </label>
+                  <input
+                    type="url"
+                    value={productForm.externalPaymentUrl}
+                    onChange={(e) =>
+                      setProductForm({ ...productForm, externalPaymentUrl: e.target.value })
+                    }
+                    placeholder="https://pay.exemple.com/mon-produit"
+                    className="w-full px-4 py-3 rounded-2xl bg-white border border-brand-grey text-brand-navy focus:border-brand-green focus:outline-none"
+                  />
+                  <p className="text-[11px] text-brand-navy/65">
+                    Collez votre lien de paiement international (FedaPay, Paystack, Stripe, PayPal, Chariow, Moneroo...) pour permettre aux clients hors du Togo de payer en ligne.
                   </p>
                 </div>
 

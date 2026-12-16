@@ -21,6 +21,7 @@ export interface Product {
   fileName?: string;
   fileSize?: number;
   explanationVideoUrl?: string;
+  externalPaymentUrl?: string;
   previewPages?: ProductPreviewPage[];
 }
 
@@ -37,6 +38,7 @@ export interface Service {
   includedFeatures: string[];
   idealFor: string;
   whatsappGroupLink?: string;
+  externalPaymentUrl?: string;
 }
 
 export interface PaymentSettings {
@@ -208,6 +210,7 @@ export interface SubscriptionPlan {
   features: string[];
   isHighlighted?: boolean;
   sortOrder?: number;
+  externalPaymentUrl?: string;
 }
 
 export type DocSubscriptionStatus = 'active' | 'expired' | 'suspended';
@@ -3609,6 +3612,16 @@ export interface AdminAffiliateReportsPayload {
   }>;
 }
 
-
-
-
+export function sanitizeExternalPaymentUrl(raw?: unknown): string | undefined {
+  const clean = String(raw || '').trim();
+  if (!clean) return undefined;
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return undefined;
+}
