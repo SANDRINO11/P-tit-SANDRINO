@@ -1431,6 +1431,9 @@ export async function createServerApp(): Promise<express.Express> {
             content: aiResult.content,
             accentColor: defaultPresentation.accentColor,
             maxImages: cfg.maxImagesPerDocument || 6,
+          }).catch((imgErr: any) => {
+            console.warn('[DOCS][SectionImages] Skipped after error:', imgErr?.message || imgErr);
+            return [];
           })
         : [];
 
@@ -1937,6 +1940,9 @@ export async function createServerApp(): Promise<express.Express> {
             content: aiResult.content,
             accentColor: defaultPresentation.accentColor,
             maxImages: cfg.maxImagesPerDocument || 6,
+          }).catch((imgErr: any) => {
+            console.warn('[DOCS][PromptSectionImages] Skipped after error:', imgErr?.message || imgErr);
+            return [];
           })
         : [];
 

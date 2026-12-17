@@ -37,13 +37,22 @@ const SENSITIVE_TEMPLATE_IDS = new Set([
   'lettre-demission',
 ]);
 
+function cleanEnvSecret(raw: unknown): string {
+  return String(raw ?? '')
+    .trim()
+    .replace(/^[\s"'`\u200B-\u200D\uFEFF]+|[\s"'`\u200B-\u200D\uFEFF]+$/g, '')
+    .replace(/^bearer\s+/i, '')
+    .replace(/[\r\n]+/g, '')
+    .trim();
+}
+
 export function isGeminiConfigured(): boolean {
-  const key = process.env.GEMINI_API_KEY?.trim();
+  const key = cleanEnvSecret(process.env.GEMINI_API_KEY);
   return Boolean(key && key !== 'MY_GEMINI_API_KEY');
 }
 
 export function isGroqConfigured(): boolean {
-  const key = process.env.GROQ_API_KEY?.trim();
+  const key = cleanEnvSecret(process.env.GROQ_API_KEY);
   return Boolean(key && key !== 'MY_GROQ_API_KEY');
 }
 
@@ -65,6 +74,12 @@ function mapThinkingLevel(choice: AiThinkingChoice): ThinkingLevel {
   if (choice === 'HIGH') return ThinkingLevel.HIGH;
   if (choice === 'MEDIUM') return ThinkingLevel.MEDIUM;
   return ThinkingLevel.LOW;
+}
+
+function mapInteractionThinkingLevel(choice: AiThinkingChoice): 'low' | 'medium' | 'high' {
+  if (choice === 'HIGH') return 'high';
+  if (choice === 'MEDIUM') return 'medium';
+  return 'low';
 }
 
 function estimateTokenCostUsd(
@@ -89,7 +104,7 @@ function estimateTokenCostUsd(
 
 function buildAiClient(): GoogleGenAI {
   return new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY,
+    apiKey: cleanEnvSecret(process.env.GEMINI_API_KEY),
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
@@ -113,6 +128,46 @@ function extractTextFromGeminiContents(contents: any): string {
   return String(contents || '');
 }
 
+function toInteractionInput(contents: any): any {
+  if (typeof contents === 'string') return contents;
+  if (Array.isArray(contents)) {
+    const blocks = contents
+      .map((item) => {
+        if (typeof item === 'string') {
+          return { type: 'text' as const, text: item };
+        }
+        if (item && typeof item.text === 'string') {
+          return { type: 'text' as const, text: item.text };
+        }
+        if (item && item.inlineData?.data && item.inlineData?.mimeType) {
+          const mime = String(item.inlineData.mimeType).toLowerCase();
+          const blockType = mime.startsWith('image/')
+            ? 'image'
+            : mime.startsWith('audio/')
+            ? 'audio'
+            : mime.startsWith('video/')
+            ? 'video'
+            : 'document';
+          return {
+            type: blockType,
+            mime_type: item.inlineData.mimeType,
+            data: item.inlineData.data,
+          };
+        }
+        return null;
+      })
+      .filter(Boolean);
+    return blocks.length > 0 ? blocks : extractTextFromGeminiContents(contents);
+  }
+  return extractTextFromGeminiContents(contents);
+}
+
+function stripReasoningTags(text: string): string {
+  return String(text || '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .trim();
+}
+
 let groqModelsCache: { keyPrefix: string; models: string[]; fetchedAt: number } | null = null;
 
 async function resolveAvailableGroqModels(groqKey: string): Promise<string[]> {
@@ -129,12 +184,9 @@ async function resolveAvailableGroqModels(groqKey: string): Promise<string[]> {
 
   const fallbackDefaults = [
     'llama-3.3-70b-versatile',
+    'meta-llama/llama-4-scout-17b-16e-instruct',
     'llama-3.1-8b-instant',
     'openai/gpt-oss-120b',
-    'openai/gpt-oss-20b',
-    'meta-llama/llama-4-scout-17b-16e-instruct',
-    'qwen/qwen3-32b',
-    'gemma2-9b-it',
   ];
 
   try {
@@ -143,16 +195,15 @@ async function resolveAvailableGroqModels(groqKey: string): Promise<string[]> {
       headers: {
         Authorization: `Bearer ${groqKey}`,
         Accept: 'application/json',
-        'User-Agent': 'SandrinoDocs/1.0 (+https://sandrino.app)',
       },
-      signal: AbortSignal.timeout(7000),
+      signal: AbortSignal.timeout(4000),
     });
 
     if (res.ok) {
       const json: any = await res.json();
       const rawList: any[] = Array.isArray(json?.data) ? json.data : [];
       const nonChatPattern =
-        /(whisper|tts|orpheus|guard|safeguard|prompt-guard|embed|rerank|distil-whisper|playai)/i;
+        /(whisper|tts|orpheus|guard|safeguard|prompt-guard|embed|rerank|distil-whisper|playai|compound|allam)/i;
       const chatIds = rawList
         .filter((m) => m && typeof m.id === 'string' && m.active !== false && !nonChatPattern.test(m.id))
         .map((m) => String(m.id));
@@ -160,16 +211,16 @@ async function resolveAvailableGroqModels(groqKey: string): Promise<string[]> {
       if (chatIds.length > 0) {
         const rankScore = (id: string): number => {
           const low = id.toLowerCase();
-          if (low.includes('llama-3.3-70b')) return 100;
-          if (low.includes('llama-4')) return 95;
-          if (low.includes('gpt-oss-120b')) return 90;
-          if (low.includes('qwen')) return 85;
-          if (low.includes('llama-3.1-70b') || low.includes('llama3-70b')) return 80;
-          if (low.includes('deepseek')) return 75;
-          if (low.includes('llama-3.1-8b')) return 70;
-          if (low.includes('gpt-oss-20b')) return 65;
-          if (low.includes('compound')) return 40;
-          return 50;
+          if (low === 'llama-3.3-70b-versatile') return 100;
+          if (low.includes('llama-4-scout')) return 96;
+          if (low === 'llama-3.1-8b-instant') return 93;
+          if (low.includes('llama-4')) return 90;
+          if (low.includes('llama-3.3-70b')) return 88;
+          if (low.includes('gpt-oss-120b')) return 84;
+          if (low.includes('llama-3.1-8b')) return 82;
+          if (low.includes('gpt-oss-20b')) return 78;
+          if (low.includes('qwen')) return 70;
+          return 55;
         };
         const sorted = [...new Set(chatIds)].sort((a, b) => rankScore(b) - rankScore(a));
         groqModelsCache = { keyPrefix, models: sorted, fetchedAt: now };
@@ -177,16 +228,28 @@ async function resolveAvailableGroqModels(groqKey: string): Promise<string[]> {
       }
     } else {
       const txt = await res.text().catch(() => '');
+      const safeDetail = txt.slice(0, 160).replace(/gsk_[A-Za-z0-9_-]+/g, '[redacted]');
       recordSystemError({
         category: 'ai',
         severity: 'warning',
         source: 'resolveAvailableGroqModels',
         errorCode: `GROQ_MODELS_${res.status}`,
         message: `Groq /models HTTP ${res.status}`,
-        details: txt.slice(0, 160).replace(/gsk_[A-Za-z0-9_-]+/g, '[redacted]'),
+        details: safeDetail,
       });
+      if (res.status === 401 || res.status === 403) {
+        const authErr: any = new Error(
+          'La clé API Groq (GROQ_API_KEY) configurée sur le serveur est invalide ou refusée.'
+        );
+        authErr.status = res.status;
+        authErr.code = 'GROQ_AUTH_ERROR';
+        throw authErr;
+      }
     }
   } catch (err: any) {
+    if (err?.code === 'GROQ_AUTH_ERROR') {
+      throw err;
+    }
     recordSystemError({
       category: 'ai',
       severity: 'warning',
@@ -215,7 +278,7 @@ async function callGroqChatCompletion(params: {
   totalTokens?: number;
   estimatedCostUsd: number | null;
 }> {
-  const groqKey = process.env.GROQ_API_KEY?.trim();
+  const groqKey = cleanEnvSecret(process.env.GROQ_API_KEY);
   if (!groqKey || groqKey === 'MY_GROQ_API_KEY') {
     const err: any = new Error('Clé GROQ_API_KEY absente.');
     err.code = 'AI_NOT_CONFIGURED';
@@ -223,11 +286,21 @@ async function callGroqChatCompletion(params: {
   }
 
   const discovered = params.model ? [params.model] : await resolveAvailableGroqModels(groqKey);
-  const modelsToTry = discovered.slice(0, 4);
-  const timeoutMs = params.timeoutMs || 45000;
+  const candidatePool = [...discovered];
+  if (!params.model && !candidatePool.includes('llama-3.1-8b-instant')) {
+    candidatePool.push('llama-3.1-8b-instant');
+  }
+  const modelsToTry = candidatePool.slice(0, 4);
+  const timeoutMs = params.timeoutMs || 35000;
   let lastGroqErr: any = null;
+  let sawRateLimitErr: any = null;
 
-  for (const groqModel of modelsToTry) {
+  for (let i = 0; i < modelsToTry.length; i++) {
+    const groqModel = modelsToTry[i];
+    const maxTokensForModel = groqModel.includes('8b-instant') ? 2500 : 3072;
+    const isLastModel = i === modelsToTry.length - 1;
+    const useJsonMode = Boolean(params.jsonMode) && !groqModel.toLowerCase().includes('qwen');
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -237,13 +310,12 @@ async function callGroqChatCompletion(params: {
           Authorization: `Bearer ${groqKey}`,
           'Content-Type': 'application/json',
           Accept: 'application/json',
-          'User-Agent': 'SandrinoDocs/1.0 (+https://sandrino.app)',
         },
         body: JSON.stringify({
           model: groqModel,
           temperature: typeof params.temperature === 'number' ? params.temperature : 0.45,
-          max_tokens: 4096,
-          ...(params.jsonMode ? { response_format: { type: 'json_object' } } : {}),
+          max_tokens: maxTokensForModel,
+          ...(useJsonMode ? { response_format: { type: 'json_object' } } : {}),
           messages: [
             { role: 'system', content: params.systemInstruction },
             { role: 'user', content: params.userPrompt },
@@ -255,7 +327,7 @@ async function callGroqChatCompletion(params: {
       if (!response.ok) {
         const bodyPreview = await response.text().catch(() => '');
         const safeDetail = bodyPreview
-          .slice(0, 180)
+          .slice(0, 220)
           .replace(/gsk_[A-Za-z0-9_-]+/g, '[redacted]')
           .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]');
         console.warn(`[AI][Groq] model=${groqModel} status=${response.status} detail=${safeDetail}`);
@@ -267,24 +339,52 @@ async function callGroqChatCompletion(params: {
           message: `Groq HTTP ${response.status} (${groqModel})`,
           details: safeDetail,
         });
+
+        // If rejected because of prompt/max_tokens length (413 or 400 max_tokens), retry immediately with smaller max_tokens
+        if (
+          (response.status === 413 ||
+            (response.status === 400 && /max_tokens|context_length|json/i.test(safeDetail))) &&
+          !isLastModel
+        ) {
+          const compactErr: any = new Error(
+            'Le contenu demandé dépasse temporairement la capacité du modèle Groq. Réessaye avec un texte légèrement plus court.'
+          );
+          compactErr.status = response.status;
+          compactErr.code = 'GROQ_PAYLOAD_LIMIT';
+          lastGroqErr = compactErr;
+          continue;
+        }
+
+        if (response.status === 401 || response.status === 403) {
+          const authErr: any = new Error(
+            'La clé API Groq (GROQ_API_KEY) configurée sur le serveur est invalide ou refusée.'
+          );
+          authErr.status = response.status;
+          authErr.code = 'GROQ_AUTH_ERROR';
+          throw authErr;
+        }
+
         const err: any = new Error(
           response.status === 429
-            ? "Le service IA connaît une forte demande. Veuillez réessayer dans quelques secondes."
-            : "Le service Groq IA a renvoyé une erreur temporaire."
+            ? 'Le service Groq IA connaît une forte demande ou limite de débit. Veuillez réessayer dans quelques secondes.'
+            : response.status === 413
+            ? 'Le document demandé est trop volumineux pour les limites actuelles du modèle Groq. Raccourcis légèrement les consignes et réessaye.'
+            : `Le service Groq IA a renvoyé une erreur temporaire (code ${response.status}).`
         );
         err.status = response.status;
         err.code = response.status === 429 ? 'AI_RATE_LIMIT' : 'GROQ_HTTP_ERROR';
-        lastGroqErr = err;
-        if (response.status === 401 || response.status === 403) {
-          throw err;
+        if (response.status === 429) {
+          sawRateLimitErr = err;
         }
+        lastGroqErr = err;
         continue;
       }
 
       const data: any = await response.json();
-      const generatedText = String(data?.choices?.[0]?.message?.content || '').trim();
+      const rawText = String(data?.choices?.[0]?.message?.content || '').trim();
+      const generatedText = stripReasoningTags(rawText);
       if (!generatedText) {
-        const emptyErr: any = new Error("Le modèle Groq IA a renvoyé une réponse vide.");
+        const emptyErr: any = new Error('Le modèle Groq IA a renvoyé une réponse vide.');
         emptyErr.code = 'AI_EMPTY_RESPONSE';
         lastGroqErr = emptyErr;
         continue;
@@ -308,23 +408,24 @@ async function callGroqChatCompletion(params: {
         estimatedCostUsd: null,
       };
     } catch (err: any) {
+      if (err?.code === 'GROQ_AUTH_ERROR') {
+        throw err;
+      }
       if (err?.name === 'AbortError') {
         const tErr: any = new Error(
           "Le délai de réponse de l'assistant IA a expiré. Merci de réessayer avec un texte plus court."
         );
         tErr.code = 'AI_TIMEOUT';
-        throw tErr;
+        lastGroqErr = tErr;
+        continue;
       }
       lastGroqErr = err;
-      if (err?.status === 401 || err?.status === 403) {
-        throw err;
-      }
     } finally {
       clearTimeout(timer);
     }
   }
 
-  throw lastGroqErr || new Error("Le service Groq IA n'a pas pu répondre.");
+  throw sawRateLimitErr || lastGroqErr || new Error("Le service Groq IA n'a pas pu répondre.");
 }
 
 async function callGeminiWithConfig(params: {
@@ -348,36 +449,85 @@ async function callGeminiWithConfig(params: {
 
   const cfg = getAiConfig();
   const timeoutMs = cfg.requestTimeoutMs || 60000;
-  const hasInlineBinary =
-    Array.isArray(params.contents) &&
-    params.contents.some((part) => part && typeof part === 'object' && 'inlineData' in part);
+  const hasGroqFallback = isGroqConfigured();
 
   if (isGeminiConfigured()) {
     const ai = buildAiClient();
-    const hasGroqFallback = isGroqConfigured() && !hasInlineBinary;
     const geminiModels: AiModelId[] = hasGroqFallback
       ? [cfg.activeModel]
       : cfg.activeModel === 'gemini-3.1-flash-lite'
         ? ['gemini-3.1-flash-lite']
         : [cfg.activeModel, 'gemini-3.1-flash-lite'];
-    const perAttemptTimeoutMs = hasGroqFallback ? Math.min(timeoutMs, 15000) : timeoutMs;
+    const perAttemptTimeoutMs = hasGroqFallback ? Math.min(timeoutMs, 11000) : timeoutMs;
     const maxAttemptsPerModel = hasGroqFallback ? 1 : 2;
 
     let lastError: any = null;
     outerGeminiLoop: for (const modelUsed of geminiModels) {
       for (let attempt = 0; attempt < maxAttemptsPerModel; attempt++) {
         try {
-          const generationPromise = ai.models.generateContent({
-            model: modelUsed,
-            contents: params.contents,
-            config: {
-              systemInstruction: params.systemInstruction,
-              thinkingConfig: {
-                thinkingLevel: mapThinkingLevel(cfg.thinkingLevel),
-              },
-            },
-          });
+          const supportsThinkingLevel = modelUsed.startsWith('gemini-4-');
+          const runGeminiAttempt = async (): Promise<{
+            text: string;
+            inputTokens?: number;
+            outputTokens?: number;
+            totalTokens?: number;
+          }> => {
+            try {
+              const interaction = await ai.interactions.create({
+                model: modelUsed,
+                input: toInteractionInput(params.contents),
+                system_instruction: params.systemInstruction,
+                ...(supportsThinkingLevel
+                  ? { generation_config: { thinking_level: mapInteractionThinkingLevel(cfg.thinkingLevel) } }
+                  : {}),
+                store: false,
+              });
+              const outText = String(interaction.output_text || '').trim();
+              const usageAny = (interaction as any)?.usage;
+              return {
+                text: outText,
+                inputTokens:
+                  typeof usageAny?.total_input_tokens === 'number'
+                    ? usageAny.total_input_tokens
+                    : undefined,
+                outputTokens:
+                  typeof usageAny?.total_output_tokens === 'number'
+                    ? usageAny.total_output_tokens
+                    : undefined,
+                totalTokens:
+                  typeof usageAny?.total_tokens === 'number' ? usageAny.total_tokens : undefined,
+              };
+            } catch (interErr: any) {
+              const interStatus = Number(interErr?.status || 0);
+              if (interStatus === 401 || interStatus === 403 || interStatus === 429) {
+                throw interErr;
+              }
+              const response = await ai.models.generateContent({
+                model: modelUsed,
+                contents: params.contents,
+                config: {
+                  systemInstruction: params.systemInstruction,
+                  ...(supportsThinkingLevel
+                    ? { thinkingConfig: { thinkingLevel: mapThinkingLevel(cfg.thinkingLevel) } }
+                    : {}),
+                },
+              });
+              const usage = (response as any).usageMetadata;
+              return {
+                text: (response.text ?? '').trim(),
+                inputTokens:
+                  typeof usage?.promptTokenCount === 'number' ? usage.promptTokenCount : undefined,
+                outputTokens:
+                  typeof usage?.candidatesTokenCount === 'number'
+                    ? usage.candidatesTokenCount
+                    : undefined,
+                totalTokens:
+                  typeof usage?.totalTokenCount === 'number' ? usage.totalTokenCount : undefined,
+              };
+            }
+          };
 
+          const generationPromise = runGeminiAttempt();
           const timeoutPromise = new Promise<never>((_, reject) => {
             const timer = setTimeout(() => {
               const tErr: any = new Error(
@@ -389,10 +539,8 @@ async function callGeminiWithConfig(params: {
             generationPromise.finally(() => clearTimeout(timer)).catch(() => {});
           });
 
-          const response = await Promise.race([generationPromise, timeoutPromise]);
-          const generatedText = (response.text ?? '').trim();
-
-          if (!generatedText) {
+          const result = await Promise.race([generationPromise, timeoutPromise]);
+          if (!result.text) {
             const emptyErr: any = new Error(
               "Le modèle d'intelligence artificielle a renvoyé une réponse vide."
             );
@@ -400,21 +548,17 @@ async function callGeminiWithConfig(params: {
             throw emptyErr;
           }
 
-          const usage = (response as any).usageMetadata;
-          const inputTokens =
-            typeof usage?.promptTokenCount === 'number' ? usage.promptTokenCount : undefined;
-          const outputTokens =
-            typeof usage?.candidatesTokenCount === 'number' ? usage.candidatesTokenCount : undefined;
-          const totalTokens =
-            typeof usage?.totalTokenCount === 'number' ? usage.totalTokenCount : undefined;
-
           return {
-            text: generatedText,
+            text: result.text,
             modelUsed,
-            inputTokens,
-            outputTokens,
-            totalTokens,
-            estimatedCostUsd: estimateTokenCostUsd(modelUsed, inputTokens, outputTokens),
+            inputTokens: result.inputTokens,
+            outputTokens: result.outputTokens,
+            totalTokens: result.totalTokens,
+            estimatedCostUsd: estimateTokenCostUsd(
+              modelUsed,
+              result.inputTokens,
+              result.outputTokens
+            ),
           };
         } catch (err: any) {
           lastError = err;
@@ -449,7 +593,8 @@ async function callGeminiWithConfig(params: {
       }
     }
 
-    // Fallback automatique sur Groq pour les prompts textuels si Gemini échoue
+    // Fallback automatique sur Groq si Gemini échoue pour quelque raison que ce soit
+    let groqFallbackError: any = null;
     if (hasGroqFallback) {
       try {
         return await callGroqChatCompletion({
@@ -458,6 +603,7 @@ async function callGeminiWithConfig(params: {
           timeoutMs: Math.min(timeoutMs, 25000),
         });
       } catch (groqErr: any) {
+        groqFallbackError = groqErr;
         const safeGroq = String(groqErr?.message || '')
           .slice(0, 160)
           .replace(/gsk_[A-Za-z0-9_-]+/g, '[redacted]');
@@ -473,6 +619,10 @@ async function callGeminiWithConfig(params: {
           details: safeGroq,
         });
       }
+    }
+
+    if (groqFallbackError) {
+      throw groqFallbackError;
     }
 
     if (lastError?.code === 'AI_TIMEOUT') {
@@ -1054,7 +1204,7 @@ export async function generateSectionImagesForDocument(params: {
   maxImages?: number;
 }): Promise<DocSectionImage[]> {
   const cfg = getAiConfig();
-  if (!cfg.enableSectionImages || !isAiProviderConfigured()) {
+  if (!cfg.enableSectionImages || !isGeminiConfigured()) {
     return [];
   }
 
