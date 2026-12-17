@@ -24,7 +24,6 @@ import {
   DocsPaymentRequest,
   MemberCreditSummary,
   MemberLoyaltyDiscount,
-  SUBSCRIPTION_PLANS,
   SubscriptionPlan,
   sanitizeExternalPaymentUrl,
 } from '../types/sandrino';
@@ -33,7 +32,9 @@ import { PageBanner } from '../components/ui/PageBanner';
 
 export const Subscriptions = () => {
   const { user, profile } = useAuth();
-  const [plans, setPlans] = useState<SubscriptionPlan[]>(SUBSCRIPTION_PLANS);
+  const [plans, setPlans] = useState<SubscriptionPlan[]>(() =>
+    subscriptionService.getLocalPlansSync().filter((p) => p.isActive !== false)
+  );
   const [loadingPlans, setLoadingPlans] = useState(false);
   const [creditSummary, setCreditSummary] = useState<MemberCreditSummary | null>(null);
   const [docsPayments, setDocsPayments] = useState<DocsPaymentRequest[]>([]);
@@ -88,7 +89,7 @@ export const Subscriptions = () => {
       active = false;
       window.removeEventListener('sandrino:credits-updated', onUpdated);
     };
-  }, [user, profile]);
+  }, [user?.id, profile?.full_name]);
 
   const formatValidity = (plan: SubscriptionPlan) => {
     if (plan.isSingleUse || !plan.validityDays) {

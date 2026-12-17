@@ -77,6 +77,7 @@ export let supabase = createClient(
 
 let supabaseOnline = isSupabaseConfigured;
 let healthCheckPromise: Promise<boolean> | null = null;
+let lastNegativeCheckAt = 0;
 let runtimeHydrated = isSupabaseConfigured;
 
 export function isSupabaseAvailable(): boolean {
@@ -105,6 +106,7 @@ export function isNetworkFetchError(err: unknown): boolean {
 export async function checkSupabaseHealth(forceRetry = false): Promise<boolean> {
   if (forceRetry) {
     healthCheckPromise = null;
+    lastNegativeCheckAt = 0;
   }
 
   if (isSupabaseConfigured && activeSupabaseUrl && activeSupabaseAnonKey) {
@@ -112,9 +114,13 @@ export async function checkSupabaseHealth(forceRetry = false): Promise<boolean> 
     return true;
   }
 
+  if (!forceRetry && lastNegativeCheckAt > 0 && Date.now() - lastNegativeCheckAt < 30_000) {
+    return false;
+  }
+
   if (!healthCheckPromise) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6000);
+    const timer = setTimeout(() => controller.abort(), 5000);
     healthCheckPromise = fetch('/api/supabase-status', {
       credentials: 'same-origin',
       cache: 'no-store',
@@ -123,6 +129,7 @@ export async function checkSupabaseHealth(forceRetry = false): Promise<boolean> 
       .then(async (res) => {
         if (!res.ok) {
           healthCheckPromise = null;
+          lastNegativeCheckAt = Date.now();
           return { configured: false, reachable: false };
         }
         return res.json();
@@ -141,14 +148,17 @@ export async function checkSupabaseHealth(forceRetry = false): Promise<boolean> 
             runtimeHydrated = true;
           }
           supabaseOnline = true;
+          lastNegativeCheckAt = 0;
           return true;
         }
         healthCheckPromise = null;
+        lastNegativeCheckAt = Date.now();
         supabaseOnline = false;
         return false;
       })
       .catch(() => {
         healthCheckPromise = null;
+        lastNegativeCheckAt = Date.now();
         supabaseOnline = false;
         return false;
       })

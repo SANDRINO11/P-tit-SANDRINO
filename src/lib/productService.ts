@@ -36,10 +36,10 @@ function readLocalProducts(): Product[] {
   return PRODUCTS;
 }
 
-function writeLocalProducts(items: Product[]): void {
+function writeLocalProducts(items: Product[], emit = false): void {
   try {
     localStorage.setItem(LOCAL_PRODUCTS_KEY, JSON.stringify(items));
-    emitCatalogUpdate();
+    if (emit) emitCatalogUpdate();
   } catch {
     // Si le quota localStorage est dépassé (ex: images base64 volumineuses), alléger le cache local pour ne jamais conserver d'anciens produits supprimés
     try {
@@ -58,14 +58,14 @@ function writeLocalProducts(items: Product[]): void {
         })),
       }));
       localStorage.setItem(LOCAL_PRODUCTS_KEY, JSON.stringify(slim));
-      emitCatalogUpdate();
+      if (emit) emitCatalogUpdate();
     } catch {
       try {
         localStorage.removeItem(LOCAL_PRODUCTS_KEY);
       } catch {
         // ignore
       }
-      emitCatalogUpdate();
+      if (emit) emitCatalogUpdate();
     }
   }
 }
@@ -484,7 +484,7 @@ export const productService = {
         ]);
         if (!error && Array.isArray(data)) {
           const authoritative = data.map((p: any) => mapProductRow(p, extraLinks.products));
-          writeLocalProducts(authoritative);
+          writeLocalProducts(authoritative, true);
           syncProductsToServer(authoritative, adminEmail).catch(() => {});
           return authoritative.find((p) => p.id === cleanProduct.id) || cleanProduct;
         }
@@ -499,7 +499,7 @@ export const productService = {
       index >= 0
         ? list.map((p, idx) => (idx === index ? cleanProduct : p))
         : [cleanProduct, ...list];
-    writeLocalProducts(updated);
+    writeLocalProducts(updated, true);
     syncProductsToServer(updated, adminEmail).catch(() => {});
 
     return cleanProduct;
@@ -528,7 +528,7 @@ export const productService = {
         ]);
         if (!listErr && Array.isArray(data)) {
           const authoritative = data.map((p: any) => mapProductRow(p, extraLinks.products));
-          writeLocalProducts(authoritative);
+          writeLocalProducts(authoritative, true);
           syncProductsToServer(authoritative, adminEmail).catch(() => {});
           return;
         }
@@ -538,7 +538,7 @@ export const productService = {
     }
 
     const list = readLocalProducts().filter((p) => p.id !== productId);
-    writeLocalProducts(list);
+    writeLocalProducts(list, true);
     syncProductsToServer(list, adminEmail).catch(() => {});
   },
 };

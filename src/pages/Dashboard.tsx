@@ -204,7 +204,7 @@ export const Dashboard = () => {
 
   useEffect(() => {
     loadMemberData();
-  }, [user]);
+  }, [user?.id]);
 
   useEffect(() => {
     if (!user) return;
@@ -259,7 +259,7 @@ export const Dashboard = () => {
       window.removeEventListener('sandrino:doc-activities-updated', onActivitiesUpdate);
       window.removeEventListener('sandrino:credits-updated', onCreditsUpdate);
     };
-  }, [user, profile]);
+  }, [user?.id, profile?.full_name]);
 
   useEffect(() => {
     if (profile) {

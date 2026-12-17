@@ -430,6 +430,10 @@ async function ensurePlansSeededInSupabase(excludePlanId?: string): Promise<void
 }
 
 export const subscriptionService = {
+  getLocalPlansSync(): SubscriptionPlan[] {
+    return readLocalPlans();
+  },
+
   async getAllPlans(includeInactive = false, adminEmail?: string): Promise<SubscriptionPlan[]> {
     const ready = await ensureSupabaseReady();
 

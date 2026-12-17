@@ -78,10 +78,12 @@ function readLocalCatalog(): DocsCatalogData {
   return DEFAULT_DOCS_CATALOG;
 }
 
-function writeLocalCatalog(catalog: DocsCatalogData): void {
+function writeLocalCatalog(catalog: DocsCatalogData, emit = false): void {
   try {
     localStorage.setItem(LOCAL_DOCS_CATALOG_KEY, JSON.stringify(catalog));
-    emitDocsCatalogUpdate();
+    if (emit) {
+      emitDocsCatalogUpdate();
+    }
   } catch (err) {
     console.warn('Unable to store docs catalog in localStorage:', err);
   }
@@ -171,6 +173,15 @@ export const docsCatalogService = {
     return readLocalCatalog();
   },
 
+  getTemplateByIdSync(id: string): { template: DocTemplate | null; category: DocCategory | null } {
+    const catalog = readLocalCatalog();
+    const template = catalog.templates.find((t) => t.id === id) || null;
+    const category = template
+      ? catalog.categories.find((c) => c.id === template.categoryId) || null
+      : null;
+    return { template, category };
+  },
+
   async getCatalog(): Promise<DocsCatalogData> {
     const ready = await ensureSupabaseReady();
 
@@ -189,7 +200,7 @@ export const docsCatalogService = {
           Array.isArray(remote.categories) &&
           Array.isArray(remote.templates)
         ) {
-          writeLocalCatalog(remote as DocsCatalogData);
+          writeLocalCatalog(remote as DocsCatalogData, false);
           return remote as DocsCatalogData;
         }
       } catch {
@@ -207,7 +218,7 @@ export const docsCatalogService = {
           Array.isArray(catalog.categories) &&
           Array.isArray(catalog.templates)
         ) {
-          writeLocalCatalog(catalog);
+          writeLocalCatalog(catalog, false);
           return catalog as DocsCatalogData;
         }
       }
@@ -229,7 +240,7 @@ export const docsCatalogService = {
 
   async saveFullCatalog(catalog: DocsCatalogData, adminEmail = 'petitsandrino1@gmail.com'): Promise<DocsCatalogData> {
     await syncCatalogToSupabase(catalog, adminEmail);
-    writeLocalCatalog(catalog);
+    writeLocalCatalog(catalog, true);
     syncCatalogToServer(catalog, adminEmail).catch(() => {});
     return catalog;
   },

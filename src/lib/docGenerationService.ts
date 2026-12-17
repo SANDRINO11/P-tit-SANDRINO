@@ -76,7 +76,11 @@ function readLocalGeneratedDocs(userId: string): GeneratedDocument[] {
   return [];
 }
 
-function writeLocalGeneratedDocs(userId: string, docs: GeneratedDocument[]): void {
+function writeLocalGeneratedDocs(
+  userId: string,
+  docs: GeneratedDocument[],
+  emit = false
+): void {
   if (!userId) return;
   const sanitized = docs
     .filter((d) => d.userId === userId)
@@ -85,7 +89,9 @@ function writeLocalGeneratedDocs(userId: string, docs: GeneratedDocument[]): voi
     );
   try {
     localStorage.setItem(`${STORAGE_PREFIX}${userId}`, JSON.stringify(sanitized));
-    window.dispatchEvent(new CustomEvent('sandrino:generated-docs-updated'));
+    if (emit) {
+      window.dispatchEvent(new CustomEvent('sandrino:generated-docs-updated'));
+    }
   } catch {
     // En cas de dépassement du quota localStorage (images base64), conserver les images sur le document le plus récent et alléger les plus anciens
     try {
@@ -98,7 +104,9 @@ function writeLocalGeneratedDocs(userId: string, docs: GeneratedDocument[]): voi
             }
       );
       localStorage.setItem(`${STORAGE_PREFIX}${userId}`, JSON.stringify(compactDocs));
-      window.dispatchEvent(new CustomEvent('sandrino:generated-docs-updated'));
+      if (emit) {
+        window.dispatchEvent(new CustomEvent('sandrino:generated-docs-updated'));
+      }
     } catch (err) {
       console.warn('Unable to save generated docs locally:', err);
     }
@@ -286,7 +294,7 @@ export const docGenerationService = {
     const current = readLocalGeneratedDocs(params.userId);
     const exists = current.some((d) => d.id === doc.id);
     const updated = exists ? current.map((d) => (d.id === doc.id ? doc : d)) : [doc, ...current];
-    writeLocalGeneratedDocs(params.userId, updated);
+    writeLocalGeneratedDocs(params.userId, updated, true);
     window.dispatchEvent(new CustomEvent('sandrino:credits-updated'));
 
     const ready = await ensureSupabaseReady(true);
@@ -409,7 +417,7 @@ export const docGenerationService = {
     const nextList = exists
       ? localList.map((d) => (d.id === updatedDoc!.id ? updatedDoc! : d))
       : [updatedDoc, ...localList];
-    writeLocalGeneratedDocs(params.userId, nextList);
+    writeLocalGeneratedDocs(params.userId, nextList, true);
 
     this.clearUnsavedDocEdit(params.userId, params.docId);
 
@@ -456,7 +464,7 @@ export const docGenerationService = {
     const nextList = exists
       ? localList.map((d) => (d.id === doc.id ? doc : d))
       : [doc, ...localList];
-    writeLocalGeneratedDocs(doc.userId, nextList);
+    writeLocalGeneratedDocs(doc.userId, nextList, true);
 
     const ready = await ensureSupabaseReady(true);
     if (ready && isSupabaseAvailable() && isValidUuid(doc.userId)) {
@@ -546,7 +554,7 @@ export const docGenerationService = {
     const nextList = exists
       ? localList.map((d) => (d.id === updatedDoc.id ? updatedDoc : d))
       : [updatedDoc, ...localList];
-    writeLocalGeneratedDocs(params.userId, nextList);
+    writeLocalGeneratedDocs(params.userId, nextList, true);
 
     // Sync local PDF export display name cache if present
     try {
@@ -757,7 +765,7 @@ export const docGenerationService = {
   async deleteGeneratedDoc(docId: string, userId: string): Promise<void> {
     if (!docId || !userId) return;
     const filtered = readLocalGeneratedDocs(userId).filter((d) => d.id !== docId);
-    writeLocalGeneratedDocs(userId, filtered);
+    writeLocalGeneratedDocs(userId, filtered, true);
 
     // Nettoyer le cache local des PDFs liés à ce document
     try {

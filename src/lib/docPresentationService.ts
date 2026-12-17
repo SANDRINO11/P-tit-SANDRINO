@@ -27,10 +27,12 @@ function readLocalModels(): DocPresentationModel[] {
   return DEFAULT_DOC_PRESENTATION_MODELS;
 }
 
-function writeLocalModels(models: DocPresentationModel[]): void {
+function writeLocalModels(models: DocPresentationModel[], emit = false): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(models));
-    window.dispatchEvent(new CustomEvent('sandrino:doc-presentations-updated'));
+    if (emit) {
+      window.dispatchEvent(new CustomEvent('sandrino:doc-presentations-updated'));
+    }
   } catch {
     // ignore
   }
@@ -160,7 +162,7 @@ export const docPresentationService = {
       if (err?.message?.includes('Accès administrateur')) throw err;
     }
 
-    writeLocalModels(finalModels);
+    writeLocalModels(finalModels, true);
     return finalModels;
   },
 };

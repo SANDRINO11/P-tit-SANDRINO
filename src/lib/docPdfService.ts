@@ -37,14 +37,20 @@ function readLocalPdfExports(userId: string): ExportedPdfRecord[] {
   return [];
 }
 
-function writeLocalPdfExports(userId: string, records: ExportedPdfRecord[]): void {
+function writeLocalPdfExports(
+  userId: string,
+  records: ExportedPdfRecord[],
+  emit = false
+): void {
   if (!userId) return;
   try {
     const sanitized = records
       .filter((r) => r.userId === userId)
       .sort((a, b) => b.exportedAt.localeCompare(a.exportedAt));
     localStorage.setItem(`${PDF_EXPORTS_STORAGE_PREFIX}${userId}`, JSON.stringify(sanitized));
-    window.dispatchEvent(new CustomEvent('sandrino:pdf-exports-updated'));
+    if (emit) {
+      window.dispatchEvent(new CustomEvent('sandrino:pdf-exports-updated'));
+    }
   } catch (err) {
     console.warn('Unable to store pdf exports locally:', err);
   }
@@ -172,7 +178,7 @@ export const docPdfService = {
     // Enregistrement dans la liste locale du membre
     const current = readLocalPdfExports(params.userId);
     const nextList = [exportRecord, ...current.filter((r) => r.id !== exportRecord.id)];
-    writeLocalPdfExports(params.userId, nextList);
+    writeLocalPdfExports(params.userId, nextList, true);
 
     // Sauvegarde privée Supabase (bucket privé + table pdf_exports) si actif
     const ready = await ensureSupabaseReady(true);
@@ -333,7 +339,7 @@ export const docPdfService = {
     if (!exportId || !userId) return;
     const existing = readLocalPdfExports(userId).find((r) => r.id === exportId);
     const filtered = readLocalPdfExports(userId).filter((r) => r.id !== exportId);
-    writeLocalPdfExports(userId, filtered);
+    writeLocalPdfExports(userId, filtered, true);
 
     try {
       await fetch(

@@ -161,6 +161,28 @@ export const SmartDocumentForm = ({
   const [generatedDoc, setGeneratedDoc] = useState<GeneratedDocument | null>(null);
   const [creditSummary, setCreditSummary] = useState<MemberCreditSummary | null>(null);
 
+  useEffect(() => {
+    if (!profile || initialDraft || pendingGuestData) return;
+    setFormData((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      schema.sections.forEach((sec) => {
+        if (sec.kind === 'fields' && sec.fields) {
+          sec.fields.forEach((field) => {
+            if (field.prefillProfileKey && !String(next[field.name] ?? '').trim()) {
+              const val = profile[field.prefillProfileKey];
+              if (val) {
+                next[field.name] = val;
+                changed = true;
+              }
+            }
+          });
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [profile, schema, initialDraft, pendingGuestData]);
+
   const handleGenerateFromQuickIdeas = async (e: React.FormEvent) => {
     e.preventDefault();
     setQuickError(null);

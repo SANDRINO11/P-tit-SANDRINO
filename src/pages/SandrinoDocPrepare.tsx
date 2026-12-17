@@ -16,66 +16,107 @@ export const SandrinoDocPrepare = () => {
   const [searchParams] = useSearchParams();
   const draftParam = searchParams.get('draft');
   const location = useLocation();
-  const { user, profile } = useAuth();
+  const { user, profile, loading: authLoading } = useAuth();
 
-  const [loading, setLoading] = useState(true);
-  const [template, setTemplate] = useState<DocTemplate | null>(null);
-  const [category, setCategory] = useState<DocCategory | null>(null);
+  const initialSync = docId
+    ? docsCatalogService.getTemplateByIdSync(docId)
+    : { template: null, category: null };
+
+  const [loading, setLoading] = useState<boolean>(
+    () => Boolean(docId) && (!initialSync.template || Boolean(draftParam))
+  );
+  const [template, setTemplate] = useState<DocTemplate | null>(initialSync.template);
+  const [category, setCategory] = useState<DocCategory | null>(initialSync.category);
   const [initialDraft, setInitialDraft] = useState<DocDraft | null>(null);
   const [draftAccessError, setDraftAccessError] = useState(false);
 
   useEffect(() => {
     let active = true;
-    const load = async () => {
-      setLoading(true);
-      setDraftAccessError(false);
 
+    const load = async (silent = false) => {
       if (!docId) {
         if (active) {
           setTemplate(null);
           setCategory(null);
           setInitialDraft(null);
+          setDraftAccessError(false);
           setLoading(false);
         }
         return;
       }
 
-      const found = await docsCatalogService.getTemplateById(docId);
-      let loadedDraft: DocDraft | null = null;
-      let accessDenied = false;
+      const syncFound = docsCatalogService.getTemplateByIdSync(docId);
+      if (!silent && syncFound.template) {
+        setTemplate(syncFound.template);
+        setCategory(syncFound.category);
+        if (!draftParam) {
+          setLoading(false);
+        }
+      } else if (!silent && !syncFound.template) {
+        setLoading(true);
+      }
 
-      if (draftParam) {
-        if (!user) {
-          accessDenied = true;
-        } else {
-          const fetchedDraft = await docDraftsService.getUserDraft(draftParam, user.id);
-          if (!fetchedDraft || fetchedDraft.userId !== user.id) {
-            accessDenied = true;
+      if (!draftParam) {
+        setInitialDraft(null);
+        setDraftAccessError(false);
+      }
+
+      try {
+        const found = await docsCatalogService.getTemplateById(docId);
+        let loadedDraft: DocDraft | null = null;
+        let accessDenied = false;
+
+        if (draftParam) {
+          if (!user) {
+            if (!authLoading) {
+              accessDenied = true;
+            }
           } else {
-            loadedDraft = fetchedDraft;
+            const fetchedDraft = await docDraftsService.getUserDraft(draftParam, user.id);
+            if (!fetchedDraft || fetchedDraft.userId !== user.id) {
+              accessDenied = true;
+            } else {
+              loadedDraft = fetchedDraft;
+            }
           }
         }
-      }
 
-      if (active) {
-        setTemplate(found.template);
-        setCategory(found.category);
-        setInitialDraft(loadedDraft);
-        setDraftAccessError(accessDenied);
-        setLoading(false);
+        if (active) {
+          if (found.template || !syncFound.template) {
+            setTemplate(found.template);
+            setCategory(found.category);
+          }
+          if (!draftParam || user || !authLoading) {
+            setInitialDraft(loadedDraft);
+            setDraftAccessError(accessDenied);
+            setLoading(false);
+          }
+        }
+      } catch {
+        if (active) {
+          setLoading(false);
+        }
       }
     };
-    load();
+
+    void load(false);
 
     const onUpdate = () => {
-      load();
+      if (!docId) return;
+      const syncFound = docsCatalogService.getTemplateByIdSync(docId);
+      if (syncFound.template) {
+        setTemplate(syncFound.template);
+        setCategory(syncFound.category);
+      } else {
+        void load(true);
+      }
     };
     window.addEventListener('sandrino:docs-catalog-updated', onUpdate);
     return () => {
       active = false;
       window.removeEventListener('sandrino:docs-catalog-updated', onUpdate);
     };
-  }, [docId, draftParam, user?.id]);
+  }, [docId, draftParam, user?.id, authLoading]);
 
   if (loading) {
     return (
@@ -236,7 +277,7 @@ export const SandrinoDocPrepare = () => {
             </div>
           ) : (
             <SmartDocumentForm
-              key={`${template.id}-${initialDraft?.id || 'new'}-${user?.id || 'guest'}`}
+              key={`${template.id}-${initialDraft?.id || 'new'}`}
               template={template}
               category={category}
               initialDraft={initialDraft}

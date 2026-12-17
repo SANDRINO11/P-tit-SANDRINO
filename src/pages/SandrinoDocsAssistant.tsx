@@ -56,7 +56,6 @@ export const SandrinoDocsAssistant = () => {
   const [mode, setMode] = useState<'prompt_doc' | 'assistant'>('prompt_doc');
   const [aiStatus, setAiStatus] = useState<PublicAiStatus | null>(null);
   const [creditSummary, setCreditSummary] = useState<MemberCreditSummary | null>(null);
-  const [loadingInit, setLoadingInit] = useState(true);
 
   const initialQueryParams = useMemo(
     () => new URLSearchParams(location.search),
@@ -107,27 +106,22 @@ export const SandrinoDocsAssistant = () => {
   const [copiedAssist, setCopiedAssist] = useState(false);
 
   const loadStatusAndCredits = async () => {
-    setLoadingInit(true);
-    try {
-      const [status, credits] = await Promise.all([
-        docsAiService.getPublicAiStatus(),
-        user
-          ? subscriptionService.getMemberCreditSummary(
-              user.id,
-              user.email || undefined,
-              profile?.full_name || undefined
-            )
-          : Promise.resolve(null),
-      ]);
-      setAiStatus(status);
-      setDocTone(status.defaultTone);
-      setAssistTone(status.defaultTone);
-      setDocLanguage(status.defaultLanguage || 'Français');
-      setIncludeImages(status.enableSectionImages !== false);
-      if (credits) setCreditSummary(credits);
-    } finally {
-      setLoadingInit(false);
-    }
+    const [status, credits] = await Promise.all([
+      docsAiService.getPublicAiStatus(),
+      user
+        ? subscriptionService.getMemberCreditSummary(
+            user.id,
+            user.email || undefined,
+            profile?.full_name || undefined
+          )
+        : Promise.resolve(null),
+    ]);
+    setAiStatus(status);
+    setDocTone(status.defaultTone);
+    setAssistTone(status.defaultTone);
+    setDocLanguage(status.defaultLanguage || 'Français');
+    setIncludeImages(status.enableSectionImages !== false);
+    if (credits) setCreditSummary(credits);
   };
 
   useEffect(() => {
@@ -419,13 +413,6 @@ export const SandrinoDocsAssistant = () => {
                   </Button>
                 </Link>
               </div>
-            </div>
-          ) : loadingInit ? (
-            <div className="bg-white p-14 rounded-3xl border border-brand-grey text-center">
-              <Loader2 size={28} className="animate-spin text-brand-green mx-auto mb-3" />
-              <p className="text-xs font-bold text-brand-navy/60">
-                Préparation de l&apos;Assistant IA SANDRINO DOCS...
-              </p>
             </div>
           ) : (
             <>

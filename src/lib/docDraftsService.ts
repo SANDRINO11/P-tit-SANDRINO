@@ -31,14 +31,16 @@ function readLocalUserDrafts(userId: string): DocDraft[] {
   return [];
 }
 
-function writeLocalUserDrafts(userId: string, drafts: DocDraft[]): void {
+function writeLocalUserDrafts(userId: string, drafts: DocDraft[], emit = false): void {
   if (!userId) return;
   try {
     const sanitized = drafts
       .filter((d) => d.userId === userId)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     localStorage.setItem(`${STORAGE_PREFIX}${userId}`, JSON.stringify(sanitized));
-    window.dispatchEvent(new CustomEvent('sandrino:doc-drafts-updated'));
+    if (emit) {
+      window.dispatchEvent(new CustomEvent('sandrino:doc-drafts-updated'));
+    }
   } catch (err) {
     console.warn('Unable to save doc drafts locally:', err);
   }
@@ -190,7 +192,7 @@ export const docDraftsService = {
     const updated = exists
       ? current.map((d) => (d.id === record.id ? record : d))
       : [record, ...current];
-    writeLocalUserDrafts(record.userId, updated);
+    writeLocalUserDrafts(record.userId, updated, true);
 
     try {
       const res = await fetch(`/api/doc-drafts/${encodeURIComponent(record.id)}`, {
@@ -248,7 +250,7 @@ export const docDraftsService = {
   async deleteUserDraft(draftId: string, userId: string): Promise<void> {
     if (!draftId || !userId) return;
     const filtered = readLocalUserDrafts(userId).filter((d) => d.id !== draftId);
-    writeLocalUserDrafts(userId, filtered);
+    writeLocalUserDrafts(userId, filtered, true);
 
     try {
       await fetch(

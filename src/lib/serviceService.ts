@@ -32,10 +32,10 @@ function readLocalServices(): Service[] {
   return SERVICES;
 }
 
-function writeLocalServices(items: Service[]): void {
+function writeLocalServices(items: Service[], emit = false): void {
   try {
     localStorage.setItem(LOCAL_SERVICES_KEY, JSON.stringify(items));
-    emitCatalogUpdate();
+    if (emit) emitCatalogUpdate();
   } catch {
     try {
       const slim = items.map((s) => ({
@@ -46,14 +46,14 @@ function writeLocalServices(items: Service[]): void {
             : s.image,
       }));
       localStorage.setItem(LOCAL_SERVICES_KEY, JSON.stringify(slim));
-      emitCatalogUpdate();
+      if (emit) emitCatalogUpdate();
     } catch {
       try {
         localStorage.removeItem(LOCAL_SERVICES_KEY);
       } catch {
         // ignore
       }
-      emitCatalogUpdate();
+      if (emit) emitCatalogUpdate();
     }
   }
 }
@@ -280,7 +280,7 @@ export const serviceService = {
       }
     }
 
-    writeLocalServices(updated);
+    writeLocalServices(updated, true);
     syncServicesToServer(updated, adminEmail).catch(() => {});
 
     return cleanService;
@@ -308,7 +308,7 @@ export const serviceService = {
       }
     }
 
-    writeLocalServices(updated);
+    writeLocalServices(updated, true);
     syncServicesToServer(updated, adminEmail).catch(() => {});
   },
 };

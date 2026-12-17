@@ -463,13 +463,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         setSession(nextSession);
-        setUser(nextSession?.user ?? null);
         if (nextSession?.user) {
           clearSessionExpiredNotice();
           writeLastActivityAt();
-          setLoading(true);
+          setUser((prevUser) =>
+            prevUser?.id === nextSession.user.id &&
+            prevUser?.email === nextSession.user.email
+              ? prevUser
+              : nextSession.user
+          );
+          if (event === 'TOKEN_REFRESHED') {
+            return;
+          }
+          setProfile((prevProfile) => {
+            if (!prevProfile || prevProfile.id !== nextSession.user.id) {
+              setLoading(true);
+            }
+            return prevProfile;
+          });
           fetchProfile(nextSession.user.id, nextSession.user);
         } else {
+          setUser(null);
           setProfile(null);
           setLoading(false);
         }
