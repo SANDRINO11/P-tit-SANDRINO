@@ -185,9 +185,9 @@ async function resolveAvailableGroqModels(groqKey: string): Promise<string[]> {
 
   const fallbackDefaults = [
     'llama-3.3-70b-versatile',
-    'meta-llama/llama-4-scout-17b-16e-instruct',
     'llama-3.1-8b-instant',
     'openai/gpt-oss-120b',
+    'openai/gpt-oss-20b',
   ];
 
   try {
@@ -264,6 +264,8 @@ async function resolveAvailableGroqModels(groqKey: string): Promise<string[]> {
   return fallbackDefaults;
 }
 
+const groqModelCooldownUntil = new Map<string, number>();
+
 async function callGroqChatCompletion(params: {
   systemInstruction: string;
   userPrompt: string;
@@ -287,21 +289,29 @@ async function callGroqChatCompletion(params: {
   }
 
   const discovered = params.model ? [params.model] : await resolveAvailableGroqModels(groqKey);
-  const candidatePool = [...discovered];
-  if (!params.model && !candidatePool.includes('llama-3.1-8b-instant')) {
-    candidatePool.push('llama-3.1-8b-instant');
-  }
-  const modelsToTry = candidatePool.slice(0, 4);
+  const basePool = params.model
+    ? discovered
+    : [
+        ...new Set([
+          ...discovered,
+          'llama-3.3-70b-versatile',
+          'llama-3.1-8b-instant',
+        ]),
+      ];
+  const nowMs = Date.now();
+  const activeGroqModels = basePool.filter((m) => (groqModelCooldownUntil.get(m) || 0) <= nowMs);
+  const modelsToTry = (activeGroqModels.length > 0 ? activeGroqModels : basePool).slice(0, 6);
   const timeoutMs = params.timeoutMs || 35000;
   let lastGroqErr: any = null;
+  let lastNon404Err: any = null;
   let sawRateLimitErr: any = null;
 
-  for (let i = 0; i < modelsToTry.length; i++) {
-    const groqModel = modelsToTry[i];
-    const maxTokensForModel = groqModel.includes('8b-instant') ? 2500 : 3072;
-    const isLastModel = i === modelsToTry.length - 1;
-    const useJsonMode = Boolean(params.jsonMode) && !groqModel.toLowerCase().includes('qwen');
-
+  const invokeGroqRequest = async (
+    groqModel: string,
+    maxTokens: number,
+    userPromptText: string,
+    useJson: boolean
+  ) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -315,19 +325,53 @@ async function callGroqChatCompletion(params: {
         body: JSON.stringify({
           model: groqModel,
           temperature: typeof params.temperature === 'number' ? params.temperature : 0.45,
-          max_tokens: maxTokensForModel,
-          ...(useJsonMode ? { response_format: { type: 'json_object' } } : {}),
+          max_tokens: maxTokens,
+          ...(useJson ? { response_format: { type: 'json_object' } } : {}),
           messages: [
             { role: 'system', content: params.systemInstruction },
-            { role: 'user', content: params.userPrompt },
+            { role: 'user', content: userPromptText },
           ],
         }),
         signal: controller.signal,
       });
+      const rawBody = await response.text().catch(() => '');
+      return { response, rawBody };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  for (let i = 0; i < modelsToTry.length; i++) {
+    const groqModel = modelsToTry[i];
+    const maxTokensForModel = groqModel.includes('8b-instant') ? 2500 : 3072;
+    const useJsonMode = Boolean(params.jsonMode) && !groqModel.toLowerCase().includes('qwen');
+
+    try {
+      let { response, rawBody } = await invokeGroqRequest(
+        groqModel,
+        maxTokensForModel,
+        params.userPrompt,
+        useJsonMode
+      );
+
+      // Retry compact once on the same valid model if 413 / 400 token or json_object error
+      if (
+        !response.ok &&
+        (response.status === 413 ||
+          (response.status === 400 && /max_tokens|context_length|json/i.test(rawBody)))
+      ) {
+        const retryJson = /json/i.test(rawBody) ? false : useJsonMode;
+        const trimmedPrompt =
+          params.userPrompt.length > 7500
+            ? `${params.userPrompt.slice(0, 7500)}\n\n[Suite abrégée]`
+            : params.userPrompt;
+        const retried = await invokeGroqRequest(groqModel, 1400, trimmedPrompt, retryJson);
+        response = retried.response;
+        rawBody = retried.rawBody;
+      }
 
       if (!response.ok) {
-        const bodyPreview = await response.text().catch(() => '');
-        const safeDetail = bodyPreview
+        const safeDetail = rawBody
           .slice(0, 220)
           .replace(/gsk_[A-Za-z0-9_-]+/g, '[redacted]')
           .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]');
@@ -341,21 +385,6 @@ async function callGroqChatCompletion(params: {
           details: safeDetail,
         });
 
-        // If rejected because of prompt/max_tokens length (413 or 400 max_tokens), retry immediately with smaller max_tokens
-        if (
-          (response.status === 413 ||
-            (response.status === 400 && /max_tokens|context_length|json/i.test(safeDetail))) &&
-          !isLastModel
-        ) {
-          const compactErr: any = new Error(
-            'Le contenu demandé dépasse temporairement la capacité du modèle Groq. Réessaye avec un texte légèrement plus court.'
-          );
-          compactErr.status = response.status;
-          compactErr.code = 'GROQ_PAYLOAD_LIMIT';
-          lastGroqErr = compactErr;
-          continue;
-        }
-
         if (response.status === 401 || response.status === 403) {
           const authErr: any = new Error(
             'La clé API Groq (GROQ_API_KEY) configurée sur le serveur est invalide ou refusée.'
@@ -363,6 +392,11 @@ async function callGroqChatCompletion(params: {
           authErr.status = response.status;
           authErr.code = 'GROQ_AUTH_ERROR';
           throw authErr;
+        }
+
+        if (response.status === 404) {
+          groqModelCooldownUntil.set(groqModel, Date.now() + 30 * 60_000);
+          groqModelsCache = null;
         }
 
         const err: any = new Error(
@@ -377,16 +411,25 @@ async function callGroqChatCompletion(params: {
         if (response.status === 429) {
           sawRateLimitErr = err;
         }
+        if (response.status !== 404) {
+          lastNon404Err = err;
+        }
         lastGroqErr = err;
         continue;
       }
 
-      const data: any = await response.json();
+      let data: any = null;
+      try {
+        data = JSON.parse(rawBody);
+      } catch {
+        data = null;
+      }
       const rawText = String(data?.choices?.[0]?.message?.content || '').trim();
       const generatedText = stripReasoningTags(rawText);
       if (!generatedText) {
         const emptyErr: any = new Error('Le modèle Groq IA a renvoyé une réponse vide.');
         emptyErr.code = 'AI_EMPTY_RESPONSE';
+        lastNon404Err = emptyErr;
         lastGroqErr = emptyErr;
         continue;
       }
@@ -417,16 +460,21 @@ async function callGroqChatCompletion(params: {
           "Le délai de réponse de l'assistant IA a expiré. Merci de réessayer avec un texte plus court."
         );
         tErr.code = 'AI_TIMEOUT';
+        lastNon404Err = tErr;
         lastGroqErr = tErr;
         continue;
       }
+      lastNon404Err = err;
       lastGroqErr = err;
-    } finally {
-      clearTimeout(timer);
     }
   }
 
-  throw sawRateLimitErr || lastGroqErr || new Error("Le service Groq IA n'a pas pu répondre.");
+  throw (
+    sawRateLimitErr ||
+    lastNon404Err ||
+    lastGroqErr ||
+    new Error("Le service Groq IA n'a pas pu répondre.")
+  );
 }
 
 const geminiModelCooldownUntil = new Map<string, number>();
@@ -480,9 +528,9 @@ async function callGeminiWithConfig(params: {
       const hasMoreGeminiFallbacks = mIdx < geminiModels.length - 1;
       const perAttemptTimeoutMs = hasMoreGeminiFallbacks
         ? modelUsed === 'gemini-3.5-flash-lite'
-          ? Math.min(timeoutMs, 24000)
-          : Math.min(timeoutMs, 9000)
-        : Math.min(timeoutMs, 28000);
+          ? Math.min(timeoutMs, 22000)
+          : Math.min(timeoutMs, 5500)
+        : Math.min(timeoutMs, 26000);
 
       for (let attempt = 0; attempt < maxAttemptsPerModel; attempt++) {
         try {
@@ -1310,19 +1358,24 @@ export async function generateSectionImagesForDocument(params: {
   if (isGeminiConfigured()) {
     const ai = buildAiClient();
     const concurrency = 2;
-    for (let start = 0; start < targets.length; start += concurrency) {
+    const imgDeadlineAt = Date.now() + 12000;
+    let stopImageBatch = false;
+    for (let start = 0; start < targets.length && !stopImageBatch; start += concurrency) {
+      if (Date.now() > imgDeadlineAt) break;
       const batch = targets.slice(start, start + concurrency);
       const settled = await Promise.all(
         batch.map(async (sec, offset) => {
           const idx = start + offset;
           const brief = findBrief(sec.heading, idx);
-          const outcome = await generateSingleRealImageWithGemini(ai, brief.imagePrompt);
-          return { idx, img: outcome.image };
+          const outcome = await generateSingleRealImageWithGemini(ai, brief.imagePrompt, 10000);
+          return { idx, img: outcome.image, errStatus: outcome.lastError?.status };
         })
       );
       for (const item of settled) {
         if (item.img) {
           rasterResults.set(item.idx, item.img);
+        } else if (item.errStatus === 401 || item.errStatus === 403 || item.errStatus === 429) {
+          stopImageBatch = true;
         }
       }
     }
