@@ -1908,6 +1908,7 @@ export type AiAssistantTone =
 
 export type AiModelId =
   | 'gemini-4-hydrogen'
+  | 'gemini-3.5-flash-lite'
   | 'gemini-3.1-flash-lite'
   | 'gemini-4-neon'
   | 'gemini-4-carbon'
@@ -1926,9 +1927,14 @@ export const AI_AVAILABLE_MODELS: Array<{
     description: 'Rapide, polyvalent et optimal pour la rédaction de documents SANDRINO DOCS.',
   },
   {
+    id: 'gemini-3.5-flash-lite',
+    label: 'Gemini 3.5 Flash Lite (Ultra-rapide)',
+    description: 'Haute disponibilité et très faible latence pour génération, corrections et résumés.',
+  },
+  {
     id: 'gemini-3.1-flash-lite',
     label: 'Gemini 3.1 Flash Lite',
-    description: 'Ultra-rapide pour corrections, reformulations et résumés courants.',
+    description: 'Rapide pour corrections, reformulations et résumés courants.',
   },
   {
     id: 'gemini-4-neon',

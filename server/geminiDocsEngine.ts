@@ -92,6 +92,7 @@ function estimateTokenCostUsd(
   }
   // Indicative token rates per 1M tokens when usageMetadata is returned by Gemini
   const rates: Record<AiModelId, { inPer1M: number; outPer1M: number }> = {
+    'gemini-3.5-flash-lite': { inPer1M: 0.075, outPer1M: 0.3 },
     'gemini-3.1-flash-lite': { inPer1M: 0.075, outPer1M: 0.3 },
     'gemini-4-hydrogen': { inPer1M: 0.15, outPer1M: 0.6 },
     'gemini-4-neon': { inPer1M: 0.3, outPer1M: 1.2 },
@@ -203,7 +204,7 @@ async function resolveAvailableGroqModels(groqKey: string): Promise<string[]> {
       const json: any = await res.json();
       const rawList: any[] = Array.isArray(json?.data) ? json.data : [];
       const nonChatPattern =
-        /(whisper|tts|orpheus|guard|safeguard|prompt-guard|embed|rerank|distil-whisper|playai|compound|allam)/i;
+        /(whisper|tts|orpheus|guard|safeguard|prompt-guard|embed|rerank|distil|playai|compound|allam|moderation|audio|speech|vision-preview)/i;
       const chatIds = rawList
         .filter((m) => m && typeof m.id === 'string' && m.active !== false && !nonChatPattern.test(m.id))
         .map((m) => String(m.id));
@@ -428,6 +429,8 @@ async function callGroqChatCompletion(params: {
   throw sawRateLimitErr || lastGroqErr || new Error("Le service Groq IA n'a pas pu répondre.");
 }
 
+const geminiModelCooldownUntil = new Map<string, number>();
+
 async function callGeminiWithConfig(params: {
   systemInstruction: string;
   contents: any;
@@ -453,16 +456,34 @@ async function callGeminiWithConfig(params: {
 
   if (isGeminiConfigured()) {
     const ai = buildAiClient();
-    const geminiModels: AiModelId[] = hasGroqFallback
-      ? [cfg.activeModel]
-      : cfg.activeModel === 'gemini-3.1-flash-lite'
-        ? ['gemini-3.1-flash-lite']
-        : [cfg.activeModel, 'gemini-3.1-flash-lite'];
-    const perAttemptTimeoutMs = hasGroqFallback ? Math.min(timeoutMs, 11000) : timeoutMs;
-    const maxAttemptsPerModel = hasGroqFallback ? 1 : 2;
+    const candidatePool: AiModelId[] = [
+      ...new Set<AiModelId>([
+        cfg.activeModel,
+        'gemini-3.5-flash-lite',
+        'gemini-3.1-flash-lite',
+        'gemini-4-hydrogen',
+      ]),
+    ];
+    const nowMs = Date.now();
+    const healthyModels = candidatePool.filter(
+      (m) => (geminiModelCooldownUntil.get(m) || 0) <= nowMs
+    );
+    const cooledModels = candidatePool.filter(
+      (m) => (geminiModelCooldownUntil.get(m) || 0) > nowMs
+    );
+    const geminiModels: AiModelId[] = [...healthyModels, ...cooledModels];
+    const maxAttemptsPerModel = geminiModels.length > 1 ? 1 : 2;
 
     let lastError: any = null;
-    outerGeminiLoop: for (const modelUsed of geminiModels) {
+    outerGeminiLoop: for (let mIdx = 0; mIdx < geminiModels.length; mIdx++) {
+      const modelUsed = geminiModels[mIdx];
+      const hasMoreGeminiFallbacks = mIdx < geminiModels.length - 1;
+      const perAttemptTimeoutMs = hasMoreGeminiFallbacks
+        ? modelUsed === 'gemini-3.5-flash-lite'
+          ? Math.min(timeoutMs, 24000)
+          : Math.min(timeoutMs, 9000)
+        : Math.min(timeoutMs, 28000);
+
       for (let attempt = 0; attempt < maxAttemptsPerModel; attempt++) {
         try {
           const supportsThinkingLevel = modelUsed.startsWith('gemini-4-');
@@ -499,7 +520,17 @@ async function callGeminiWithConfig(params: {
               };
             } catch (interErr: any) {
               const interStatus = Number(interErr?.status || 0);
-              if (interStatus === 401 || interStatus === 403 || interStatus === 429) {
+              const interMsg = String(interErr?.message || '');
+              if (
+                interStatus === 401 ||
+                interStatus === 403 ||
+                interStatus === 404 ||
+                interStatus === 429 ||
+                interStatus === 503 ||
+                /high demand|UNAVAILABLE|RESOURCE_EXHAUSTED|NOT_FOUND|PERMISSION_DENIED|API_KEY/i.test(
+                  interMsg
+                )
+              ) {
                 throw interErr;
               }
               const response = await ai.models.generateContent({
@@ -548,6 +579,7 @@ async function callGeminiWithConfig(params: {
             throw emptyErr;
           }
 
+          geminiModelCooldownUntil.delete(modelUsed);
           return {
             text: result.text,
             modelUsed,
@@ -562,7 +594,7 @@ async function callGeminiWithConfig(params: {
           };
         } catch (err: any) {
           lastError = err;
-          const status = Number(err?.status || err?.code || 0);
+          const status = Number(err?.status || 0) || 0;
           const safeMsg = String(err?.message || '')
             .slice(0, 180)
             .replace(/AIza[A-Za-z0-9_-]+/g, '[redacted]');
@@ -577,30 +609,37 @@ async function callGeminiWithConfig(params: {
             message: `Gemini (${modelUsed}) échec : status=${status}`,
             details: safeMsg,
           });
-          if (err?.code === 'AI_TIMEOUT') {
-            continue outerGeminiLoop;
-          }
           if (status === 401 || status === 403) {
             break outerGeminiLoop;
           }
-          if (status === 400 || status === 404) {
-            break;
+          if (
+            err?.code === 'AI_TIMEOUT' ||
+            status === 404 ||
+            status === 429 ||
+            status === 503 ||
+            /high demand|UNAVAILABLE|RESOURCE_EXHAUSTED|NOT_FOUND/i.test(safeMsg)
+          ) {
+            geminiModelCooldownUntil.set(modelUsed, Date.now() + 3 * 60_000);
+            continue outerGeminiLoop;
+          }
+          if (status === 400) {
+            continue outerGeminiLoop;
           }
           if (attempt === 0 && maxAttemptsPerModel > 1) {
-            await new Promise((r) => setTimeout(r, 400));
+            await new Promise((r) => setTimeout(r, 350));
           }
         }
       }
     }
 
-    // Fallback automatique sur Groq si Gemini échoue pour quelque raison que ce soit
+    // Fallback automatique sur Groq uniquement si tous les modèles Gemini ont échoué
     let groqFallbackError: any = null;
     if (hasGroqFallback) {
       try {
         return await callGroqChatCompletion({
           systemInstruction: params.systemInstruction,
           userPrompt: extractTextFromGeminiContents(params.contents),
-          timeoutMs: Math.min(timeoutMs, 25000),
+          timeoutMs: Math.min(timeoutMs, 22000),
         });
       } catch (groqErr: any) {
         groqFallbackError = groqErr;
@@ -621,14 +660,6 @@ async function callGeminiWithConfig(params: {
       }
     }
 
-    if (groqFallbackError) {
-      throw groqFallbackError;
-    }
-
-    if (lastError?.code === 'AI_TIMEOUT') {
-      throw lastError;
-    }
-
     const msg = String(lastError?.message || '');
     if (msg.includes('API_KEY') || msg.includes('PERMISSION_DENIED') || lastError?.status === 403) {
       const authErr: any = new Error(
@@ -645,10 +676,18 @@ async function callGeminiWithConfig(params: {
       msg.includes('high demand')
     ) {
       const busyErr: any = new Error(
-        "Le service d'intelligence artificielle connaît actuellement une forte demande. Merci de patienter quelques secondes puis de réessayer."
+        "Les moteurs IA Gemini et de secours connaissent une forte demande ou indisponibilité temporaire. Merci de réessayer dans quelques secondes."
       );
       busyErr.code = lastError?.status === 503 ? 'AI_HIGH_DEMAND' : 'AI_RATE_LIMIT';
       throw busyErr;
+    }
+
+    if (groqFallbackError) {
+      throw groqFallbackError;
+    }
+
+    if (lastError?.code === 'AI_TIMEOUT') {
+      throw lastError;
     }
 
     const fallbackErr: any = new Error(
@@ -1059,12 +1098,38 @@ async function planVisualPromptsForDocument(params: {
 
   const userMsg = `Document subject: "${params.docTitle}"\nTargets:\n${JSON.stringify(payload, null, 2)}`;
 
+  if (isGeminiConfigured()) {
+    const ai = buildAiClient();
+    const promptModels = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-4-hydrogen'].filter(
+      (m) => (geminiModelCooldownUntil.get(m) || 0) <= Date.now()
+    );
+    for (const pm of promptModels.length > 0 ? promptModels : ['gemini-3.5-flash-lite']) {
+      try {
+        const interaction = await Promise.race([
+          ai.interactions.create({
+            model: pm,
+            input: userMsg,
+            system_instruction: sys,
+            response_format: { type: 'text', mime_type: 'application/json' },
+            store: false,
+          }),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('PROMPT_PLAN_TIMEOUT')), 10000)),
+        ]);
+        const parsed = JSON.parse(String(interaction.output_text || '{}').trim());
+        const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : [];
+        if (arr.length > 0) return arr;
+      } catch {
+        // Try next Gemini model or Groq/deterministic fallback
+      }
+    }
+  }
+
   if (isGroqConfigured()) {
     try {
       const groqRes = await callGroqChatCompletion({
         systemInstruction: sys,
         userPrompt: userMsg,
-        timeoutMs: 18000,
+        timeoutMs: 12000,
         jsonMode: true,
         temperature: 0.4,
       });
@@ -1072,30 +1137,7 @@ async function planVisualPromptsForDocument(params: {
       const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : [];
       if (arr.length > 0) return arr;
     } catch {
-      // Fallback to Gemini art director or direct prompts
-    }
-  }
-
-  if (isGeminiConfigured()) {
-    try {
-      const ai = buildAiClient();
-      const response = await Promise.race([
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: userMsg,
-          config: {
-            systemInstruction: sys,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            responseMimeType: 'application/json',
-          },
-        }),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('PROMPT_PLAN_TIMEOUT')), 18000)),
-      ]);
-      const parsed = JSON.parse((response.text ?? '{}').trim());
-      const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : [];
-      if (arr.length > 0) return arr;
-    } catch {
-      // Fall through to deterministic structured briefs
+      // Fallback to deterministic structured briefs
     }
   }
 
@@ -1111,7 +1153,7 @@ async function planVisualPromptsForDocument(params: {
 async function generateSingleRealImageWithGemini(
   ai: GoogleGenAI,
   visualPrompt: string,
-  timeoutMs = 24000
+  timeoutMs = 20000
 ): Promise<{
   image: { buffer: Buffer; mimeType: 'image/png' | 'image/jpeg'; width: number; height: number } | null;
   lastError?: { status?: number; message: string; model: string };
@@ -1122,7 +1164,7 @@ async function generateSingleRealImageWithGemini(
       config: { imageConfig: { aspectRatio: '16:9' } },
     },
     {
-      model: 'gemini-nano-banana-2.1',
+      model: 'gemini-nano-banana-3',
       config: { imageConfig: { aspectRatio: '16:9', imageSize: '1K' } },
     },
   ];
