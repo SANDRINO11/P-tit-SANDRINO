@@ -28,7 +28,10 @@ import {
   AI_SMART_DOC_TYPES,
   AiAssistantActionId,
   AiAssistantTone,
+  DOCUMENT_PAGE_PRESETS,
   MemberCreditSummary,
+  calculateCreditsForPageCount,
+  calculateMaxAffordablePages,
 } from '../types/sandrino';
 import {
   docsAiService,
@@ -301,8 +304,9 @@ export const SandrinoDocsAssistant = () => {
   };
 
   const creditsAvail = creditSummary?.account.creditsAvailable ?? 0;
-  const maxAffordablePages =
-    creditsPerPage > 0 ? Math.floor(creditsAvail / creditsPerPage) * 10 : 50;
+  const maxAffordablePages = user
+    ? calculateMaxAffordablePages(creditsAvail, creditsPerPage)
+    : 100;
 
   return (
     <>
@@ -547,9 +551,25 @@ export const SandrinoDocsAssistant = () => {
                           className="w-full px-3 py-2.5 rounded-xl bg-brand-grey text-brand-navy font-bold border border-brand-grey focus:bg-white focus:border-brand-green focus:outline-none"
                         >
                           <option value="auto">Automatique (selon volume et solde disponible)</option>
-                          <option value="3">Essentiel (1 à 3 pages max)</option>
-                          <option value="6">Structuré (4 à 6 pages max)</option>
-                          <option value="10">Complet (jusqu&apos;à 10 pages max)</option>
+                          {DOCUMENT_PAGE_PRESETS.map((preset) => {
+                            const needed = calculateCreditsForPageCount(
+                              preset.pages,
+                              creditsPerPage
+                            );
+                            const disabled = Boolean(
+                              user && creditSummary && needed > creditsAvail
+                            );
+                            return (
+                              <option
+                                key={preset.pages}
+                                value={String(preset.pages)}
+                                disabled={disabled}
+                              >
+                                {preset.label} · {needed} crédit{needed > 1 ? 's' : ''}
+                                {disabled ? ' (solde insuffisant)' : ''}
+                              </option>
+                            );
+                          })}
                         </select>
                       </div>
                     </div>

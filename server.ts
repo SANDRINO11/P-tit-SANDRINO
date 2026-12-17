@@ -23,6 +23,7 @@ import {
   isCoverSectionImage,
   calculateCreditsForPageCount,
   calculateMaxAffordablePages,
+  MAX_DOCUMENT_PAGES,
 } from './src/types/sandrino.js';
 import {
   generateDocumentFromPromptWithGemini,
@@ -982,6 +983,39 @@ export async function createServerApp(): Promise<express.Express> {
       if (!item || typeof item !== 'object') return item;
       const safeVideoUrl = sanitizeHttpUrlServer(item.explanationVideoUrl);
       const safeExternalPaymentUrl = sanitizeHttpUrlServer(item.externalPaymentUrl);
+      const safeAdditionalImages = Array.isArray(item.additionalImages)
+        ? Array.from(
+            new Set(
+              item.additionalImages
+                .map((img: unknown) => sanitizePreviewImageUrl(img))
+                .filter((u: string | undefined): u is string => Boolean(u))
+            )
+          ).slice(0, 15)
+        : undefined;
+      const safeFiles = Array.isArray(item.files)
+        ? item.files
+            .map((f: any, idx: number) => {
+              if (!f || typeof f !== 'object') return null;
+              const filePath = String(f.filePath || '').trim().slice(0, 400);
+              const fileName = String(f.fileName || `fichier-${idx + 1}`).trim().slice(0, 200);
+              const rawFileUrl = String(f.fileUrl || '').trim();
+              const fileUrl =
+                rawFileUrl.startsWith('data:')
+                  ? rawFileUrl
+                  : sanitizeHttpUrlServer(rawFileUrl);
+              if (!filePath && !fileUrl) return null;
+              return {
+                id: String(f.id || `file-${idx + 1}`).slice(0, 100),
+                fileName,
+                filePath: filePath || `products/${item.id}/${fileName}`,
+                ...(fileUrl ? { fileUrl } : {}),
+                ...(Number(f.fileSize) > 0 ? { fileSize: Number(f.fileSize) } : {}),
+                ...(f.mimeType ? { mimeType: String(f.mimeType).slice(0, 120) } : {}),
+              };
+            })
+            .filter((f: any): f is NonNullable<typeof f> => Boolean(f))
+            .slice(0, 30)
+        : undefined;
       const rawPages = Array.isArray(item.previewPages) ? item.previewPages : [];
       const seenPageNums = new Set<number>();
       const safePreviewPages = rawPages
@@ -1008,6 +1042,8 @@ export async function createServerApp(): Promise<express.Express> {
 
       return {
         ...item,
+        additionalImages: safeAdditionalImages && safeAdditionalImages.length > 0 ? safeAdditionalImages : undefined,
+        files: safeFiles && safeFiles.length > 0 ? safeFiles : undefined,
         explanationVideoUrl: safeVideoUrl,
         externalPaymentUrl: safeExternalPaymentUrl,
         previewPages: safePreviewPages.length > 0 ? safePreviewPages : undefined,
@@ -1297,11 +1333,37 @@ export async function createServerApp(): Promise<express.Express> {
 
     const creditsAvail = eligibility.summary.account.creditsAvailable;
     const maxAffordablePages = calculateMaxAffordablePages(creditsAvail, creditsPerPage);
-    const requestedPagesNum =
+    const docVisualFamilyPreview = inferDocVisualFamily(templateId, categoryId || '');
+    const explicitRequestedPages =
       typeof requestedMaxPages === 'number' && requestedMaxPages >= 1
-        ? Math.floor(requestedMaxPages)
-        : maxAffordablePages;
-    const targetMaxPages = Math.min(requestedPagesNum, maxAffordablePages);
+        ? Math.min(MAX_DOCUMENT_PAGES, Math.floor(requestedMaxPages))
+        : null;
+
+    if (explicitRequestedPages !== null) {
+      const explicitRequiredCredits = calculateCreditsForPageCount(
+        explicitRequestedPages,
+        creditsPerPage
+      );
+      if (explicitRequiredCredits > creditsAvail) {
+        res.status(402).json({
+          ok: false,
+          errorCode: 'PAGE_CREDITS_EXCEEDED',
+          error: `Un document de ${explicitRequestedPages} pages nécessite ${explicitRequiredCredits} crédit(s) (${creditsPerPage} crédit(s) / tranche de 10 pages), mais ton solde disponible est de ${creditsAvail} crédit(s).`,
+          requiredCredits: explicitRequiredCredits,
+          creditSummary: eligibility.summary,
+        });
+        return;
+      }
+    }
+
+    const defaultAutoPages = ['cv', 'facture'].includes(docVisualFamilyPreview)
+      ? Math.min(3, maxAffordablePages)
+      : Math.min(12, maxAffordablePages);
+    const targetMaxPages = Math.min(
+      explicitRequestedPages ?? defaultAutoPages,
+      maxAffordablePages,
+      MAX_DOCUMENT_PAGES
+    );
 
     const rateCheck = checkAiRateLimitAndQuota({
       userId,
@@ -1469,13 +1531,42 @@ export async function createServerApp(): Promise<express.Express> {
           (m) => m.id === (doc.presentationSettings?.visualModelId || doc.visualModelId)
         ) || null;
 
-      const { pageCount } = await generateDocumentPdfBufferWithMeta({
+      const initialPdfMeta = await generateDocumentPdfBufferWithMeta({
         doc,
         presentationModel,
         pageFormat: 'A4',
       });
+      let pageCount = initialPdfMeta.pageCount;
+      let requiredCost = calculateCreditsForPageCount(pageCount, creditsPerPage);
 
-      const requiredCost = calculateCreditsForPageCount(pageCount, creditsPerPage);
+      if (
+        requiredCost > creditsAvail &&
+        maxAffordablePages >= 1 &&
+        pageCount <= maxAffordablePages + Math.max(3, Math.ceil(maxAffordablePages * 0.15))
+      ) {
+        const compactPresentation = {
+          ...(doc.presentationSettings || defaultPresentation),
+          fontSize: 'compact' as const,
+          lineSpacing: 'compact' as const,
+          margins: 'narrow' as const,
+        };
+        const compactDoc: GeneratedDocument = {
+          ...doc,
+          presentationSettings: compactPresentation,
+        };
+        const fittedMeta = await generateDocumentPdfBufferWithMeta({
+          doc: compactDoc,
+          presentationModel,
+          pageFormat: 'A4',
+        });
+        const fittedCost = calculateCreditsForPageCount(fittedMeta.pageCount, creditsPerPage);
+        if (fittedCost <= creditsAvail) {
+          doc.presentationSettings = compactPresentation;
+          pageCount = fittedMeta.pageCount;
+          requiredCost = fittedCost;
+        }
+      }
+
       if (requiredCost > creditsAvail) {
         if (sectionImages.length > 0) {
           deleteImagesByIds(
@@ -1830,11 +1921,46 @@ export async function createServerApp(): Promise<express.Express> {
 
     const creditsAvail = eligibility.summary.account.creditsAvailable;
     const maxAffordablePages = calculateMaxAffordablePages(creditsAvail, creditsPerPage);
-    const requestedPagesNum =
+    const explicitRequestedPages =
       typeof requestedMaxPages === 'number' && requestedMaxPages >= 1
-        ? Math.floor(requestedMaxPages)
-        : maxAffordablePages;
-    const targetMaxPages = Math.min(requestedPagesNum, maxAffordablePages);
+        ? Math.min(MAX_DOCUMENT_PAGES, Math.floor(requestedMaxPages))
+        : null;
+
+    if (explicitRequestedPages !== null) {
+      const explicitRequiredCredits = calculateCreditsForPageCount(
+        explicitRequestedPages,
+        creditsPerPage
+      );
+      if (explicitRequiredCredits > creditsAvail) {
+        res.status(402).json({
+          ok: false,
+          errorCode: 'PAGE_CREDITS_EXCEEDED',
+          error: `Un document de ${explicitRequestedPages} pages nécessite ${explicitRequiredCredits} crédit(s) (${creditsPerPage} crédit(s) / tranche de 10 pages), mais ton solde disponible est de ${creditsAvail} crédit(s).`,
+          requiredCredits: explicitRequiredCredits,
+          creditSummary: eligibility.summary,
+        });
+        return;
+      }
+    }
+
+    const promptPageMatch = cleanPrompt.match(/\b(\d{1,3})\s*pages?\b/i);
+    const promptAskedPages = promptPageMatch ? Number(promptPageMatch[1]) : null;
+    const promptVisualFamily = inferDocVisualFamily(
+      cleanTypeId,
+      typeof categoryId === 'string' ? categoryId : ''
+    );
+    const inferredAutoPages =
+      promptAskedPages && promptAskedPages >= 1
+        ? Math.min(MAX_DOCUMENT_PAGES, promptAskedPages)
+        : ['cv', 'facture'].includes(promptVisualFamily)
+        ? Math.min(3, maxAffordablePages)
+        : Math.min(12, maxAffordablePages);
+
+    const targetMaxPages = Math.min(
+      explicitRequestedPages ?? inferredAutoPages,
+      maxAffordablePages,
+      MAX_DOCUMENT_PAGES
+    );
 
     const rateCheck = checkAiRateLimitAndQuota({
       userId: cleanUserId,
@@ -1984,13 +2110,42 @@ export async function createServerApp(): Promise<express.Express> {
           (m) => m.id === (doc.presentationSettings?.visualModelId || doc.visualModelId)
         ) || null;
 
-      const { pageCount } = await generateDocumentPdfBufferWithMeta({
+      const initialPdfMeta = await generateDocumentPdfBufferWithMeta({
         doc,
         presentationModel,
         pageFormat: 'A4',
       });
+      let pageCount = initialPdfMeta.pageCount;
+      let requiredCost = calculateCreditsForPageCount(pageCount, creditsPerPage);
 
-      const requiredCost = calculateCreditsForPageCount(pageCount, creditsPerPage);
+      if (
+        requiredCost > creditsAvail &&
+        maxAffordablePages >= 1 &&
+        pageCount <= maxAffordablePages + Math.max(3, Math.ceil(maxAffordablePages * 0.15))
+      ) {
+        const compactPresentation = {
+          ...(doc.presentationSettings || defaultPresentation),
+          fontSize: 'compact' as const,
+          lineSpacing: 'compact' as const,
+          margins: 'narrow' as const,
+        };
+        const compactDoc: GeneratedDocument = {
+          ...doc,
+          presentationSettings: compactPresentation,
+        };
+        const fittedMeta = await generateDocumentPdfBufferWithMeta({
+          doc: compactDoc,
+          presentationModel,
+          pageFormat: 'A4',
+        });
+        const fittedCost = calculateCreditsForPageCount(fittedMeta.pageCount, creditsPerPage);
+        if (fittedCost <= creditsAvail) {
+          doc.presentationSettings = compactPresentation;
+          pageCount = fittedMeta.pageCount;
+          requiredCost = fittedCost;
+        }
+      }
+
       if (requiredCost > creditsAvail) {
         if (sectionImages.length > 0) {
           deleteImagesByIds(
@@ -4175,7 +4330,10 @@ export async function createServerApp(): Promise<express.Express> {
         status,
         hasPdf: pdfCount > 0,
         pdfCount,
-        creditsConsumed: 1,
+        creditsConsumed:
+          typeof d.creditsConsumed === 'number'
+            ? d.creditsConsumed
+            : calculateCreditsForPageCount(d.pageCount || 1, getCreditsPerPage()),
         createdAt: d.createdAt,
         updatedAt: d.updatedAt || d.createdAt,
       };

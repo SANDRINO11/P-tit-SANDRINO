@@ -133,9 +133,11 @@ export interface SystemHealthAuditPayload {
 function redactSecrets(text: string): string {
   return String(text || '')
     .replace(/AIza[0-9A-Za-z\-_]{20,}/g, '[REDACTED_KEY]')
+    .replace(/gsk_[0-9A-Za-z\-_]{16,}/g, '[REDACTED_KEY]')
     .replace(/sk-[0-9A-Za-z\-_]{16,}/g, '[REDACTED_KEY]')
     .replace(/re_[0-9A-Za-z\-_]{16,}/g, '[REDACTED_KEY]')
-    .replace(/SG\.[0-9A-Za-z\-_.]{16,}/g, '[REDACTED_KEY]');
+    .replace(/SG\.[0-9A-Za-z\-_.]{16,}/g, '[REDACTED_KEY]')
+    .replace(/eyJ[0-9A-Za-z\-_]+\.[0-9A-Za-z\-_]+\.[0-9A-Za-z\-_]+/g, '[REDACTED_JWT]');
 }
 
 function readErrorsStore(): SystemErrorEntry[] {

@@ -107,10 +107,211 @@ function writeLocalGeneratedDocs(
       if (emit) {
         window.dispatchEvent(new CustomEvent('sandrino:generated-docs-updated'));
       }
-    } catch (err) {
-      console.warn('Unable to save generated docs locally:', err);
+    } catch {
+      try {
+        const ultraCompactDocs = sanitized.map((doc) =>
+          !Array.isArray(doc.sectionImages)
+            ? doc
+            : {
+                ...doc,
+                sectionImages: doc.sectionImages.map(({ dataUrl: _drop, ...rest }) => rest),
+              }
+        );
+        localStorage.setItem(`${STORAGE_PREFIX}${userId}`, JSON.stringify(ultraCompactDocs));
+        if (emit) {
+          window.dispatchEvent(new CustomEvent('sandrino:generated-docs-updated'));
+        }
+      } catch (err) {
+        console.warn('Unable to save generated docs locally:', err);
+      }
     }
   }
+}
+
+function isMissingSchemaError(err: any): boolean {
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    code === '42703' ||
+    code === 'PGRST204' ||
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    msg.includes('does not exist') ||
+    msg.includes('could not find')
+  );
+}
+
+function buildGeneratedDocUpsertRow(doc: GeneratedDocument, includePageMeta: boolean) {
+  const baseRow: Record<string, any> = {
+    id: doc.id,
+    draft_id: doc.draftId,
+    idempotency_key: doc.idempotencyKey,
+    user_id: doc.userId,
+    user_email: doc.userEmail || null,
+    user_name: doc.userName || null,
+    template_id: doc.templateId,
+    template_name: doc.templateName,
+    category_id: doc.categoryId,
+    category_name: doc.categoryName,
+    title: doc.title,
+    source_data: doc.sourceData,
+    generated_content: doc.generatedContent,
+    disclaimer_note: doc.disclaimerNote || null,
+    status: doc.status,
+    model_used: doc.modelUsed,
+    visual_model_id: doc.visualModelId || null,
+    presentation_settings: packPresentationSettings(
+      doc.presentationSettings,
+      doc.sectionImages,
+      doc.pageCount
+    ),
+    created_at: doc.createdAt,
+    updated_at: doc.updatedAt || doc.createdAt,
+  };
+  if (includePageMeta) {
+    if (typeof doc.pageCount === 'number') baseRow.page_count = doc.pageCount;
+    if (typeof doc.creditsConsumed === 'number') baseRow.credits_consumed = doc.creditsConsumed;
+  }
+  return baseRow;
+}
+
+async function upsertGeneratedDocRow(doc: GeneratedDocument) {
+  const first = await supabase
+    .from('generated_documents')
+    .upsert(buildGeneratedDocUpsertRow(doc, true));
+  if (first.error && isMissingSchemaError(first.error)) {
+    return await supabase
+      .from('generated_documents')
+      .upsert(buildGeneratedDocUpsertRow(doc, false));
+  }
+  return first;
+}
+
+function mapDocSectionImageRow(row: any): DocSectionImage {
+  return {
+    id: String(row.id),
+    sectionHeading: String(row.section_heading || ''),
+    sectionIndex: Number(row.section_index ?? 0),
+    caption: String(row.caption || ''),
+    mimeType: row.mime_type === 'image/jpeg' ? 'image/jpeg' : 'image/png',
+    width: Number(row.width || 1200),
+    height: Number(row.height || 675),
+    source:
+      row.source === 'gemini-image' ||
+      row.source === 'gemini-vector' ||
+      row.source === 'custom-upload'
+        ? row.source
+        : 'editorial-render',
+    dataUrl: typeof row.data_url === 'string' && row.data_url ? row.data_url : undefined,
+    createdAt: String(row.created_at || new Date().toISOString()),
+  };
+}
+
+async function syncDocSectionImagesInSupabase(doc: GeneratedDocument): Promise<void> {
+  if (!doc?.id || !isValidUuid(doc.userId)) return;
+  try {
+    const images = Array.isArray(doc.sectionImages) ? doc.sectionImages : [];
+    const { data: existingRows, error: selectErr } = await supabase
+      .from('doc_section_images')
+      .select('id')
+      .eq('generated_doc_id', doc.id)
+      .eq('user_id', doc.userId);
+
+    if (selectErr) {
+      if (!isMissingSchemaError(selectErr)) {
+        console.warn('doc_section_images select warning:', selectErr);
+      }
+      return;
+    }
+
+    const desiredIds = new Set(images.map((img) => img.id));
+    const staleIds = (existingRows || [])
+      .map((r: any) => String(r.id))
+      .filter((id) => !desiredIds.has(id));
+
+    if (staleIds.length > 0) {
+      await supabase
+        .from('doc_section_images')
+        .delete()
+        .in('id', staleIds)
+        .eq('user_id', doc.userId);
+    }
+
+    if (images.length > 0) {
+      const now = new Date().toISOString();
+      const rowsToUpsert = images.map((img) => ({
+        id: img.id,
+        generated_doc_id: doc.id,
+        user_id: doc.userId,
+        section_heading: img.sectionHeading,
+        section_index: Number(img.sectionIndex ?? 0),
+        caption: img.caption || '',
+        mime_type: img.mimeType || 'image/png',
+        width: img.width || null,
+        height: img.height || null,
+        source: img.source || 'editorial-render',
+        data_url: img.dataUrl || null,
+        created_at: img.createdAt || now,
+        updated_at: now,
+      }));
+      const { error: upsertErr } = await supabase
+        .from('doc_section_images')
+        .upsert(rowsToUpsert, { onConflict: 'id' });
+      if (upsertErr && !isMissingSchemaError(upsertErr)) {
+        console.warn('doc_section_images upsert warning:', upsertErr);
+      }
+    }
+  } catch {
+    // Non-fatal until SQL table is provisioned
+  }
+}
+
+async function fetchDocSectionImagesMap(
+  userId: string,
+  docIds: string[]
+): Promise<Map<string, DocSectionImage[]>> {
+  const result = new Map<string, DocSectionImage[]>();
+  if (!isValidUuid(userId) || docIds.length === 0) return result;
+  try {
+    const { data, error } = await supabase
+      .from('doc_section_images')
+      .select('*')
+      .eq('user_id', userId)
+      .in('generated_doc_id', docIds)
+      .order('section_index', { ascending: true });
+    if (error || !Array.isArray(data)) return result;
+    for (const row of data) {
+      const docId = String(row.generated_doc_id || '');
+      if (!docId) continue;
+      const list = result.get(docId) || [];
+      list.push(mapDocSectionImageRow(row));
+      result.set(docId, list);
+    }
+  } catch {
+    // Non-fatal if doc_section_images table does not exist yet
+  }
+  return result;
+}
+
+function mergeDocWithTableImages(
+  doc: GeneratedDocument,
+  tableImages?: DocSectionImage[]
+): GeneratedDocument {
+  if (!Array.isArray(tableImages) || tableImages.length === 0) return doc;
+  const embeddedById = new Map<string, DocSectionImage>(
+    (doc.sectionImages || []).map((img) => [img.id, img])
+  );
+  const merged = tableImages.map((img) => {
+    const embedded = embeddedById.get(img.id);
+    if (!img.dataUrl && embedded?.dataUrl) {
+      return { ...img, dataUrl: embedded.dataUrl };
+    }
+    return img;
+  });
+  return {
+    ...doc,
+    sectionImages: merged.sort((a, b) => a.sectionIndex - b.sectionIndex),
+  };
 }
 
 function packPresentationSettings(
@@ -138,13 +339,14 @@ function unpackGeneratedDocRow(row: any): GeneratedDocument {
       ? { ...row.presentation_settings }
       : undefined;
   let sectionImages: DocSectionImage[] | undefined;
-  let pageCount: number | undefined;
+  let pageCount: number | undefined =
+    typeof row.page_count === 'number' ? row.page_count : undefined;
 
   if (rawSettings) {
     if (Array.isArray(rawSettings.__sectionImages)) {
       sectionImages = rawSettings.__sectionImages as DocSectionImage[];
     }
-    if (typeof rawSettings.__pageCount === 'number') {
+    if (typeof pageCount !== 'number' && typeof rawSettings.__pageCount === 'number') {
       pageCount = rawSettings.__pageCount;
     }
     delete rawSettings.__sectionImages;
@@ -172,6 +374,8 @@ function unpackGeneratedDocRow(row: any): GeneratedDocument {
     presentationSettings: rawSettings as DocCustomizationSettings | undefined,
     sectionImages,
     pageCount,
+    creditsConsumed:
+      typeof row.credits_consumed === 'number' ? row.credits_consumed : undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at || undefined,
   };
@@ -299,34 +503,11 @@ export const docGenerationService = {
 
     const ready = await ensureSupabaseReady(true);
     if (ready && isSupabaseAvailable() && isValidUuid(params.userId)) {
-      const { error } = await supabase.from('generated_documents').upsert({
-        id: doc.id,
-        draft_id: doc.draftId,
-        idempotency_key: doc.idempotencyKey,
-        user_id: doc.userId,
-        user_email: doc.userEmail || null,
-        user_name: doc.userName || null,
-        template_id: doc.templateId,
-        template_name: doc.templateName,
-        category_id: doc.categoryId,
-        category_name: doc.categoryName,
-        title: doc.title,
-        source_data: doc.sourceData,
-        generated_content: doc.generatedContent,
-        disclaimer_note: doc.disclaimerNote || null,
-        status: doc.status,
-        model_used: doc.modelUsed,
-        visual_model_id: doc.visualModelId || null,
-        presentation_settings: packPresentationSettings(
-          doc.presentationSettings,
-          doc.sectionImages,
-          doc.pageCount
-        ),
-        created_at: doc.createdAt,
-        updated_at: doc.updatedAt || doc.createdAt,
-      });
+      const { error } = await upsertGeneratedDocRow(doc);
       if (error) {
         console.error('Supabase upsert generated_documents failed:', error);
+      } else {
+        await syncDocSectionImagesInSupabase(doc);
       }
     }
 
@@ -468,34 +649,11 @@ export const docGenerationService = {
 
     const ready = await ensureSupabaseReady(true);
     if (ready && isSupabaseAvailable() && isValidUuid(doc.userId)) {
-      const { error } = await supabase.from('generated_documents').upsert({
-        id: doc.id,
-        draft_id: doc.draftId,
-        idempotency_key: doc.idempotencyKey,
-        user_id: doc.userId,
-        user_email: doc.userEmail || null,
-        user_name: doc.userName || null,
-        template_id: doc.templateId,
-        template_name: doc.templateName,
-        category_id: doc.categoryId,
-        category_name: doc.categoryName,
-        title: doc.title,
-        source_data: doc.sourceData,
-        generated_content: doc.generatedContent,
-        disclaimer_note: doc.disclaimerNote || null,
-        status: doc.status,
-        model_used: doc.modelUsed,
-        visual_model_id: doc.visualModelId || null,
-        presentation_settings: packPresentationSettings(
-          doc.presentationSettings,
-          doc.sectionImages,
-          doc.pageCount
-        ),
-        created_at: doc.createdAt,
-        updated_at: doc.updatedAt || new Date().toISOString(),
-      });
+      const { error } = await upsertGeneratedDocRow(doc);
       if (error) {
         console.error('Supabase syncGeneratedDocSnapshot failed:', error);
+      } else {
+        await syncDocSectionImagesInSupabase(doc);
       }
     }
   },
@@ -669,7 +827,14 @@ export const docGenerationService = {
           .order('created_at', { ascending: false });
 
         if (!error && Array.isArray(data)) {
-          const mapped = data.map(unpackGeneratedDocRow);
+          const baseMapped = data.map(unpackGeneratedDocRow);
+          const tableImagesMap = await fetchDocSectionImagesMap(
+            userId,
+            baseMapped.map((d) => d.id)
+          );
+          const mapped = baseMapped.map((d) =>
+            mergeDocWithTableImages(d, tableImagesMap.get(d.id))
+          );
           writeLocalGeneratedDocs(userId, mapped);
           return mapped;
         }
@@ -722,7 +887,9 @@ export const docGenerationService = {
           .maybeSingle();
 
         if (!error && data && data.user_id === userId) {
-          const doc = unpackGeneratedDocRow(data);
+          const baseDoc = unpackGeneratedDocRow(data);
+          const tableImagesMap = await fetchDocSectionImagesMap(userId, [baseDoc.id]);
+          const doc = mergeDocWithTableImages(baseDoc, tableImagesMap.get(baseDoc.id));
           const localList = readLocalGeneratedDocs(userId);
           const exists = localList.some((d) => d.id === doc.id);
           const nextList = exists
@@ -822,6 +989,13 @@ export const docGenerationService = {
           'DELETE_FAILED'
         );
       }
+      await supabase
+        .from('doc_section_images')
+        .delete()
+        .eq('generated_doc_id', docId)
+        .eq('user_id', userId)
+        .then(() => {}, () => {});
+
       const { error: docErr } = await supabase
         .from('generated_documents')
         .delete()

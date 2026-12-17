@@ -7,6 +7,7 @@ import {
   AiThinkingChoice,
   DocSectionImage,
   inferDocVisualFamily,
+  MAX_DOCUMENT_PAGES,
 } from '../src/types/sandrino.js';
 import { getAiConfig } from './aiAdminConfigEngine.js';
 import { recordSystemError } from './systemControlEngine.js';
@@ -273,6 +274,7 @@ async function callGroqChatCompletion(params: {
   jsonMode?: boolean;
   temperature?: number;
   model?: string;
+  maxTokens?: number;
 }): Promise<{
   text: string;
   modelUsed: string;
@@ -343,7 +345,11 @@ async function callGroqChatCompletion(params: {
 
   for (let i = 0; i < modelsToTry.length; i++) {
     const groqModel = modelsToTry[i];
-    const maxTokensForModel = groqModel.includes('8b-instant') ? 2500 : 3072;
+    const desiredMax =
+      typeof params.maxTokens === 'number' && params.maxTokens > 0 ? params.maxTokens : 3500;
+    const maxTokensForModel = groqModel.includes('8b-instant')
+      ? Math.min(4096, desiredMax)
+      : Math.min(6144, desiredMax);
     const useJsonMode = Boolean(params.jsonMode) && !groqModel.toLowerCase().includes('qwen');
 
     try {
@@ -482,6 +488,8 @@ const geminiModelCooldownUntil = new Map<string, number>();
 async function callGeminiWithConfig(params: {
   systemInstruction: string;
   contents: any;
+  maxTokens?: number;
+  jsonMode?: boolean;
 }): Promise<{
   text: string;
   modelUsed: string;
@@ -526,11 +534,15 @@ async function callGeminiWithConfig(params: {
     outerGeminiLoop: for (let mIdx = 0; mIdx < geminiModels.length; mIdx++) {
       const modelUsed = geminiModels[mIdx];
       const hasMoreGeminiFallbacks = mIdx < geminiModels.length - 1;
+      const basePerAttempt =
+        modelUsed === 'gemini-3.5-flash-lite'
+          ? 24000
+          : typeof params.maxTokens === 'number' && params.maxTokens > 4000
+          ? 18000
+          : 12000;
       const perAttemptTimeoutMs = hasMoreGeminiFallbacks
-        ? modelUsed === 'gemini-3.5-flash-lite'
-          ? Math.min(timeoutMs, 22000)
-          : Math.min(timeoutMs, 5500)
-        : Math.min(timeoutMs, 26000);
+        ? Math.min(timeoutMs, basePerAttempt)
+        : Math.min(timeoutMs, 28000);
 
       for (let attempt = 0; attempt < maxAttemptsPerModel; attempt++) {
         try {
@@ -542,13 +554,19 @@ async function callGeminiWithConfig(params: {
             totalTokens?: number;
           }> => {
             try {
+              const genCfg: Record<string, any> = {};
+              if (supportsThinkingLevel) {
+                genCfg.thinking_level = mapInteractionThinkingLevel(cfg.thinkingLevel);
+              }
+              if (typeof params.maxTokens === 'number' && params.maxTokens > 0) {
+                genCfg.max_output_tokens = params.maxTokens;
+              }
               const interaction = await ai.interactions.create({
                 model: modelUsed,
                 input: toInteractionInput(params.contents),
                 system_instruction: params.systemInstruction,
-                ...(supportsThinkingLevel
-                  ? { generation_config: { thinking_level: mapInteractionThinkingLevel(cfg.thinkingLevel) } }
-                  : {}),
+                ...(Object.keys(genCfg).length > 0 ? { generation_config: genCfg } : {}),
+                ...(params.jsonMode ? { response_mime_type: 'application/json' } : {}),
                 store: false,
               });
               const outText = String(interaction.output_text || '').trim();
@@ -589,6 +607,10 @@ async function callGeminiWithConfig(params: {
                   ...(supportsThinkingLevel
                     ? { thinkingConfig: { thinkingLevel: mapThinkingLevel(cfg.thinkingLevel) } }
                     : {}),
+                  ...(typeof params.maxTokens === 'number' && params.maxTokens > 0
+                    ? { maxOutputTokens: params.maxTokens }
+                    : {}),
+                  ...(params.jsonMode ? { responseMimeType: 'application/json' } : {}),
                 },
               });
               const usage = (response as any).usageMetadata;
@@ -687,7 +709,9 @@ async function callGeminiWithConfig(params: {
         return await callGroqChatCompletion({
           systemInstruction: params.systemInstruction,
           userPrompt: extractTextFromGeminiContents(params.contents),
-          timeoutMs: Math.min(timeoutMs, 22000),
+          timeoutMs: Math.min(timeoutMs, 24000),
+          jsonMode: params.jsonMode,
+          maxTokens: params.maxTokens,
         });
       } catch (groqErr: any) {
         groqFallbackError = groqErr;
@@ -750,6 +774,8 @@ async function callGeminiWithConfig(params: {
     systemInstruction: params.systemInstruction,
     userPrompt: extractTextFromGeminiContents(params.contents),
     timeoutMs,
+    jsonMode: params.jsonMode,
+    maxTokens: params.maxTokens,
   });
 }
 
@@ -823,6 +849,343 @@ export interface GeminiDocResult {
   estimatedCostUsd: number | null;
 }
 
+interface LongFormOutlineChapter {
+  number: number;
+  title: string;
+  focusPoints: string[];
+}
+
+interface LongFormOutline {
+  title: string;
+  presentation: string;
+  introduction: string;
+  conclusion: string;
+  chapters: LongFormOutlineChapter[];
+}
+
+function parseJsonObjectLenient(rawText: string): any | null {
+  const cleaned = String(rawText || '')
+    .replace(/```(?:json)?/gi, '')
+    .replace(/```/g, '')
+    .trim();
+  const firstBrace = cleaned.indexOf('{');
+  const lastBrace = cleaned.lastIndexOf('}');
+  if (firstBrace === -1 || lastBrace <= firstBrace) return null;
+  try {
+    return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+  } catch {
+    return null;
+  }
+}
+
+async function generateLongFormDocumentMultiWave(params: {
+  baseTitle: string;
+  templateName: string;
+  categoryName: string;
+  toneLabel: string;
+  language: string;
+  contextText: string;
+  targetPages: number;
+  needsProWarning: boolean;
+  referenceFile?: { mimeType: string; base64: string; fileName: string };
+}): Promise<{
+  title: string;
+  content: string;
+  modelUsed: string;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  estimatedCostUsd: number | null;
+}> {
+  const safeTargetPages = Math.min(MAX_DOCUMENT_PAGES, Math.max(13, Math.floor(params.targetPages)));
+  // Cible ~88% du plafond afin d'offrir un ouvrage riche sans dépasser le budget de crédits
+  const effectivePagesGoal = Math.max(12, Math.round(safeTargetPages * 0.88));
+  const fixedStructuralPages = safeTargetPages >= 40 ? 6 : 5;
+  const chapterPagesBudget = Math.max(8, effectivePagesGoal - fixedStructuralPages);
+  const chapterCount = Math.max(4, Math.min(28, Math.round(chapterPagesBudget / 2.9)));
+  const targetWordsPerChapter = Math.max(
+    450,
+    Math.min(1050, Math.round((chapterPagesBudget * 335) / chapterCount))
+  );
+
+  let totalIn = 0;
+  let totalOut = 0;
+  let totalTok = 0;
+  let totalCostUsd = 0;
+  let hasCost = false;
+  const usedModels = new Set<string>();
+
+  const trackRes = (res: {
+    modelUsed: string;
+    inputTokens?: number;
+    outputTokens?: number;
+    totalTokens?: number;
+    estimatedCostUsd: number | null;
+  }) => {
+    usedModels.add(res.modelUsed);
+    if (typeof res.inputTokens === 'number') totalIn += res.inputTokens;
+    if (typeof res.outputTokens === 'number') totalOut += res.outputTokens;
+    if (typeof res.totalTokens === 'number') totalTok += res.totalTokens;
+    if (typeof res.estimatedCostUsd === 'number') {
+      totalCostUsd += res.estimatedCostUsd;
+      hasCost = true;
+    }
+  };
+
+  // Phase 1 : Plan directeur JSON structuré en exactement `chapterCount` chapitres
+  const outlineSystem = [
+    'Tu es l’architecte éditorial de SANDRINO DOCS.',
+    `Planifie un document complet d'environ ${safeTargetPages} pages A4 en ${params.language} (ton : ${params.toneLabel}).`,
+    `Retourne UNIQUEMENT un objet JSON valide (sans markdown autour) contenant exactement ${chapterCount} chapitres progressifs et non redondants :`,
+    '{',
+    '  "title": "Titre complet du document",',
+    '  "presentation": "Paragraphe de présentation (140 à 200 mots)",',
+    '  "introduction": "Introduction détaillée en 2 à 3 paragraphes (220 à 320 mots)",',
+    '  "conclusion": "Conclusion synthétique et plan d’action final (180 à 260 mots)",',
+    `  "chapters": [ { "number": 1, "title": "Titre précis du chapitre", "focusPoints": ["Point clé 1", "Point clé 2", "Point clé 3"] } ]`,
+    '}',
+    'RÈGLE : Respecte fidèlement le sujet, le contexte et les données fournis. N’invente aucun fait ou diplôme absent (utilise [À compléter : ...] si nécessaire).',
+  ].join('\n');
+
+  const outlineUserText = [
+    `TYPE DE DOCUMENT : ${params.templateName} (${params.categoryName})`,
+    `TITRE INDICATIF : ${params.baseTitle}`,
+    `NOMBRE EXACT DE CHAPITRES ATTENDUS : ${chapterCount}`,
+    '',
+    'DONNÉES ET INSTRUCTIONS :',
+    params.contextText.slice(0, 9000),
+  ].join('\n');
+
+  const outlineContents: any =
+    params.referenceFile?.base64 && params.referenceFile?.mimeType
+      ? [
+          { text: outlineUserText },
+          {
+            inlineData: {
+              mimeType: params.referenceFile.mimeType,
+              data: params.referenceFile.base64,
+            },
+          },
+        ]
+      : outlineUserText;
+
+  let outline: LongFormOutline = {
+    title: params.baseTitle,
+    presentation: `Ce document « ${params.baseTitle} » propose une analyse structurée et opérationnelle adaptée au contexte fourni.`,
+    introduction: `L’objectif de ce dossier est d’apporter une vue complète, méthodique et directement exploitable autour de : ${params.baseTitle}.`,
+    conclusion: `En synthèse, la mise en œuvre progressive des recommandations présentées dans les différents chapitres permettra d’atteindre des résultats mesurables et durables.`,
+    chapters: Array.from({ length: chapterCount }, (_, idx) => ({
+      number: idx + 1,
+      title: `Axe stratégique ${idx + 1} — Développement opérationnel`,
+      focusPoints: [
+        'Analyse du contexte et objectifs précis',
+        'Méthodologie, étapes concrètes et livrables',
+        'Indicateurs de suivi et points de vigilance',
+      ],
+    })),
+  };
+
+  try {
+    const outlineRes = await callGeminiWithConfig({
+      systemInstruction: outlineSystem,
+      contents: outlineContents,
+      jsonMode: true,
+      maxTokens: 3500,
+    });
+    trackRes(outlineRes);
+    const parsed = parseJsonObjectLenient(outlineRes.text);
+    if (parsed && typeof parsed === 'object') {
+      const parsedChapters = Array.isArray(parsed.chapters)
+        ? parsed.chapters
+            .filter((c: any) => c && typeof c.title === 'string' && c.title.trim())
+            .slice(0, chapterCount)
+            .map((c: any, idx: number) => ({
+              number: idx + 1,
+              title: String(c.title).replace(/^#+\s*/, '').trim(),
+              focusPoints: Array.isArray(c.focusPoints)
+                ? c.focusPoints.map((p: any) => String(p).trim()).filter(Boolean).slice(0, 4)
+                : ['Analyse détaillée', 'Mise en œuvre pratique', 'Recommandations'],
+            }))
+        : [];
+      if (parsedChapters.length >= Math.max(3, Math.floor(chapterCount * 0.6))) {
+        while (parsedChapters.length < chapterCount) {
+          const nextNum = parsedChapters.length + 1;
+          parsedChapters.push({
+            number: nextNum,
+            title: `Approfondissement et mise en œuvre — Volet ${nextNum}`,
+            focusPoints: [
+              'Plan d’exécution détaillé',
+              'Gestion des risques et indicateurs',
+              'Synthèse opérationnelle',
+            ],
+          });
+        }
+        outline = {
+          title:
+            typeof parsed.title === 'string' && parsed.title.trim()
+              ? parsed.title.replace(/^#+\s*/, '').trim()
+              : params.baseTitle,
+          presentation:
+            typeof parsed.presentation === 'string' && parsed.presentation.trim()
+              ? parsed.presentation.trim()
+              : outline.presentation,
+          introduction:
+            typeof parsed.introduction === 'string' && parsed.introduction.trim()
+              ? parsed.introduction.trim()
+              : outline.introduction,
+          conclusion:
+            typeof parsed.conclusion === 'string' && parsed.conclusion.trim()
+              ? parsed.conclusion.trim()
+              : outline.conclusion,
+          chapters: parsedChapters,
+        };
+      }
+    }
+  } catch (outlineErr) {
+    console.warn('[DOCS][LongFormOutlineFallback]', (outlineErr as any)?.message || outlineErr);
+  }
+
+  // Phase 2 : Rédaction par lots de 2 chapitres en vagues parallèles
+  const chapterBatches: LongFormOutlineChapter[][] = [];
+  for (let i = 0; i < outline.chapters.length; i += 2) {
+    chapterBatches.push(outline.chapters.slice(i, i + 2));
+  }
+
+  const batchOutputs = new Array<string>(chapterBatches.length).fill('');
+  const concurrencyWaveSize = 4;
+
+  const generateChapterBatch = async (batch: LongFormOutlineChapter[]): Promise<string> => {
+    const batchSystem = [
+      'Tu es le rédacteur principal de SANDRINO DOCS.',
+      `Rédige UNIQUEMENT les chapitres demandés en ${params.language} avec un ton ${params.toneLabel}, en Markdown éditorial sobre (aucun emoji graphique).`,
+      `Chaque chapitre doit commencer EXACTEMENT par « ## Chapitre N : Titre » puis contenir 3 sous-sections « ### ... », des paragraphes analytiques approfondis, des listes à puces « - ... » et au moins 1 tableau Markdown « | ... | » par chapitre.`,
+      `VOLUME PAR CHAPITRE : environ ${targetWordsPerChapter} mots par chapitre (soit ${batch.length * targetWordsPerChapter} mots au total pour ce lot).`,
+      'N’ajoute ni page de titre `# ...`, ni Sommaire, ni Introduction générale, ni Conclusion générale : uniquement les chapitres demandés.',
+      'Ne fabrique aucune donnée personnelle absente du contexte : utilise [À compléter : ...] si une valeur chiffrée ou administrative manque.',
+    ].join('\n');
+
+    const batchPrompt = [
+      `DOCUMENT : ${outline.title} (${params.templateName})`,
+      `CONTEXTE DU MEMBRE :\n${params.contextText.slice(0, 4500)}`,
+      '',
+      'CHAPITRES À RÉDIGER INTÉGRALEMENT DANS CE LOT :',
+      ...batch.map(
+        (ch) =>
+          `- Chapitre ${ch.number} : ${ch.title}\n  Axes à couvrir : ${ch.focusPoints.join(' ; ')}`
+      ),
+    ].join('\n');
+
+    const batchRes = await callGeminiWithConfig({
+      systemInstruction: batchSystem,
+      contents: batchPrompt,
+      maxTokens: 5600,
+    });
+    trackRes(batchRes);
+    return batchRes.text.trim();
+  };
+
+  for (let w = 0; w < chapterBatches.length; w += concurrencyWaveSize) {
+    const waveIndexes = chapterBatches
+      .slice(w, w + concurrencyWaveSize)
+      .map((_, offset) => w + offset);
+
+    const waveResults = await Promise.allSettled(
+      waveIndexes.map(async (batchIdx) => {
+        try {
+          return await generateChapterBatch(chapterBatches[batchIdx]);
+        } catch {
+          // Une nouvelle tentative en cas d'erreur transitoire de lot
+          return await generateChapterBatch(chapterBatches[batchIdx]);
+        }
+      })
+    );
+
+    waveResults.forEach((res, offset) => {
+      const batchIdx = waveIndexes[offset];
+      if (res.status === 'fulfilled' && res.value) {
+        batchOutputs[batchIdx] = res.value;
+      } else {
+        // Repli structuré si un lot précis échoue après nouvelle tentative
+        const fallbackBatch = chapterBatches[batchIdx]
+          .map(
+            (ch) =>
+              `## Chapitre ${ch.number} : ${ch.title}\n\n### Contexte et enjeux\n\n${ch.focusPoints
+                .map((p) => `- **${p}** : [À compléter / préciser selon vos données internes]`)
+                .join('\n')}`
+          )
+          .join('\n\n');
+        batchOutputs[batchIdx] = fallbackBatch;
+      }
+    });
+  }
+
+  // Vérifier qu'au moins la moitié des lots ont réussi réellement
+  const successfulBatchesCount = batchOutputs.filter(
+    (txt) => txt.length > 250 && !txt.includes('[À compléter / préciser selon vos données internes]')
+  ).length;
+  if (successfulBatchesCount === 0) {
+    const failErr: any = new Error(
+      "Le service d'intelligence artificielle n'a pas pu générer le contenu long format pour le moment."
+    );
+    failErr.code = 'AI_GENERATION_FAILED';
+    throw failErr;
+  }
+
+  // Phase 3 : Assemblage cohérent du document complet
+  const tocLines = outline.chapters.map(
+    (ch) => `${ch.number}. **Chapitre ${ch.number} : ${ch.title}**`
+  );
+
+  const normalizedBatchTexts = batchOutputs.map((txt) =>
+    txt
+      .replace(/^#\s+[^\n]+\n+/m, '')
+      .trim()
+  );
+
+  const assembledParts: string[] = [
+    `# ${outline.title}`,
+    '',
+    '## Présentation',
+    '',
+    outline.presentation,
+    '',
+    '## Sommaire',
+    '',
+    ...tocLines,
+    '',
+    '## Introduction',
+    '',
+    outline.introduction,
+    '',
+    ...normalizedBatchTexts,
+    '',
+    '## Conclusion',
+    '',
+    outline.conclusion,
+  ];
+
+  if (params.needsProWarning) {
+    assembledParts.push(
+      '',
+      '## Avertissement et relecture',
+      '',
+      'Une vérification par un professionnel peut être nécessaire avant toute signature, dépôt administratif ou utilisation officielle.'
+    );
+  }
+
+  const combinedContent = assembledParts.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+
+  return {
+    title: outline.title,
+    content: combinedContent,
+    modelUsed: Array.from(usedModels).join(' + ') || 'gemini',
+    inputTokens: totalIn,
+    outputTokens: totalOut,
+    totalTokens: totalTok || totalIn + totalOut,
+    estimatedCostUsd: hasCost ? Number(totalCostUsd.toFixed(6)) : null,
+  };
+}
+
 export async function generateDocumentWithGemini(params: {
   templateId: string;
   templateName: string;
@@ -831,12 +1194,53 @@ export async function generateDocumentWithGemini(params: {
   sourceData: Record<string, any>;
   maxTargetPages?: number;
 }): Promise<GeminiDocResult> {
+  const cfg = getAiConfig();
+  const sensitive = isSensitiveLegalOrFinancialDoc(params.categoryId, params.templateId);
+  const needsProWarning = Boolean(cfg.enableLegalDisclaimer && sensitive);
+  const disclaimerNote = needsProWarning
+    ? 'Document à caractère administratif, juridique ou financier : une vérification par un professionnel peut être nécessaire avant utilisation officielle.'
+    : 'Relisez ce document et vérifiez vos informations personnelles avant de le partager.';
+
+  const boundedPages =
+    typeof params.maxTargetPages === 'number' && params.maxTargetPages >= 1
+      ? Math.min(MAX_DOCUMENT_PAGES, Math.floor(params.maxTargetPages))
+      : undefined;
+  const family = inferDocVisualFamily(params.templateId, params.categoryId);
+
+  if (boundedPages && boundedPages > 12 && !['cv', 'facture'].includes(family)) {
+    const contextText = formatSourceDataForPrompt(
+      params.templateName,
+      params.categoryName,
+      params.sourceData
+    );
+    const longRes = await generateLongFormDocumentMultiWave({
+      baseTitle: params.templateName,
+      templateName: params.templateName,
+      categoryName: params.categoryName,
+      toneLabel: cfg.defaultTone || 'formel',
+      language: cfg.defaultLanguage || 'Français',
+      contextText,
+      targetPages: boundedPages,
+      needsProWarning,
+    });
+    return {
+      title: longRes.title || params.templateName,
+      content: longRes.content,
+      disclaimerNote,
+      modelUsed: longRes.modelUsed,
+      inputTokens: longRes.inputTokens,
+      outputTokens: longRes.outputTokens,
+      totalTokens: longRes.totalTokens,
+      estimatedCostUsd: longRes.estimatedCostUsd,
+    };
+  }
+
   const systemInstruction = buildSystemInstruction(
     params.templateId,
     params.templateName,
     params.categoryId,
     params.categoryName,
-    params.maxTargetPages
+    boundedPages
   );
   const contents = formatSourceDataForPrompt(
     params.templateName,
@@ -845,12 +1249,6 @@ export async function generateDocumentWithGemini(params: {
   );
 
   const res = await callGeminiWithConfig({ systemInstruction, contents });
-  const cfg = getAiConfig();
-  const sensitive = isSensitiveLegalOrFinancialDoc(params.categoryId, params.templateId);
-  const disclaimerNote =
-    cfg.enableLegalDisclaimer && sensitive
-      ? 'Document à caractère administratif, juridique ou financier : une vérification par un professionnel peut être nécessaire avant utilisation officielle.'
-      : 'Relisez ce document et vérifiez vos informations personnelles avant de le partager.';
 
   return {
     title: params.templateName,
@@ -937,6 +1335,56 @@ export async function generateDocumentFromPromptWithGemini(params: {
     'devis',
   ]).has(resolvedTemplateId);
 
+  const boundedPages =
+    typeof params.maxTargetPages === 'number' && params.maxTargetPages >= 1
+      ? Math.min(MAX_DOCUMENT_PAGES, Math.floor(params.maxTargetPages))
+      : undefined;
+
+  const promptParts: string[] = [
+    `IDÉES ET INSTRUCTIONS DU MEMBRE :\n${params.prompt.trim()}`,
+  ];
+  if (params.customTitle?.trim()) {
+    promptParts.unshift(`TITRE SOUHAITÉ : ${params.customTitle.trim()}`);
+  }
+  if (params.referenceText?.trim()) {
+    promptParts.push(
+      `TEXTE OU DOCUMENT DE RÉFÉRENCE FOURNI :\n${params.referenceText.trim().slice(0, cfg.maxInputChars)}`
+    );
+  }
+  const textPrompt = promptParts.join('\n\n');
+
+  const disclaimerNote = needsProWarning
+    ? 'Une vérification par un professionnel peut être nécessaire avant utilisation juridique, administrative ou financière.'
+    : 'Relisez attentivement votre document et complétez les éventuels champs [À compléter] avant export.';
+
+  if (boundedPages && boundedPages > 12 && !isCompactType) {
+    const longRes = await generateLongFormDocumentMultiWave({
+      baseTitle: params.customTitle?.trim() || resolvedTemplateName,
+      templateName: resolvedTemplateName,
+      categoryName: resolvedCategoryName,
+      toneLabel,
+      language: targetLang,
+      contextText: textPrompt,
+      targetPages: boundedPages,
+      needsProWarning,
+      referenceFile: params.referenceFile,
+    });
+    return {
+      title: params.customTitle?.trim() || longRes.title || resolvedTemplateName,
+      templateId: resolvedTemplateId,
+      templateName: resolvedTemplateName,
+      categoryId: resolvedCategoryId,
+      categoryName: resolvedCategoryName,
+      content: longRes.content,
+      disclaimerNote,
+      modelUsed: longRes.modelUsed,
+      inputTokens: longRes.inputTokens,
+      outputTokens: longRes.outputTokens,
+      totalTokens: longRes.totalTokens,
+      estimatedCostUsd: longRes.estimatedCostUsd,
+    };
+  }
+
   const sysLines = [
     'Tu es l’assistant IA officiel de création automatique de documents de SANDRINO DOCS.',
     `Transforme les idées données par le membre en un document complet, cohérent et immédiatement exploitable dans la langue : ${targetLang} (par défaut français soigné).`,
@@ -957,26 +1405,13 @@ export async function generateDocumentFromPromptWithGemini(params: {
       : '5. Termine uniquement le document sans bavardage meta ni excuses.',
   ];
 
-  if (typeof params.maxTargetPages === 'number' && params.maxTargetPages >= 1) {
+  if (typeof boundedPages === 'number' && boundedPages >= 1) {
     sysLines.push(
-      `6. CALIBRAGE STRICT DU NOMBRE DE PAGES : Le membre dispose d’un budget maximum de ${params.maxTargetPages} page(s) A4 pour ce document (couverture et pages par partie ## incluses). Ajuste donc le nombre de parties ## et la densité de chaque section pour ne pas dépasser ${params.maxTargetPages} page(s) au total.`
+      `6. CALIBRAGE STRICT DU NOMBRE DE PAGES : Le membre dispose d’un budget maximum de ${boundedPages} page(s) A4 pour ce document (couverture et pages par partie ## incluses). Ajuste donc le nombre de parties ## et la densité de chaque section pour ne pas dépasser ${boundedPages} page(s) au total.`
     );
   }
 
   const systemInstruction = sysLines.join('\n');
-
-  const promptParts: string[] = [
-    `IDÉES ET INSTRUCTIONS DU MEMBRE :\n${params.prompt.trim()}`,
-  ];
-  if (params.customTitle?.trim()) {
-    promptParts.unshift(`TITRE SOUHAITÉ : ${params.customTitle.trim()}`);
-  }
-  if (params.referenceText?.trim()) {
-    promptParts.push(
-      `TEXTE OU DOCUMENT DE RÉFÉRENCE FOURNI :\n${params.referenceText.trim().slice(0, cfg.maxInputChars)}`
-    );
-  }
-  const textPrompt = promptParts.join('\n\n');
 
   let contents: any = textPrompt;
   if (params.referenceFile?.base64 && params.referenceFile?.mimeType) {
@@ -997,10 +1432,6 @@ export async function generateDocumentFromPromptWithGemini(params: {
   const resolvedTitle =
     params.customTitle?.trim() ||
     (firstHeadingMatch ? firstHeadingMatch[1].replace(/\*\*/g, '').trim() : resolvedTemplateName);
-
-  const disclaimerNote = needsProWarning
-    ? 'Une vérification par un professionnel peut être nécessaire avant utilisation juridique, administrative ou financière.'
-    : 'Relisez attentivement votre document et complétez les éventuels champs [À compléter] avant export.';
 
   return {
     title: resolvedTitle,

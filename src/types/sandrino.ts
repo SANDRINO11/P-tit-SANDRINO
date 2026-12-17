@@ -5,6 +5,15 @@ export interface ProductPreviewPage {
   imageUrl?: string;
 }
 
+export interface ProductDigitalFile {
+  id: string;
+  fileName: string;
+  filePath: string;
+  fileUrl?: string;
+  fileSize?: number;
+  mimeType?: string;
+}
+
 export interface Product {
   id: string;
   name: string;
@@ -13,6 +22,7 @@ export interface Product {
   fullDescription: string;
   price: number;
   image: string;
+  additionalImages?: string[];
   format: string;
   whatWillYouLearn: string[];
   advantages: string[];
@@ -20,6 +30,7 @@ export interface Product {
   filePath?: string;
   fileName?: string;
   fileSize?: number;
+  files?: ProductDigitalFile[];
   explanationVideoUrl?: string;
   externalPaymentUrl?: string;
   previewPages?: ProductPreviewPage[];
@@ -121,6 +132,7 @@ export interface PurchasedProduct {
   filePath?: string;
   fileUrl?: string;
   fileName?: string;
+  files?: ProductDigitalFile[];
   purchaseDate: string;
 }
 
@@ -2761,6 +2773,23 @@ export interface AdminAffiliateOverview {
 // SANDRINO DOCS — TARIFICATION PAR TRANCHE DE 10 PAGES
 // ==========================================
 
+export const MAX_DOCUMENT_PAGES = 100;
+
+export const DOCUMENT_PAGE_PRESETS: Array<{
+  pages: number;
+  label: string;
+  shortLabel: string;
+}> = [
+  { pages: 3, label: 'Essentiel (1 à 3 pages max)', shortLabel: 'Essentiel (1–3 pages)' },
+  { pages: 6, label: 'Structuré (4 à 6 pages max)', shortLabel: 'Structuré (4–6 pages)' },
+  { pages: 10, label: 'Complet (jusqu’à 10 pages)', shortLabel: 'Complet (10 pages)' },
+  { pages: 20, label: 'Approfondi (jusqu’à 20 pages)', shortLabel: 'Approfondi (20 pages)' },
+  { pages: 30, label: 'Détaillé (jusqu’à 30 pages)', shortLabel: 'Détaillé (30 pages)' },
+  { pages: 50, label: 'Grand dossier (jusqu’à 50 pages)', shortLabel: 'Grand dossier (50 pages)' },
+  { pages: 75, label: 'Ouvrage complet (jusqu’à 75 pages)', shortLabel: 'Ouvrage (75 pages)' },
+  { pages: 100, label: 'Mémoire / Livre intégral (jusqu’à 100 pages)', shortLabel: 'Intégral (100 pages)' },
+];
+
 export function calculateCreditsForPageCount(
   pageCount: number,
   creditsPerBlock = 1
@@ -2777,8 +2806,8 @@ export function calculateMaxAffordablePages(
 ): number {
   const safeBlockCost = Math.max(0, Math.floor(Number(creditsPerBlock) || 0));
   const safeAvail = Math.max(0, Math.floor(Number(creditsAvailable) || 0));
-  if (safeBlockCost === 0) return 50;
-  return Math.floor(safeAvail / safeBlockCost) * 10;
+  if (safeBlockCost === 0) return MAX_DOCUMENT_PAGES;
+  return Math.min(MAX_DOCUMENT_PAGES, Math.floor(safeAvail / safeBlockCost) * 10);
 }
 
 // ==========================================

@@ -1452,39 +1452,91 @@ export const Dashboard = () => {
                         </div>
                       ) : (
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                          {downloads.map((item) => (
-                            <div
-                              key={item.id}
-                              className="p-5 rounded-2xl bg-brand-grey/40 border border-brand-grey flex items-center gap-4"
-                            >
-                              <img
-                                src={resolveMediaUrl(item.image)}
-                                alt={item.productName}
-                                referrerPolicy="no-referrer"
-                                className="w-16 h-16 rounded-xl object-cover bg-white shrink-0"
-                              />
-                              <div className="min-w-0 flex-grow">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-brand-green block">
-                                  {item.format || 'PDF'}
-                                </span>
-                                <h3 className="text-sm font-extrabold text-brand-navy truncate">
-                                  {item.productName}
-                                </h3>
-                                <p className="text-[11px] text-brand-navy/55 mt-0.5">
-                                  Débloqué le {new Date(item.purchaseDate).toLocaleDateString('fr-FR')}
-                                </p>
-                              </div>
-                              <Button
-                                onClick={() => deliveryService.downloadProductResource(item)}
-                                variant="secondary"
-                                size="sm"
-                                className="rounded-xl text-xs shrink-0"
+                          {downloads.map((item) => {
+                            const itemFiles =
+                              Array.isArray(item.files) && item.files.length > 0 ? item.files : [];
+                            const hasMultipleFiles = itemFiles.length > 1;
+                            return (
+                              <div
+                                key={item.id}
+                                className="p-5 rounded-2xl bg-brand-grey/40 border border-brand-grey space-y-4"
                               >
-                                <Download size={14} className="mr-1.5" />
-                                Télécharger
-                              </Button>
-                            </div>
-                          ))}
+                                <div className="flex items-center gap-4">
+                                  <img
+                                    src={resolveMediaUrl(item.image)}
+                                    alt={item.productName}
+                                    referrerPolicy="no-referrer"
+                                    className="w-16 h-16 rounded-xl object-cover bg-white shrink-0"
+                                  />
+                                  <div className="min-w-0 flex-grow">
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-brand-green block">
+                                      {item.format || 'PDF'}
+                                      {hasMultipleFiles ? ` · ${itemFiles.length} fichiers` : ''}
+                                    </span>
+                                    <h3 className="text-sm font-extrabold text-brand-navy truncate">
+                                      {item.productName}
+                                    </h3>
+                                    <p className="text-[11px] text-brand-navy/55 mt-0.5">
+                                      Débloqué le {new Date(item.purchaseDate).toLocaleDateString('fr-FR')}
+                                    </p>
+                                  </div>
+                                  {!hasMultipleFiles && (
+                                    <Button
+                                      onClick={() =>
+                                        deliveryService.downloadProductResource(item, itemFiles[0])
+                                      }
+                                      variant="secondary"
+                                      size="sm"
+                                      className="rounded-xl text-xs shrink-0"
+                                    >
+                                      <Download size={14} className="mr-1.5" />
+                                      Télécharger
+                                    </Button>
+                                  )}
+                                </div>
+
+                                {hasMultipleFiles && (
+                                  <div className="pt-3 border-t border-brand-grey space-y-2">
+                                    {itemFiles.map((file) => {
+                                      const sizeLabel = file.fileSize
+                                        ? file.fileSize >= 1024 * 1024
+                                          ? `${(file.fileSize / (1024 * 1024)).toFixed(2)} Mo`
+                                          : `${Math.max(1, Math.round(file.fileSize / 1024))} Ko`
+                                        : '';
+                                      return (
+                                        <div
+                                          key={file.id}
+                                          className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-white border border-brand-grey"
+                                        >
+                                          <div className="min-w-0">
+                                            <p className="text-xs font-bold text-brand-navy truncate">
+                                              {file.fileName}
+                                            </p>
+                                            {sizeLabel && (
+                                              <p className="text-[10px] text-brand-navy/55">
+                                                {sizeLabel}
+                                              </p>
+                                            )}
+                                          </div>
+                                          <Button
+                                            onClick={() =>
+                                              deliveryService.downloadProductResource(item, file)
+                                            }
+                                            variant="secondary"
+                                            size="sm"
+                                            className="rounded-lg text-[11px] px-3 py-1.5 h-auto shrink-0"
+                                          >
+                                            <Download size={12} className="mr-1" />
+                                            Télécharger
+                                          </Button>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </div>

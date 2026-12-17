@@ -64,8 +64,12 @@ create table if not exists public.purchased_products (
   order_id text,
   file_available boolean default true,
   file_path text,
+  digital_files jsonb default '[]'::jsonb,
   purchase_date timestamptz not null default now()
 );
+
+alter table public.purchased_products
+  add column if not exists digital_files jsonb default '[]'::jsonb;
 
 -- 5. SUBSCRIPTIONS
 create table if not exists public.subscriptions (
@@ -162,6 +166,7 @@ create table if not exists public.products (
   full_description text not null default '',
   price numeric not null check (price >= 0),
   image text,
+  additional_images jsonb default '[]'::jsonb,
   format text not null default 'PDF',
   what_will_you_learn text[] default array[]::text[],
   advantages text[] default array[]::text[],
@@ -169,6 +174,7 @@ create table if not exists public.products (
   file_path text,
   file_name text,
   file_size bigint,
+  digital_files jsonb default '[]'::jsonb,
   explanation_video_url text,
   external_payment_url text,
   preview_pages jsonb default '[]'::jsonb,
@@ -177,6 +183,8 @@ create table if not exists public.products (
 );
 
 alter table public.products
+  add column if not exists additional_images jsonb default '[]'::jsonb,
+  add column if not exists digital_files jsonb default '[]'::jsonb,
   add column if not exists explanation_video_url text,
   add column if not exists external_payment_url text,
   add column if not exists preview_pages jsonb default '[]'::jsonb;
@@ -467,9 +475,9 @@ create policy "Support messages read" on public.support_messages for select usin
 -- ==============================================================================
 -- PRIVATE STORAGE BUCKETS & POLICIES (DIGITAL PRODUCTS + PAYMENT RECEIPTS)
 -- ==============================================================================
-insert into storage.buckets (id, name, public)
-values ('digital-products', 'digital-products', false)
-on conflict (id) do update set public = false;
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('digital-products', 'digital-products', false, 52428800, null)
+on conflict (id) do update set public = false, file_size_limit = 52428800, allowed_mime_types = null;
 
 insert into storage.buckets (id, name, public)
 values ('private_receipts', 'private_receipts', false)
@@ -480,9 +488,22 @@ create policy "Digital products read authorized" on storage.objects for select u
   bucket_id = 'digital-products' and (
     public.is_admin() or exists (
       select 1 from public.purchased_products p
+      left join public.products prod on prod.id = p.product_id
       where p.user_id = auth.uid()
         and p.file_available = true
-        and p.file_path = name
+        and (
+          p.file_path = name
+          or exists (
+            select 1
+            from jsonb_array_elements(coalesce(p.digital_files, '[]'::jsonb)) as pf
+            where pf->>'filePath' = name
+          )
+          or exists (
+            select 1
+            from jsonb_array_elements(coalesce(prod.digital_files, '[]'::jsonb)) as cf
+            where cf->>'filePath' = name
+          )
+        )
     )
   )
 );
@@ -3115,6 +3136,59 @@ begin
   return jsonb_build_object('bound', true, 'reasonCode', 'bound_ok', 'message', 'Parrainage enregistré avec succès.');
 end;
 $$;
+
+-- ==============================================================================
+-- SANDRINO DOCS — PAGINATION 100 PAGES & TABLE IMAGES DE COUVERTURE / SECTIONS
+-- ==============================================================================
+alter table public.generated_documents
+  add column if not exists page_count integer,
+  add column if not exists credits_consumed integer;
+
+create table if not exists public.doc_section_images (
+  id text primary key,
+  generated_doc_id text not null references public.generated_documents(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  section_heading text not null,
+  section_index integer not null default 0,
+  caption text,
+  mime_type text not null default 'image/png',
+  width integer,
+  height integer,
+  source text not null default 'editorial-render',
+  data_url text,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  updated_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+create index if not exists idx_doc_section_images_doc
+  on public.doc_section_images(generated_doc_id, section_index);
+create index if not exists idx_doc_section_images_user
+  on public.doc_section_images(user_id);
+
+alter table public.doc_section_images enable row level security;
+
+drop policy if exists "Doc section images own select" on public.doc_section_images;
+create policy "Doc section images own select" on public.doc_section_images for select using (
+  auth.uid() = user_id or public.is_admin()
+);
+
+drop policy if exists "Doc section images own insert" on public.doc_section_images;
+create policy "Doc section images own insert" on public.doc_section_images for insert with check (
+  auth.uid() = user_id
+);
+
+drop policy if exists "Doc section images own update" on public.doc_section_images;
+create policy "Doc section images own update" on public.doc_section_images for update using (
+  auth.uid() = user_id
+) with check (
+  auth.uid() = user_id
+);
+
+drop policy if exists "Doc section images own delete" on public.doc_section_images;
+create policy "Doc section images own delete" on public.doc_section_images for delete using (
+  auth.uid() = user_id or public.is_admin()
+);
+
 
 
 

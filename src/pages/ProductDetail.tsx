@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, BookOpen, CheckCircle2, ExternalLink, FileText, Globe, Loader2, PlayCircle, ShieldCheck, ShoppingBag } from 'lucide-react';
+import { ArrowLeft, BookOpen, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, FileText, Globe, Loader2, PlayCircle, ShieldCheck, ShoppingBag } from 'lucide-react';
 import { Product, sanitizeExternalPaymentUrl } from '../types/sandrino';
 import { productService } from '../lib/productService';
 import { resolveMediaUrl } from '../lib/mediaAssets';
@@ -15,6 +15,7 @@ export const ProductDetail = () => {
   const { id } = useParams<{ id: string }>();
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
 
   useEffect(() => {
     const load = async () => {
@@ -26,12 +27,20 @@ export const ProductDetail = () => {
       try {
         const found = await productService.getProductById(id);
         setProduct(found);
+        setActiveImageIndex(0);
       } finally {
         setLoading(false);
       }
     };
     load();
   }, [id]);
+
+  const galleryImages = useMemo(() => {
+    if (!product) return [] as string[];
+    return Array.from(
+      new Set([product.image, ...(product.additionalImages || [])].filter(Boolean))
+    );
+  }, [product]);
 
   if (loading) {
     return (
@@ -90,15 +99,72 @@ export const ProductDetail = () => {
         <div className="mx-auto max-w-7xl px-6">
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-          {/* Left: Product Visual, Detailed Curriculum, Video & 3-Page Preview */}
+          {/* Left: Product Visual, Gallery, Detailed Curriculum, Video & 3-Page Preview */}
           <div className="lg:col-span-7 space-y-8">
-            <div className="rounded-3xl overflow-hidden bg-white border border-brand-grey shadow-sm aspect-[4/3]">
-              <img
-                src={resolveMediaUrl(product.image)}
-                alt={product.name}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
+            <div className="space-y-3">
+              <div className="relative rounded-3xl overflow-hidden bg-white border border-brand-grey shadow-sm aspect-[4/3]">
+                <img
+                  src={resolveMediaUrl(galleryImages[activeImageIndex] || product.image)}
+                  alt={`${product.name} - Visuel ${activeImageIndex + 1}`}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+                {galleryImages.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveImageIndex((prev) =>
+                          prev === 0 ? galleryImages.length - 1 : prev - 1
+                        )
+                      }
+                      className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-brand-navy/75 hover:bg-brand-navy text-white flex items-center justify-center transition-colors"
+                      aria-label="Image précédente"
+                    >
+                      <ChevronLeft size={18} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveImageIndex((prev) =>
+                          prev === galleryImages.length - 1 ? 0 : prev + 1
+                        )
+                      }
+                      className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-brand-navy/75 hover:bg-brand-navy text-white flex items-center justify-center transition-colors"
+                      aria-label="Image suivante"
+                    >
+                      <ChevronRight size={18} />
+                    </button>
+                    <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-lg bg-brand-navy/80 text-white text-[11px] font-bold tabular-nums">
+                      {activeImageIndex + 1} / {galleryImages.length}
+                    </span>
+                  </>
+                )}
+              </div>
+
+              {galleryImages.length > 1 && (
+                <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
+                  {galleryImages.map((imgUrl, idx) => (
+                    <button
+                      key={`${imgUrl}-${idx}`}
+                      type="button"
+                      onClick={() => setActiveImageIndex(idx)}
+                      className={`w-20 h-16 rounded-xl overflow-hidden border-2 shrink-0 transition-all ${
+                        activeImageIndex === idx
+                          ? 'border-brand-green shadow-sm scale-[1.02]'
+                          : 'border-brand-grey opacity-75 hover:opacity-100'
+                      }`}
+                    >
+                      <img
+                        src={resolveMediaUrl(imgUrl)}
+                        alt={`${product.name} miniature ${idx + 1}`}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover bg-white"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="bg-white p-8 rounded-3xl border border-brand-grey shadow-sm space-y-6">
@@ -157,7 +223,9 @@ export const ProductDetail = () => {
                 </div>
                 <span className="text-xs font-bold text-brand-green inline-flex items-center gap-1.5">
                   <FileText size={15} />
-                  Disponible
+                  {product.files && product.files.length > 1
+                    ? `${product.files.length} fichiers inclus`
+                    : 'Disponible'}
                 </span>
               </div>
 

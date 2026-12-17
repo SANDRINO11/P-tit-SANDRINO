@@ -10,6 +10,7 @@ import { deliveryService } from '../lib/deliveryService';
 import { subscriptionService } from '../lib/subscriptionService';
 import {
   Product,
+  ProductDigitalFile,
   ProductPreviewPage,
   Service,
   DEFAULT_PAYMENT_SETTINGS,
@@ -120,12 +121,14 @@ const EMPTY_PRODUCT_FORM = {
   shortDescription: '',
   fullDescription: '',
   image: 'shop_banner',
+  additionalImages: [] as string[],
   whatWillYouLearnText: 'Méthode complète étape par étape\nExemples pratiques et modèles prêts à l’emploi',
   advantagesText: 'Accès immédiat après validation\nFormat consultable sur téléphone et ordinateur',
   filePath: '',
   fileUrl: '',
   fileName: '',
   fileSize: 0,
+  files: [] as ProductDigitalFile[],
   explanationVideoUrl: '',
   externalPaymentUrl: '',
   previewPages: EMPTY_PREVIEW_PAGES.map((p) => ({ ...p })),
@@ -175,6 +178,7 @@ export const AdminPage = () => {
   const [productForm, setProductForm] = useState(EMPTY_PRODUCT_FORM);
   const [uploadingCover, setUploadingCover] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [uploadStatusText, setUploadStatusText] = useState<string | null>(null);
   const [uploadingPreviewPage, setUploadingPreviewPage] = useState<1 | 2 | 3 | null>(null);
   const [savingProduct, setSavingProduct] = useState(false);
   const [productModalError, setProductModalError] = useState<string | null>(null);
@@ -429,8 +433,11 @@ export const AdminPage = () => {
     setProductForm({
       ...EMPTY_PRODUCT_FORM,
       id: `prod-${Date.now()}`,
+      additionalImages: [],
+      files: [],
       previewPages: EMPTY_PREVIEW_PAGES.map((p) => ({ ...p })),
     });
+    setUploadStatusText(null);
     setProductModalError(null);
     setProductModalOpen(true);
   };
@@ -446,6 +453,20 @@ export const AdminPage = () => {
         imageUrl: found?.imageUrl || '',
       };
     });
+    const existingFiles: ProductDigitalFile[] =
+      Array.isArray(prod.files) && prod.files.length > 0
+        ? prod.files
+        : prod.filePath || prod.fileUrl || prod.fileName
+        ? [
+            {
+              id: `file-primary-${prod.id}`,
+              fileName: prod.fileName || `${prod.name}.pdf`,
+              filePath: prod.filePath || `products/${prod.id}.pdf`,
+              ...(prod.fileUrl ? { fileUrl: prod.fileUrl } : {}),
+              ...(prod.fileSize ? { fileSize: prod.fileSize } : {}),
+            },
+          ]
+        : [];
     setProductForm({
       id: prod.id,
       name: prod.name,
@@ -455,58 +476,160 @@ export const AdminPage = () => {
       shortDescription: prod.shortDescription,
       fullDescription: prod.fullDescription,
       image: prod.image || 'shop_banner',
+      additionalImages: Array.isArray(prod.additionalImages) ? prod.additionalImages : [],
       whatWillYouLearnText: (prod.whatWillYouLearn || []).join('\n'),
       advantagesText: (prod.advantages || []).join('\n'),
-      filePath: prod.filePath || '',
-      fileUrl: prod.fileUrl || '',
-      fileName: prod.fileName || '',
-      fileSize: prod.fileSize || 0,
+      filePath: existingFiles[0]?.filePath || prod.filePath || '',
+      fileUrl: existingFiles[0]?.fileUrl || prod.fileUrl || '',
+      fileName: existingFiles[0]?.fileName || prod.fileName || '',
+      fileSize: existingFiles[0]?.fileSize || prod.fileSize || 0,
+      files: existingFiles,
       explanationVideoUrl: prod.explanationVideoUrl || '',
       externalPaymentUrl: prod.externalPaymentUrl || '',
       previewPages: normalizedPages,
     });
+    setUploadStatusText(null);
     setProductModalError(null);
     setProductModalOpen(true);
   };
 
   const handleCoverFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const selectedFiles = Array.from(e.target.files || []);
     e.target.value = '';
-    if (!file) return;
+    if (selectedFiles.length === 0) return;
     setProductModalError(null);
     setUploadingCover(true);
     try {
       const targetId = productForm.id || `prod-${Date.now()}`;
-      const uploadedUrl = await productService.uploadProductCover(file, targetId);
-      setProductForm((prev) => ({ ...prev, id: targetId, image: uploadedUrl }));
+      const uploadedUrls: string[] = [];
+      for (let i = 0; i < selectedFiles.length; i += 1) {
+        setUploadStatusText(
+          `Envoi de l'image ${i + 1}/${selectedFiles.length}...`
+        );
+        const uploadedUrl = await productService.uploadProductCover(selectedFiles[i], targetId);
+        uploadedUrls.push(uploadedUrl);
+      }
+
+      setProductForm((prev) => {
+        const hasCustomMainCover =
+          Boolean(prev.image) && prev.image !== 'shop_banner' && !prev.image.startsWith('product_');
+        if (!hasCustomMainCover && uploadedUrls.length > 0) {
+          const [first, ...rest] = uploadedUrls;
+          const mergedGallery = Array.from(
+            new Set([...prev.additionalImages, ...rest].filter((img) => img !== first))
+          );
+          return {
+            ...prev,
+            id: targetId,
+            image: first,
+            additionalImages: mergedGallery,
+          };
+        }
+        const mergedGallery = Array.from(
+          new Set([...prev.additionalImages, ...uploadedUrls].filter((img) => img !== prev.image))
+        );
+        return {
+          ...prev,
+          id: targetId,
+          additionalImages: mergedGallery,
+        };
+      });
     } catch (err: any) {
-      setProductModalError(err?.message || "Échec du téléversement de l'image de couverture.");
+      setProductModalError(err?.message || "Échec du téléversement de l'image.");
     } finally {
       setUploadingCover(false);
+      setUploadStatusText(null);
     }
   };
 
+  const handleSetMainCover = (imageUrl: string) => {
+    setProductForm((prev) => {
+      if (!imageUrl || prev.image === imageUrl) return prev;
+      const previousMain =
+        prev.image && prev.image !== 'shop_banner' ? [prev.image] : [];
+      const nextGallery = Array.from(
+        new Set([
+          ...previousMain,
+          ...prev.additionalImages.filter((img) => img !== imageUrl),
+        ])
+      );
+      return {
+        ...prev,
+        image: imageUrl,
+        additionalImages: nextGallery,
+      };
+    });
+  };
+
+  const handleRemoveProductImage = (imageUrl: string, isMain: boolean) => {
+    setProductForm((prev) => {
+      if (isMain) {
+        const [nextMain, ...rest] = prev.additionalImages;
+        return {
+          ...prev,
+          image: nextMain || 'shop_banner',
+          additionalImages: rest,
+        };
+      }
+      return {
+        ...prev,
+        additionalImages: prev.additionalImages.filter((img) => img !== imageUrl),
+      };
+    });
+  };
+
   const handleDigitalFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const selectedFiles = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (selectedFiles.length === 0) return;
     setProductModalError(null);
     setUploadingFile(true);
     try {
       const targetId = productForm.id || `prod-${Date.now()}`;
-      const result = await productService.uploadProductFile(file, targetId);
-      setProductForm((prev) => ({
-        ...prev,
-        id: targetId,
-        filePath: result.filePath,
-        fileUrl: result.fileUrl || '',
-        fileName: result.fileName,
-        fileSize: result.fileSize,
-      }));
+      const uploadedList: ProductDigitalFile[] = [];
+      for (let i = 0; i < selectedFiles.length; i += 1) {
+        const file = selectedFiles[i];
+        setUploadStatusText(
+          `Téléversement du fichier ${i + 1}/${selectedFiles.length} (${file.name})...`
+        );
+        const result = await productService.uploadProductFile(file, targetId);
+        uploadedList.push(result);
+      }
+
+      setProductForm((prev) => {
+        const nextFiles = [...prev.files, ...uploadedList];
+        const primary = nextFiles[0];
+        return {
+          ...prev,
+          id: targetId,
+          files: nextFiles,
+          filePath: primary?.filePath || '',
+          fileUrl: primary?.fileUrl || '',
+          fileName: primary?.fileName || '',
+          fileSize: primary?.fileSize || 0,
+        };
+      });
     } catch (err: any) {
       setProductModalError(err?.message || 'Échec du téléversement du fichier du produit.');
     } finally {
       setUploadingFile(false);
+      setUploadStatusText(null);
     }
+  };
+
+  const handleRemoveDigitalFile = (fileId: string) => {
+    setProductForm((prev) => {
+      const nextFiles = prev.files.filter((f) => f.id !== fileId);
+      const primary = nextFiles[0];
+      return {
+        ...prev,
+        files: nextFiles,
+        filePath: primary?.filePath || '',
+        fileUrl: primary?.fileUrl || '',
+        fileName: primary?.fileName || '',
+        fileSize: primary?.fileSize || 0,
+      };
+    });
   };
 
   const handlePreviewPageImageChange = async (
@@ -597,6 +720,7 @@ export const AdminPage = () => {
         }))
         .filter((p) => p.title || p.content || p.imageUrl);
 
+      const primaryFile = productForm.files[0];
       const item: Product = {
         id: productId,
         name: productForm.name.trim(),
@@ -609,6 +733,8 @@ export const AdminPage = () => {
           'Ressource pratique complète proposée par SANDRINO.',
         price: Math.max(0, Number(productForm.price) || 0),
         image: productForm.image || 'shop_banner',
+        additionalImages:
+          productForm.additionalImages.length > 0 ? productForm.additionalImages : undefined,
         format: productForm.format.trim() || 'PDF',
         whatWillYouLearn: productForm.whatWillYouLearnText
           .split('\n')
@@ -618,10 +744,11 @@ export const AdminPage = () => {
           .split('\n')
           .map((s) => s.trim())
           .filter(Boolean),
-        filePath: productForm.filePath || undefined,
-        fileUrl: productForm.fileUrl || undefined,
-        fileName: productForm.fileName || undefined,
-        fileSize: productForm.fileSize || undefined,
+        filePath: primaryFile?.filePath || productForm.filePath || undefined,
+        fileUrl: primaryFile?.fileUrl || productForm.fileUrl || undefined,
+        fileName: primaryFile?.fileName || productForm.fileName || undefined,
+        fileSize: primaryFile?.fileSize || productForm.fileSize || undefined,
+        files: productForm.files.length > 0 ? productForm.files : undefined,
         explanationVideoUrl: rawVideo || undefined,
         externalPaymentUrl: safeExternalPay,
         previewPages: cleanedPreviewPages.length > 0 ? cleanedPreviewPages : undefined,
@@ -2387,12 +2514,18 @@ export const AdminPage = () => {
             )}
 
             <form onSubmit={handleSaveProductModal} className="space-y-5 text-xs">
-              {/* Couverture du produit */}
+              {/* Couverture & Galerie d'images du produit */}
               <div className="p-4 rounded-2xl bg-brand-grey/40 border border-brand-grey space-y-3">
-                <div className="flex items-center gap-2 font-black uppercase tracking-wider text-brand-navy">
-                  <ImageIcon size={15} className="text-brand-green" />
-                  Couverture du produit
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-black uppercase tracking-wider text-brand-navy">
+                    <ImageIcon size={15} className="text-brand-green" />
+                    Couverture &amp; Images du produit
+                  </div>
+                  <span className="text-[11px] font-bold text-brand-navy/60">
+                    {1 + productForm.additionalImages.length} image(s)
+                  </span>
                 </div>
+
                 <div className="flex items-center gap-4">
                   <img
                     src={resolveMediaUrl(productForm.image)}
@@ -2401,51 +2534,172 @@ export const AdminPage = () => {
                     className="w-24 h-28 rounded-xl object-cover bg-white border border-brand-grey shrink-0"
                   />
                   <div className="space-y-2 flex-grow">
-                    <label className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-brand-navy text-white font-bold cursor-pointer hover:bg-brand-navy/90 transition-colors w-full">
+                    <label className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-brand-navy text-white font-bold cursor-pointer hover:bg-brand-navy/90 transition-colors w-full text-center">
                       {uploadingCover ? (
-                        <Loader2 size={15} className="animate-spin" />
+                        <Loader2 size={15} className="animate-spin shrink-0" />
                       ) : (
-                        <Upload size={15} />
+                        <Upload size={15} className="shrink-0" />
                       )}
-                      <span>Importer une image de couverture</span>
+                      <span>
+                        {uploadingCover && uploadStatusText
+                          ? uploadStatusText
+                          : 'Ajouter couverture / plusieurs images'}
+                      </span>
                       <input
                         type="file"
                         accept="image/*"
+                        multiple
                         className="sr-only"
                         onChange={handleCoverFileChange}
                       />
                     </label>
                     <p className="text-[11px] text-brand-navy/55">
-                      Formats acceptés : PNG, JPG, WEBP (recommandé : format 3:4 ou 4:3, max 10 Mo).
+                      PNG, JPG, WEBP (max 10 Mo par image). Sélectionnez une ou plusieurs images à la fois.
                     </p>
                   </div>
                 </div>
+
+                {(productForm.image !== 'shop_banner' || productForm.additionalImages.length > 0) && (
+                  <div className="pt-2 border-t border-brand-grey/80 space-y-2">
+                    <p className="text-[11px] font-bold text-brand-navy/70">
+                      Images enregistrées (cliquez « Principale » pour changer la couverture) :
+                    </p>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                      {productForm.image && productForm.image !== 'shop_banner' && (
+                        <div className="relative rounded-xl overflow-hidden border-2 border-brand-green bg-white p-1.5 space-y-1.5">
+                          <img
+                            src={resolveMediaUrl(productForm.image)}
+                            alt="Couverture principale"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-20 object-cover rounded-lg"
+                          />
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[10px] font-black uppercase text-brand-green">
+                              Principale
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveProductImage(productForm.image, true)}
+                              className="p-1 rounded-lg text-red-500 hover:bg-red-50"
+                              title="Retirer cette image"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {productForm.additionalImages.map((imgUrl, idx) => (
+                        <div
+                          key={`${imgUrl}-${idx}`}
+                          className="relative rounded-xl overflow-hidden border border-brand-grey bg-white p-1.5 space-y-1.5"
+                        >
+                          <img
+                            src={resolveMediaUrl(imgUrl)}
+                            alt={`Image ${idx + 2}`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-20 object-cover rounded-lg"
+                          />
+                          <div className="flex items-center justify-between gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleSetMainCover(imgUrl)}
+                              className="text-[10px] font-bold text-brand-navy hover:text-brand-green underline"
+                            >
+                              Principale
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveProductImage(imgUrl, false)}
+                              className="p-1 rounded-lg text-red-500 hover:bg-red-50"
+                              title="Retirer cette image"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {/* Fichier numérique du produit */}
+              {/* Fichiers numériques téléchargeables (multi-fichiers) */}
               <div className="p-4 rounded-2xl bg-brand-grey/40 border border-brand-grey space-y-3">
-                <div className="flex items-center gap-2 font-black uppercase tracking-wider text-brand-navy">
-                  <FileText size={15} className="text-brand-green" />
-                  Fichier numérique téléchargeable
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-black uppercase tracking-wider text-brand-navy">
+                    <FileText size={15} className="text-brand-green" />
+                    Fichiers numériques téléchargeables
+                  </div>
+                  <span className="text-[11px] font-bold text-brand-navy/60">
+                    {productForm.files.length} fichier(s)
+                  </span>
                 </div>
-                <label className="flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-white border border-dashed border-brand-navy/30 font-bold text-brand-navy cursor-pointer hover:border-brand-green transition-colors">
+
+                <label className="flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-white border border-dashed border-brand-navy/30 font-bold text-brand-navy cursor-pointer hover:border-brand-green transition-colors text-center">
                   {uploadingFile ? (
-                    <Loader2 size={15} className="animate-spin text-brand-green" />
+                    <Loader2 size={15} className="animate-spin text-brand-green shrink-0" />
                   ) : (
-                    <Upload size={15} className="text-brand-green" />
+                    <Upload size={15} className="text-brand-green shrink-0" />
                   )}
                   <span>
-                    {productForm.fileName
-                      ? `Fichier prêt : ${productForm.fileName}`
-                      : 'Téléverser le fichier (PDF, ZIP, EPUB, DOCX...)'}
+                    {uploadingFile && uploadStatusText
+                      ? uploadStatusText
+                      : productForm.files.length > 0
+                      ? 'Ajouter d’autres fichiers (PDF, ZIP, EPUB, DOCX...)'
+                      : 'Téléverser un ou plusieurs fichiers (PDF, ZIP, EPUB, DOCX...)'}
                   </span>
                   <input
                     type="file"
-                    accept=".pdf,.zip,.epub,.docx,.doc,.xlsx,.txt"
+                    multiple
+                    accept=".pdf,.zip,.rar,.7z,.epub,.docx,.doc,.xlsx,.xls,.pptx,.ppt,.txt,.csv,.mp3,.mp4"
                     className="sr-only"
                     onChange={handleDigitalFileChange}
                   />
                 </label>
+
+                {productForm.files.length > 0 && (
+                  <div className="space-y-2">
+                    {productForm.files.map((f, idx) => {
+                      const sizeLabel = f.fileSize
+                        ? f.fileSize >= 1024 * 1024
+                          ? `${(f.fileSize / (1024 * 1024)).toFixed(2)} Mo`
+                          : `${Math.max(1, Math.round(f.fileSize / 1024))} Ko`
+                        : 'Taille inconnue';
+                      return (
+                        <div
+                          key={f.id}
+                          className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-white border border-brand-grey"
+                        >
+                          <div className="min-w-0 flex items-center gap-2">
+                            <FileText size={15} className="text-brand-green shrink-0" />
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-brand-navy truncate">
+                                {f.fileName}
+                              </p>
+                              <p className="text-[10px] text-brand-navy/55">
+                                {sizeLabel}
+                                {idx === 0 ? ' · Fichier principal' : ''}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDigitalFile(f.id)}
+                            className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 shrink-0"
+                            title="Retirer ce fichier"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <p className="text-[11px] text-brand-navy/55">
+                  Vous pouvez ajouter plusieurs fichiers (max 50 Mo par fichier). Tous seront accessibles au client après paiement.
+                </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

@@ -58,8 +58,21 @@ const fastFetch: typeof fetch = (input, init = {}) => {
   if (init.signal) {
     return fetch(input, init);
   }
+  const url =
+    typeof input === 'string'
+      ? input
+      : typeof Request !== 'undefined' && input instanceof Request
+      ? input.url
+      : String(input || '');
+  const isStorageTransfer =
+    url.includes('/storage/v1/object') ||
+    url.includes('/storage/v1/upload') ||
+    (typeof Blob !== 'undefined' && init.body instanceof Blob) ||
+    (typeof FormData !== 'undefined' && init.body instanceof FormData);
+
+  const timeoutMs = isStorageTransfer ? 180000 : 15000;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12000);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   return fetch(input, { ...init, signal: controller.signal }).finally(() =>
     clearTimeout(timeout)
   );
@@ -88,9 +101,20 @@ export function markSupabaseOffline(): void {
   supabaseOnline = false;
 }
 
+function extractErrorMessage(err: unknown): string {
+  const anyErr = err as any;
+  return String(
+    anyErr?.originalError?.message ||
+      anyErr?.cause?.message ||
+      anyErr?.message ||
+      err ||
+      ''
+  ).trim();
+}
+
 export function isNetworkFetchError(err: unknown): boolean {
-  const msg = String((err as any)?.message || err || '').toLowerCase();
-  const name = String((err as any)?.name || '').toLowerCase();
+  const msg = extractErrorMessage(err).toLowerCase();
+  const name = String((err as any)?.name || (err as any)?.originalError?.name || '').toLowerCase();
   return (
     msg.includes('failed to fetch') ||
     msg.includes('fetch failed') ||
@@ -99,6 +123,7 @@ export function isNetworkFetchError(err: unknown): boolean {
     msg.includes('enotfound') ||
     msg.includes('err_name_not_resolved') ||
     msg.includes('aborted') ||
+    name === 'aborterror' ||
     name === 'authretryablefetcherror'
   );
 }
@@ -120,7 +145,7 @@ export async function checkSupabaseHealth(forceRetry = false): Promise<boolean> 
 
   if (!healthCheckPromise) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
+    const timer = setTimeout(() => controller.abort(), 10000);
     healthCheckPromise = fetch('/api/supabase-status', {
       credentials: 'same-origin',
       cache: 'no-store',
@@ -189,8 +214,10 @@ export async function hasActiveSupabaseSession(): Promise<boolean> {
 export function formatSupabaseWriteError(err: unknown, contextLabel = 'cet élément'): string {
   const anyErr = err as any;
   const code = String(anyErr?.code || '');
-  const msg = String(anyErr?.message || anyErr || '').trim();
+  const status = Number(anyErr?.statusCode || anyErr?.status || 0);
+  const msg = extractErrorMessage(err);
   const lower = msg.toLowerCase();
+  const errName = String(anyErr?.name || anyErr?.originalError?.name || '').toLowerCase();
 
   if (
     code === '42501' ||
@@ -199,16 +226,35 @@ export function formatSupabaseWriteError(err: unknown, contextLabel = 'cet élé
     lower.includes('not authorized') ||
     lower.includes('jwt expired') ||
     lower.includes('invalid jwt') ||
-    anyErr?.status === 401 ||
-    anyErr?.status === 403
+    status === 401 ||
+    status === 403
   ) {
     return `Impossible d'enregistrer ${contextLabel} dans la base Supabase : session expirée ou droits RLS insuffisants. Déconnectez-vous puis reconnectez-vous sur /login avec votre compte administrateur.`;
+  }
+  if (
+    status === 413 ||
+    lower.includes('payload too large') ||
+    lower.includes('maximum allowed size') ||
+    lower.includes('entity too large')
+  ) {
+    return `Le fichier dépasse la taille maximale autorisée par Supabase Storage (50 Mo max sur le plan standard). Compressez-le ou découpez-le puis réessayez.`;
+  }
+  if (lower.includes('bucket not found')) {
+    return `Le dossier de stockage Supabase (bucket) est introuvable pour ${contextLabel}. Exécutez le script supabase-schema.sql dans Supabase.`;
+  }
+  if (lower.includes('mime type') && lower.includes('not supported')) {
+    return `Ce type de fichier n'est pas autorisé dans le bucket Supabase. Exécutez la mise à jour de supabase-schema.sql ou utilisez un format PDF/ZIP.`;
   }
   if (code === 'PGRST205' || code === '42P01' || lower.includes('does not exist')) {
     return `Table Supabase introuvable pour ${contextLabel}. Exécutez le fichier SQL de structure dans votre projet Supabase.`;
   }
+  if (lower.includes('aborted') || errName === 'aborterror' || lower.includes('timeout')) {
+    return `Le transfert de ${contextLabel} a expiré (connexion lente ou fichier volumineux). Vérifiez votre réseau et réessayez.`;
+  }
   if (isNetworkFetchError(err)) {
-    return `Connexion à Supabase impossible pour enregistrer ${contextLabel}. Vérifiez votre connexion internet et vos clés Vercel.`;
+    return isSupabaseConfigured
+      ? `Connexion réseau temporairement interrompue avec Supabase pour enregistrer ${contextLabel}. Vérifiez votre connexion internet (4G/Wi-Fi) et réessayez.`
+      : `Configuration Supabase manquante pour enregistrer ${contextLabel}. Vérifiez vos variables d'environnement sur Vercel.`;
   }
   return msg || `Erreur Supabase lors de l'enregistrement de ${contextLabel}.`;
 }

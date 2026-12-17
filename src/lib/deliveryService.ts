@@ -12,10 +12,12 @@ import {
   OrderItem,
   PaymentDeclaration,
   PurchasedProduct,
+  ProductDigitalFile,
   MemberNotification,
   SUBSCRIPTION_PLANS,
 } from '../types/sandrino';
 import { subscriptionService } from './subscriptionService';
+import { productService } from './productService';
 
 const LOCAL_ORDERS_KEY = 'sandrino_orders';
 const LOCAL_DECLARATIONS_KEY = 'sandrino_payment_declarations';
@@ -422,6 +424,41 @@ export const deliveryService = {
 
   async getPurchasedProducts(userId: string): Promise<PurchasedProduct[]> {
     const ready = await ensureSupabaseReady();
+    let catalogProducts: Array<{ id: string; files?: ProductDigitalFile[]; filePath?: string; fileUrl?: string; fileName?: string }> = [];
+    try {
+      catalogProducts = await productService.getAllProducts();
+    } catch {
+      catalogProducts = productService.getLocalProductsSync();
+    }
+    const catalogById = new Map(catalogProducts.map((c) => [c.id, c]));
+
+    const enrichPurchased = (item: PurchasedProduct): PurchasedProduct => {
+      const cat = catalogById.get(item.productId);
+      const rowFiles = Array.isArray(item.files) && item.files.length > 0 ? item.files : undefined;
+      const catFiles = cat?.files && cat.files.length > 0 ? cat.files : undefined;
+      const resolvedFiles =
+        catFiles && (!rowFiles || catFiles.length > rowFiles.length)
+          ? catFiles
+          : rowFiles ||
+            (item.filePath || item.fileUrl
+              ? [
+                  {
+                    id: `file-${item.id}`,
+                    fileName: item.fileName || `${item.productName}.pdf`,
+                    filePath: item.filePath || `products/${item.productId}.pdf`,
+                    ...(item.fileUrl ? { fileUrl: item.fileUrl } : {}),
+                  },
+                ]
+              : undefined);
+      const firstFile = resolvedFiles?.[0];
+      return {
+        ...item,
+        filePath: item.filePath || firstFile?.filePath || cat?.filePath,
+        fileUrl: item.fileUrl || firstFile?.fileUrl || cat?.fileUrl,
+        fileName: item.fileName || firstFile?.fileName || cat?.fileName,
+        files: resolvedFiles,
+      };
+    };
 
     if (ready && isSupabaseAvailable() && isValidUuid(userId)) {
       try {
@@ -432,19 +469,22 @@ export const deliveryService = {
           .order('purchase_date', { ascending: false });
 
         if (!error && Array.isArray(data)) {
-          const mapped: PurchasedProduct[] = data.map((p: any) => ({
-            id: p.id,
-            userId: p.user_id,
-            productId: p.product_id,
-            productName: p.product_name,
-            category: p.category,
-            image: p.image,
-            format: p.format,
-            orderId: p.order_id,
-            fileAvailable: Boolean(p.file_available),
-            filePath: p.file_path,
-            purchaseDate: p.purchase_date,
-          }));
+          const mapped: PurchasedProduct[] = data.map((p: any) =>
+            enrichPurchased({
+              id: p.id,
+              userId: p.user_id,
+              productId: p.product_id,
+              productName: p.product_name,
+              category: p.category,
+              image: p.image,
+              format: p.format,
+              orderId: p.order_id,
+              fileAvailable: Boolean(p.file_available),
+              filePath: p.file_path,
+              files: Array.isArray(p.digital_files) ? p.digital_files : undefined,
+              purchaseDate: p.purchase_date,
+            })
+          );
           writeLocalList(LOCAL_PURCHASES_KEY, mapped);
           return mapped;
         }
@@ -453,9 +493,9 @@ export const deliveryService = {
       }
     }
 
-    return readLocalList<PurchasedProduct>(LOCAL_PURCHASES_KEY).filter(
-      (p) => p.userId === userId
-    );
+    return readLocalList<PurchasedProduct>(LOCAL_PURCHASES_KEY)
+      .filter((p) => p.userId === userId)
+      .map(enrichPurchased);
   },
 
   async unlockOrderItemsForMember(
@@ -471,23 +511,23 @@ export const deliveryService = {
     }
 
     const productItems = order.items.filter((i) => i.type === 'product');
-    let cloudCatalogRows: any[] = [];
+    let catalogList: Awaited<ReturnType<typeof productService.getAllProducts>> = [];
     let existingCloudPurchases: any[] = [];
 
+    if (productItems.length > 0) {
+      try {
+        catalogList = await productService.getAllProducts();
+      } catch {
+        catalogList = productService.getLocalProductsSync();
+      }
+    }
+
     if (ready && isSupabaseAvailable() && productItems.length > 0 && isValidUuid(order.userId)) {
-      const productIds = productItems.map((i) => i.id);
-      const [{ data: catRows }, { data: purRows }] = await Promise.all([
-        supabase
-          .from('products')
-          .select('id, category, file_path, file_url, file_name')
-          .in('id', productIds),
-        supabase
-          .from('purchased_products')
-          .select('product_id, order_id')
-          .eq('user_id', order.userId)
-          .eq('order_id', order.id),
-      ]);
-      cloudCatalogRows = Array.isArray(catRows) ? catRows : [];
+      const { data: purRows } = await supabase
+        .from('purchased_products')
+        .select('product_id, order_id')
+        .eq('user_id', order.userId)
+        .eq('order_id', order.id);
       existingCloudPurchases = Array.isArray(purRows) ? purRows : [];
     }
 
@@ -500,69 +540,65 @@ export const deliveryService = {
           (p) => p.userId === order.userId && p.productId === item.id && p.orderId === order.id
         );
         if (!alreadyCloud && !alreadyLocal) {
-          let catalogMatch: { filePath?: string; fileUrl?: string; fileName?: string; category?: string } = {};
-          const cloudMatch = cloudCatalogRows.find((r: any) => r.id === item.id);
-          if (cloudMatch) {
-            catalogMatch = {
-              filePath: cloudMatch.file_path || undefined,
-              fileUrl: cloudMatch.file_url || undefined,
-              fileName: cloudMatch.file_name || undefined,
-              category: cloudMatch.category || undefined,
-            };
-          } else {
-            try {
-              const rawCatalog = localStorage.getItem('sandrino_products_catalog');
-              if (rawCatalog) {
-                const parsed = JSON.parse(rawCatalog);
-                if (Array.isArray(parsed)) {
-                  const found = parsed.find((p: any) => p.id === item.id);
-                  if (found) {
-                    catalogMatch = {
-                      filePath: found.filePath,
-                      fileUrl: found.fileUrl,
-                      fileName: found.fileName,
-                      category: found.category,
-                    };
-                  }
-                }
-              }
-            } catch {
-              // ignore
-            }
-          }
+          const found = catalogList.find((p) => p.id === item.id);
+          const resolvedFiles: ProductDigitalFile[] | undefined =
+            found?.files && found.files.length > 0
+              ? found.files
+              : found?.filePath || found?.fileUrl
+              ? [
+                  {
+                    id: `file-${item.id}`,
+                    fileName: found.fileName || `${item.title}.pdf`,
+                    filePath: found.filePath || `products/${item.id}.pdf`,
+                    ...(found.fileUrl ? { fileUrl: found.fileUrl } : {}),
+                    ...(found.fileSize ? { fileSize: found.fileSize } : {}),
+                  },
+                ]
+              : undefined;
 
           const entry: PurchasedProduct = {
             id: `pur-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             userId: order.userId,
             productId: item.id,
             productName: item.title,
-            category: catalogMatch.category || 'Ressource numérique',
-            image: item.image || 'shop_banner',
-            format: item.format || 'PDF',
+            category: found?.category || 'Ressource numérique',
+            image: item.image || found?.image || 'shop_banner',
+            format: item.format || found?.format || 'PDF',
             orderId: order.id,
             fileAvailable: true,
-            filePath: catalogMatch.filePath || `products/${item.id}.pdf`,
-            fileUrl: catalogMatch.fileUrl,
-            fileName: catalogMatch.fileName,
+            filePath: resolvedFiles?.[0]?.filePath || found?.filePath || `products/${item.id}.pdf`,
+            fileUrl: resolvedFiles?.[0]?.fileUrl || found?.fileUrl,
+            fileName: resolvedFiles?.[0]?.fileName || found?.fileName,
+            files: resolvedFiles,
             purchaseDate: now,
           };
           purchases.unshift(entry);
 
           if (ready && isSupabaseAvailable() && isValidUuid(order.userId)) {
-            const { error: purchaseErr } = await supabase.from('purchased_products').insert([
-              {
-                user_id: order.userId,
-                product_id: item.id,
-                product_name: item.title,
-                category: entry.category,
-                image: entry.image,
-                format: entry.format,
-                order_id: order.id,
-                file_available: true,
-                file_path: entry.filePath,
-                purchase_date: now,
-              },
-            ]);
+            const baseRow = {
+              user_id: order.userId,
+              product_id: item.id,
+              product_name: item.title,
+              category: entry.category,
+              image: entry.image,
+              format: entry.format,
+              order_id: order.id,
+              file_available: true,
+              file_path: entry.filePath,
+              purchase_date: now,
+            };
+            let { error: purchaseErr } = await supabase
+              .from('purchased_products')
+              .insert([{ ...baseRow, digital_files: entry.files || [] }]);
+            if (
+              purchaseErr &&
+              (purchaseErr.code === '42703' ||
+                purchaseErr.code === 'PGRST204' ||
+                String(purchaseErr.message || '').toLowerCase().includes('digital_files'))
+            ) {
+              const retry = await supabase.from('purchased_products').insert([baseRow]);
+              purchaseErr = retry.error;
+            }
             if (purchaseErr) {
               throw new Error(
                 formatSupabaseWriteError(purchaseErr, `la livraison du produit « ${item.title} »`)
@@ -586,16 +622,24 @@ export const deliveryService = {
     writeLocalList(LOCAL_PURCHASES_KEY, purchases);
   },
 
-  async downloadProductResource(product: PurchasedProduct): Promise<void> {
-    if (isSupabaseAvailable() && product.filePath) {
+  async downloadProductResource(
+    product: PurchasedProduct,
+    specificFile?: ProductDigitalFile
+  ): Promise<void> {
+    const targetPath = specificFile?.filePath || product.filePath;
+    const targetUrl = specificFile?.fileUrl || product.fileUrl;
+    const targetName =
+      specificFile?.fileName || product.fileName || `${product.productName}.pdf`;
+
+    if (isSupabaseAvailable() && targetPath) {
       try {
         const { data } = await supabase.storage
           .from('digital-products')
-          .createSignedUrl(product.filePath, 120);
+          .createSignedUrl(targetPath, 120, { download: targetName });
         if (data?.signedUrl) {
           const link = document.createElement('a');
           link.href = data.signedUrl;
-          link.download = product.fileName || `${product.productName}.pdf`;
+          link.download = targetName;
           document.body.appendChild(link);
           link.click();
           link.remove();
@@ -606,10 +650,10 @@ export const deliveryService = {
       }
     }
 
-    if (product.fileUrl) {
+    if (targetUrl) {
       const link = document.createElement('a');
-      link.href = product.fileUrl;
-      link.download = product.fileName || `${product.productName}.pdf`;
+      link.href = targetUrl;
+      link.download = targetName;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -621,6 +665,7 @@ export const deliveryService = {
       'SANDRINO — RESSOURCE NUMÉRIQUE OFFICIELLE',
       '====================================================================',
       `Document : ${product.productName}`,
+      `Fichier  : ${targetName}`,
       `Format   : ${product.format || 'Guide Numérique'}`,
       `Date     : ${new Date(product.purchaseDate).toLocaleDateString('fr-FR')}`,
       `Référence commande : ${product.orderId || 'Accès Membre'}`,

@@ -26,9 +26,12 @@ import {
   DocDraft,
   DocDraftStatus,
   DocTemplate,
+  DOCUMENT_PAGE_PRESETS,
   GeneratedDocument,
   inferDocVisualFamily,
   MemberCreditSummary,
+  calculateCreditsForPageCount,
+  calculateMaxAffordablePages,
 } from '../../types/sandrino';
 import {
   FormFieldDef,
@@ -814,9 +817,21 @@ export const SmartDocumentForm = ({
                 className="w-full px-4 py-2.5 rounded-xl bg-brand-grey text-sm font-semibold text-brand-navy border border-brand-grey focus:bg-white focus:border-brand-green focus:outline-none"
               >
                 <option value="auto">Automatique (selon solde)</option>
-                <option value="3">Essentiel (1–3 pages max)</option>
-                <option value="6">Structuré (4–6 pages max)</option>
-                <option value="10">Complet (10 pages max)</option>
+                {DOCUMENT_PAGE_PRESETS.map((preset) => {
+                  const needed = calculateCreditsForPageCount(
+                    preset.pages,
+                    aiStatus?.creditsPerPage ?? 1
+                  );
+                  const disabled = Boolean(
+                    creditSummary && needed > creditSummary.account.creditsAvailable
+                  );
+                  return (
+                    <option key={preset.pages} value={String(preset.pages)} disabled={disabled}>
+                      {preset.shortLabel} · {needed} crédit{needed > 1 ? 's' : ''}
+                      {disabled ? ' (solde insuffisant)' : ''}
+                    </option>
+                  );
+                })}
               </select>
             </div>
           </div>
@@ -885,12 +900,10 @@ export const SmartDocumentForm = ({
               {creditSummary && (
                 <p className="text-brand-navy/60 mt-0.5">
                   Solde disponible : <strong>{creditSummary.account.creditsAvailable} crédit(s)</strong>
-                  {(aiStatus?.creditsPerPage ?? 1) > 0 &&
-                    ` · jusqu'à ${
-                      Math.floor(
-                        creditSummary.account.creditsAvailable / (aiStatus?.creditsPerPage ?? 1)
-                      ) * 10
-                    } page(s)`}
+                  {` · jusqu'à ${calculateMaxAffordablePages(
+                    creditSummary.account.creditsAvailable,
+                    aiStatus?.creditsPerPage ?? 1
+                  )} page(s) par document`}
                 </p>
               )}
             </div>
@@ -1225,6 +1238,41 @@ export const SmartDocumentForm = ({
                     </strong>{' '}
                     ({(aiStatus?.creditsPerPage ?? 1) * 2} crédits pour 11 à 20 pages, ainsi de suite · 0 crédit déduit en cas d&apos;échec).
                   </p>
+                  <div className="pt-2 flex flex-wrap items-center gap-3">
+                    <label className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                      Volume souhaité :
+                    </label>
+                    <select
+                      value={maxTargetPagesChoice}
+                      onChange={(e) => setMaxTargetPagesChoice(e.target.value)}
+                      className="px-3 py-1.5 rounded-xl bg-white/10 text-white text-xs font-bold border border-white/20 focus:outline-none focus:border-brand-green"
+                    >
+                      <option value="auto" className="text-brand-navy bg-white">
+                        Automatique (selon le modèle et ton solde)
+                      </option>
+                      {DOCUMENT_PAGE_PRESETS.map((preset) => {
+                        const needed = calculateCreditsForPageCount(
+                          preset.pages,
+                          aiStatus?.creditsPerPage ?? 1
+                        );
+                        const disabled = Boolean(
+                          creditSummary && needed > creditSummary.account.creditsAvailable
+                        );
+                        return (
+                          <option
+                            key={preset.pages}
+                            value={String(preset.pages)}
+                            disabled={disabled}
+                            className="text-brand-navy bg-white"
+                          >
+                            {preset.shortLabel} · {needed} crédit{needed > 1 ? 's' : ''}
+                            {disabled ? ' (solde insuffisant)' : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+
                   {aiStatus?.enableSectionImages !== false &&
                     !['cv', 'facture'].includes(
                       inferDocVisualFamily(template.id, template.categoryId)
