@@ -119,12 +119,12 @@ export const ServiceDetail = () => {
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
           <div className="lg:col-span-7 space-y-8">
-            <div className="rounded-3xl overflow-hidden bg-white border border-brand-grey shadow-sm aspect-[4/3]">
+            <div className="rounded-3xl overflow-hidden bg-white border border-brand-grey shadow-sm">
               <img
                 src={resolveMediaUrl(service.image)}
                 alt={service.title}
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
+                className="w-full h-auto max-h-[760px] object-contain mx-auto block bg-white"
               />
             </div>
 
@@ -133,7 +133,7 @@ export const ServiceDetail = () => {
                 <h2 className="text-lg font-extrabold text-brand-navy uppercase tracking-tight mb-3">
                   Détails de l&apos;accompagnement
                 </h2>
-                <p className="text-sm sm:text-base text-brand-navy/75 leading-relaxed">
+                <p className="text-sm sm:text-base text-brand-navy/75 leading-relaxed whitespace-pre-wrap break-words">
                   {service.fullDescription}
                 </p>
               </div>
@@ -156,7 +156,9 @@ export const ServiceDetail = () => {
                 <span className="text-[11px] font-bold uppercase tracking-wider text-brand-navy/50 block mb-1">
                   Idéal pour
                 </span>
-                <p className="text-sm text-brand-navy font-medium">{service.idealFor}</p>
+                <p className="text-sm text-brand-navy font-medium whitespace-pre-wrap break-words">
+                  {service.idealFor}
+                </p>
               </div>
             </div>
           </div>

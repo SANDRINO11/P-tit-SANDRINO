@@ -1466,7 +1466,7 @@ export const Dashboard = () => {
                                     src={resolveMediaUrl(item.image)}
                                     alt={item.productName}
                                     referrerPolicy="no-referrer"
-                                    className="w-16 h-16 rounded-xl object-cover bg-white shrink-0"
+                                    className="w-16 h-auto max-h-20 rounded-xl object-contain bg-white border border-brand-grey shrink-0"
                                   />
                                   <div className="min-w-0 flex-grow">
                                     <span className="text-[10px] font-bold uppercase tracking-wider text-brand-green block">

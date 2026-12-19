@@ -8,7 +8,7 @@ import {
   PlayCircle,
   ShieldCheck,
 } from 'lucide-react';
-import { Product, ProductPreviewPage } from '../../types/sandrino';
+import { Product } from '../../types/sandrino';
 import { resolveMediaUrl } from '../../lib/mediaAssets';
 
 export function sanitizeExternalVideoUrl(rawUrl?: string): string | null {
@@ -77,63 +77,25 @@ function getVideoEmbedInfo(url: string):
 
 export function buildThreePreviewPages(product: Product): Array<{
   pageNumber: 1 | 2 | 3;
-  title: string;
-  content: string;
-  imageUrl?: string;
-  isCustom: boolean;
+  imageUrl: string;
 }> {
-  const customMap = new Map<number, ProductPreviewPage>();
+  const customMap = new Map<1 | 2 | 3, string>();
   if (Array.isArray(product.previewPages)) {
     for (const p of product.previewPages) {
-      if (p && (p.pageNumber === 1 || p.pageNumber === 2 || p.pageNumber === 3)) {
-        customMap.set(p.pageNumber, p);
+      const cleanUrl = typeof p?.imageUrl === 'string' ? p.imageUrl.trim() : '';
+      if (
+        cleanUrl &&
+        (p.pageNumber === 1 || p.pageNumber === 2 || p.pageNumber === 3) &&
+        !customMap.has(p.pageNumber)
+      ) {
+        customMap.set(p.pageNumber, cleanUrl);
       }
     }
   }
 
-  const p1Custom = customMap.get(1);
-  const p2Custom = customMap.get(2);
-  const p3Custom = customMap.get(3);
-
-  const learnLines =
-    product.whatWillYouLearn && product.whatWillYouLearn.length > 0
-      ? product.whatWillYouLearn.map((item, idx) => `${idx + 1}. ${item}`).join('\n')
-      : 'Méthode structurée et étapes concrètes d’application immédiate.';
-
-  const advantageLines =
-    product.advantages && product.advantages.length > 0
-      ? product.advantages.map((item) => `• ${item}`).join('\n')
-      : '• Ressource complète prête à consulter dès validation du paiement.';
-
-  return [
-    {
-      pageNumber: 1,
-      title: p1Custom?.title?.trim() || `Page 1 — Présentation : ${product.name}`,
-      content:
-        p1Custom?.content?.trim() ||
-        `${product.shortDescription}\n\nFormat : ${product.format}\nCatégorie : ${product.category}\n\n${product.fullDescription}`,
-      imageUrl: p1Custom?.imageUrl,
-      isCustom: Boolean(p1Custom && (p1Custom.title || p1Custom.content || p1Custom.imageUrl)),
-    },
-    {
-      pageNumber: 2,
-      title: p2Custom?.title?.trim() || 'Page 2 — Programme & points clés abordés',
-      content:
-        p2Custom?.content?.trim() ||
-        `Extrait du contenu que vous maîtriserez avec « ${product.name} » :\n\n${learnLines}`,
-      imageUrl: p2Custom?.imageUrl,
-      isCustom: Boolean(p2Custom && (p2Custom.title || p2Custom.content || p2Custom.imageUrl)),
-    },
-    {
-      pageNumber: 3,
-      title: p3Custom?.title?.trim() || 'Page 3 — Ce qui est inclus & mise en pratique',
-      content:
-        p3Custom?.content?.trim() ||
-        `Points forts de cette ressource numérique SANDRINO :\n\n${advantageLines}\n\nAccès complet débloqué dans votre Espace Membre immédiatement après confirmation de votre commande.`,
-      imageUrl: p3Custom?.imageUrl,
-      isCustom: Boolean(p3Custom && (p3Custom.title || p3Custom.content || p3Custom.imageUrl)),
-    },
-  ];
+  return Array.from(customMap.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([pageNumber, imageUrl]) => ({ pageNumber, imageUrl }));
 }
 
 interface ProductPreOrderPreviewProps {
@@ -145,7 +107,7 @@ export const ProductPreOrderPreview: React.FC<ProductPreOrderPreviewProps> = ({
   product,
   compact = false,
 }) => {
-  const [activePage, setActivePage] = useState<1 | 2 | 3>(1);
+  const [activeIndex, setActiveIndex] = useState<number>(0);
 
   const safeVideoUrl = useMemo(
     () => sanitizeExternalVideoUrl(product.explanationVideoUrl),
@@ -156,7 +118,12 @@ export const ProductPreOrderPreview: React.FC<ProductPreOrderPreviewProps> = ({
     [safeVideoUrl]
   );
   const pages = useMemo(() => buildThreePreviewPages(product), [product]);
-  const currentPage = pages[activePage - 1] || pages[0];
+  const safeIndex = pages.length > 0 ? Math.min(activeIndex, pages.length - 1) : 0;
+  const currentPage = pages[safeIndex] || null;
+
+  if (!safeVideoUrl && !currentPage) {
+    return null;
+  }
 
   return (
     <div className={compact ? 'space-y-5' : 'space-y-8'}>
@@ -239,104 +206,88 @@ export const ProductPreOrderPreview: React.FC<ProductPreOrderPreviewProps> = ({
         </div>
       )}
 
-      {/* 2. APERÇU DES 3 PREMIÈRES PAGES AVANT COMMANDE */}
-      <div
-        id="apercu-3-pages"
-        className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm space-y-5"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-brand-grey">
-          <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-brand-green inline-flex items-center gap-1.5 mb-1">
-              <Eye size={14} />
-              Aperçu gratuit avant commande
+      {/* 2. APERÇU DES 3 PREMIÈRES PAGES (IMAGES UNIQUEMENT) */}
+      {currentPage && (
+        <div
+          id="apercu-3-pages"
+          className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm space-y-5"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-brand-grey">
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-brand-green inline-flex items-center gap-1.5 mb-1">
+                <Eye size={14} />
+                Aperçu gratuit avant commande
+              </span>
+              <h2 className="text-lg font-extrabold text-brand-navy uppercase tracking-tight flex items-center gap-2">
+                <BookOpen size={18} className="text-brand-navy shrink-0" />
+                Aperçu des premières pages
+              </h2>
+            </div>
+            <span className="px-3 py-1.5 rounded-xl bg-brand-grey text-xs font-black text-brand-navy tabular-nums shrink-0 self-start">
+              Page {currentPage.pageNumber} ({safeIndex + 1}/{pages.length})
             </span>
-            <h2 className="text-lg font-extrabold text-brand-navy uppercase tracking-tight flex items-center gap-2">
-              <BookOpen size={18} className="text-brand-navy shrink-0" />
-              Les 3 premières pages du produit
-            </h2>
-            <p className="text-xs text-brand-navy/60 mt-1">
-              Feuilletez gratuitement les 3 premières pages pour vérifier la qualité du contenu avant de passer commande.
-            </p>
-          </div>
-          <span className="px-3 py-1.5 rounded-xl bg-brand-grey text-xs font-black text-brand-navy tabular-nums shrink-0 self-start">
-            Page {activePage} / 3
-          </span>
-        </div>
-
-        {/* Sélecteur des 3 pages */}
-        <div className="flex flex-wrap items-center gap-2">
-          {pages.map((page) => (
-            <button
-              key={page.pageNumber}
-              type="button"
-              onClick={() => setActivePage(page.pageNumber)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
-                activePage === page.pageNumber
-                  ? 'bg-brand-navy text-white'
-                  : 'bg-brand-grey/60 text-brand-navy/75 hover:bg-brand-grey'
-              }`}
-            >
-              Page {page.pageNumber}
-            </button>
-          ))}
-        </div>
-
-        {/* Feuille de prévisualisation */}
-        <div className="rounded-2xl border border-brand-grey bg-slate-50/70 p-5 sm:p-7 space-y-4">
-          <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-brand-navy/45 border-b border-brand-grey pb-3">
-            <span className="truncate">{product.name}</span>
-            <span className="shrink-0 tabular-nums">Aperçu · Page {currentPage.pageNumber}/3</span>
           </div>
 
-          <h3 className="text-base sm:text-lg font-black text-brand-navy">
-            {currentPage.title}
-          </h3>
+          {pages.length > 1 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {pages.map((page, idx) => (
+                <button
+                  key={page.pageNumber}
+                  type="button"
+                  onClick={() => setActiveIndex(idx)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                    safeIndex === idx
+                      ? 'bg-brand-navy text-white'
+                      : 'bg-brand-grey/60 text-brand-navy/75 hover:bg-brand-grey'
+                  }`}
+                >
+                  Page {page.pageNumber}
+                </button>
+              ))}
+            </div>
+          )}
 
-          {currentPage.imageUrl && (
-            <div className="rounded-2xl overflow-hidden border border-brand-grey bg-white">
+          <div className="rounded-2xl border border-brand-grey bg-slate-50/70 p-3 sm:p-5 space-y-4">
+            <div className="rounded-xl overflow-hidden border border-brand-grey bg-white">
               <img
                 src={resolveMediaUrl(currentPage.imageUrl)}
                 alt={`${product.name} - Page ${currentPage.pageNumber}`}
                 referrerPolicy="no-referrer"
-                className="w-full max-h-[520px] object-contain mx-auto bg-white"
+                className="w-full h-auto max-h-[820px] object-contain mx-auto block bg-white"
               />
             </div>
-          )}
 
-          {currentPage.content && (
-            <div className="text-xs sm:text-sm text-brand-navy/85 leading-relaxed whitespace-pre-line bg-white p-4 sm:p-5 rounded-2xl border border-brand-grey/70">
-              {currentPage.content}
-            </div>
-          )}
+            {pages.length > 1 && (
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <button
+                  type="button"
+                  disabled={safeIndex === 0}
+                  onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-brand-grey bg-white text-xs font-bold text-brand-navy hover:border-brand-green disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  <ChevronLeft size={14} />
+                  Page précédente
+                </button>
 
-          <div className="flex items-center justify-between gap-3 pt-2">
-            <button
-              type="button"
-              disabled={activePage === 1}
-              onClick={() => setActivePage((p) => (p > 1 ? ((p - 1) as 1 | 2 | 3) : 1))}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-brand-grey bg-white text-xs font-bold text-brand-navy hover:border-brand-green disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <ChevronLeft size={14} />
-              Page précédente
-            </button>
+                <span className="text-[11px] font-semibold text-brand-navy/55 inline-flex items-center gap-1.5">
+                  <ShieldCheck size={14} className="text-brand-green" />
+                  Aperçu ({pages.length}/3)
+                </span>
 
-            <span className="text-[11px] font-semibold text-brand-navy/55 inline-flex items-center gap-1.5">
-              <ShieldCheck size={14} className="text-brand-green" />
-              Extrait de confiance (3 pages)
-            </span>
-
-            <button
-              type="button"
-              disabled={activePage === 3}
-              onClick={() => setActivePage((p) => (p < 3 ? ((p + 1) as 1 | 2 | 3) : 3))}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-brand-grey bg-white text-xs font-bold text-brand-navy hover:border-brand-green disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              Page suivante
-              <ChevronRight size={14} />
-            </button>
+                <button
+                  type="button"
+                  disabled={safeIndex >= pages.length - 1}
+                  onClick={() => setActiveIndex((i) => Math.min(pages.length - 1, i + 1))}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-brand-grey bg-white text-xs font-bold text-brand-navy hover:border-brand-green disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  Page suivante
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+            )}
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

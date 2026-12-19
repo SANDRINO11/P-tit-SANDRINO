@@ -14,14 +14,17 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({ service }) => {
 
   return (
     <article className="group flex flex-col h-full rounded-3xl bg-white border border-brand-grey overflow-hidden hover:border-brand-green/50 hover:shadow-lg transition-all duration-200">
-      <Link to={`/services/${service.id}`} className="block relative aspect-[4/3] bg-brand-grey overflow-hidden">
+      <Link
+        to={`/services/${service.id}`}
+        className="block relative bg-white overflow-hidden border-b border-brand-grey/60"
+      >
         <img
           src={imageSrc}
           alt={service.title}
           referrerPolicy="no-referrer"
           loading="lazy"
           decoding="async"
-          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+          className="w-full h-auto max-h-[420px] object-contain mx-auto block group-hover:scale-[1.02] transition-transform duration-300"
         />
       </Link>
 
@@ -42,7 +45,7 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({ service }) => {
             </h3>
           </Link>
 
-          <p className="text-xs sm:text-sm text-brand-navy/70 leading-relaxed line-clamp-3">
+          <p className="text-xs sm:text-sm text-brand-navy/70 leading-relaxed whitespace-pre-wrap break-words">
             {service.shortDescription}
           </p>
         </div>

@@ -66,7 +66,7 @@ export const PageBanner: React.FC<PageBannerProps> = ({
                 {title}
               </h1>
               {subtitle && (
-                <p className="mt-3 sm:mt-4 text-sm sm:text-lg text-slate-200 leading-relaxed max-w-2xl">
+                <p className="mt-3 sm:mt-4 text-sm sm:text-lg text-slate-200 leading-relaxed max-w-2xl whitespace-pre-line break-words">
                   {subtitle}
                 </p>
               )}
@@ -96,7 +96,7 @@ export const PageBanner: React.FC<PageBannerProps> = ({
 
             {subtitle && (
               <p
-                className={`mt-4 text-sm sm:text-lg text-slate-200 leading-relaxed ${
+                className={`mt-4 text-sm sm:text-lg text-slate-200 leading-relaxed whitespace-pre-line break-words ${
                   isCentered ? 'mx-auto max-w-2xl' : 'max-w-2xl'
                 }`}
               >

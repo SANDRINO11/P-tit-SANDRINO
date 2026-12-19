@@ -39,6 +39,7 @@ import { PageBanner } from '../components/ui/PageBanner';
 import { Button } from '../components/ui/Button';
 import {
   ProductPreOrderPreview,
+  buildThreePreviewPages,
   sanitizeExternalVideoUrl,
 } from '../components/shop/ProductPreOrderPreview';
 
@@ -1018,7 +1019,7 @@ export const Checkout = () => {
                       referrerPolicy="no-referrer"
                       loading="lazy"
                       decoding="async"
-                      className="w-20 h-16 rounded-xl object-cover bg-brand-grey shrink-0"
+                      className="w-20 h-auto max-h-24 rounded-xl object-contain bg-white border border-brand-grey shrink-0"
                     />
                   )}
                   <div className="min-w-0 flex-grow">
@@ -1080,40 +1081,60 @@ export const Checkout = () => {
                 </div>
               </div>
 
-              {selectedProduct && (
-                <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2.5 text-xs">
-                  <span className="font-extrabold text-brand-navy block">
-                    Rassurez-vous avant de commander :
-                  </span>
-                  <p className="text-brand-navy/70 leading-relaxed">
-                    Visualisez les 3 premières pages du produit
-                    {sanitizeExternalVideoUrl(selectedProduct.explanationVideoUrl)
-                      ? ' ainsi que sa vidéo explicative'
-                      : ''}{' '}
-                    avant de valider votre commande.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewModalOpen(true)}
-                    className="inline-flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-xl bg-brand-navy hover:bg-brand-navy/90 text-white font-bold transition-colors"
-                  >
-                    <BookOpen size={14} />
-                    Visualiser les 3 premières pages
-                    {sanitizeExternalVideoUrl(selectedProduct.explanationVideoUrl) && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <PlayCircle size={14} />
-                        Vidéo
-                      </>
-                    )}
-                  </button>
-                </div>
-              )}
+              {selectedProduct &&
+                (buildThreePreviewPages(selectedProduct).length > 0 ||
+                  Boolean(sanitizeExternalVideoUrl(selectedProduct.explanationVideoUrl))) && (
+                  <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2.5 text-xs">
+                    <span className="font-extrabold text-brand-navy block">
+                      Rassurez-vous avant de commander :
+                    </span>
+                    <p className="text-brand-navy/70 leading-relaxed">
+                      {buildThreePreviewPages(selectedProduct).length > 0
+                        ? 'Visualisez l’aperçu des premières pages du produit'
+                        : 'Visualisez la présentation vidéo du produit'}
+                      {buildThreePreviewPages(selectedProduct).length > 0 &&
+                      sanitizeExternalVideoUrl(selectedProduct.explanationVideoUrl)
+                        ? ' ainsi que sa vidéo explicative'
+                        : ''}{' '}
+                      avant de valider votre commande.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewModalOpen(true)}
+                      className="inline-flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-xl bg-brand-navy hover:bg-brand-navy/90 text-white font-bold transition-colors cursor-pointer"
+                    >
+                      {buildThreePreviewPages(selectedProduct).length > 0 ? (
+                        <>
+                          <BookOpen size={14} />
+                          Voir l&apos;aperçu des pages
+                        </>
+                      ) : (
+                        <>
+                          <PlayCircle size={14} />
+                          Voir la vidéo explicative
+                        </>
+                      )}
+                      {buildThreePreviewPages(selectedProduct).length > 0 &&
+                        sanitizeExternalVideoUrl(selectedProduct.explanationVideoUrl) && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <PlayCircle size={14} />
+                            Vidéo
+                          </>
+                        )}
+                    </button>
+                  </div>
+                )}
 
               <div className="p-4 rounded-2xl bg-brand-grey/50 flex items-start gap-2.5 text-[11px] text-brand-navy/65">
                 <ShieldCheck size={16} className="text-brand-green shrink-0 mt-0.5" />
                 <span>
-                  Votre demande passe d&apos;abord au statut <strong>EN ATTENTE</strong>. Dès confirmation du transfert par l&apos;administrateur, votre abonnement et vos crédits sont activés automatiquement.
+                  Votre demande passe d&apos;abord au statut <strong>EN ATTENTE</strong>. Dès confirmation du transfert par l&apos;administrateur,{' '}
+                  {isSubscriptionFlow
+                    ? 'votre abonnement et vos crédits sont activés automatiquement.'
+                    : orderItem?.type === 'service'
+                    ? 'votre accompagnement est activé dans votre espace membre.'
+                    : 'le téléchargement de vos fichiers est débloqué dans votre espace membre.'}
                 </span>
               </div>
             </div>

@@ -107,9 +107,9 @@ type AdminTab =
   | 'logs';
 
 const EMPTY_PREVIEW_PAGES: ProductPreviewPage[] = [
-  { pageNumber: 1, title: '', content: '', imageUrl: '' },
-  { pageNumber: 2, title: '', content: '', imageUrl: '' },
-  { pageNumber: 3, title: '', content: '', imageUrl: '' },
+  { pageNumber: 1, imageUrl: '' },
+  { pageNumber: 2, imageUrl: '' },
+  { pageNumber: 3, imageUrl: '' },
 ];
 
 const EMPTY_PRODUCT_FORM = {
@@ -448,8 +448,6 @@ export const AdminPage = () => {
       const found = existingPages.find((p) => p.pageNumber === num);
       return {
         pageNumber: num,
-        title: found?.title || '',
-        content: found?.content || '',
         imageUrl: found?.imageUrl || '',
       };
     });
@@ -714,11 +712,9 @@ export const AdminPage = () => {
       const cleanedPreviewPages = productForm.previewPages
         .map((p) => ({
           pageNumber: p.pageNumber,
-          ...(p.title?.trim() ? { title: p.title.trim() } : {}),
-          ...(p.content?.trim() ? { content: p.content.trim() } : {}),
           ...(p.imageUrl?.trim() ? { imageUrl: p.imageUrl.trim() } : {}),
         }))
-        .filter((p) => p.title || p.content || p.imageUrl);
+        .filter((p) => Boolean(p.imageUrl));
 
       const primaryFile = productForm.files[0];
       const item: Product = {
@@ -1652,11 +1648,11 @@ export const AdminPage = () => {
                         className="p-4 rounded-2xl bg-brand-grey/40 border border-brand-grey flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs"
                       >
                         <div className="flex items-center gap-4 min-w-0">
-                          <img
+                            <img
                             src={resolveMediaUrl(prod.image)}
                             alt={prod.name}
                             referrerPolicy="no-referrer"
-                            className="w-16 h-16 rounded-xl object-cover bg-white shrink-0 border border-brand-grey"
+                            className="w-16 h-auto max-h-20 rounded-xl object-contain bg-white shrink-0 border border-brand-grey"
                           />
                           <div className="min-w-0">
                             <div className="font-extrabold text-brand-navy text-sm truncate">
@@ -1676,7 +1672,7 @@ export const AdminPage = () => {
                             )}
                             {(prod.explanationVideoUrl ||
                               prod.externalPaymentUrl ||
-                              (prod.previewPages && prod.previewPages.length > 0)) && (
+                              (prod.previewPages && prod.previewPages.some((p) => Boolean(p?.imageUrl)))) && (
                               <div className="text-[11px] text-brand-navy/60 font-medium mt-0.5 flex flex-wrap items-center gap-2">
                                 {prod.externalPaymentUrl && (
                                   <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
@@ -1690,12 +1686,15 @@ export const AdminPage = () => {
                                     Vidéo explicative configurée
                                   </span>
                                 )}
-                                {prod.previewPages && prod.previewPages.length > 0 && (
-                                  <span className="inline-flex items-center gap-1 text-brand-navy/75">
-                                    <BookOpen size={12} />
-                                    Aperçu {prod.previewPages.length}/3 page(s) configuré
-                                  </span>
-                                )}
+                                {prod.previewPages &&
+                                  prod.previewPages.filter((p) => Boolean(p?.imageUrl)).length > 0 && (
+                                    <span className="inline-flex items-center gap-1 text-brand-navy/75">
+                                      <BookOpen size={12} />
+                                      Aperçu{' '}
+                                      {prod.previewPages.filter((p) => Boolean(p?.imageUrl)).length}/3
+                                      image(s)
+                                    </span>
+                                  )}
                               </div>
                             )}
                           </div>
@@ -1759,7 +1758,7 @@ export const AdminPage = () => {
                           src={resolveMediaUrl(serviceForm.image)}
                           alt="Aperçu couverture du service"
                           referrerPolicy="no-referrer"
-                          className="w-32 h-24 rounded-xl object-cover bg-white border border-brand-grey shrink-0"
+                          className="w-32 h-auto max-h-36 rounded-xl object-contain bg-white border border-brand-grey shrink-0"
                         />
                         <div className="space-y-2 flex-grow">
                           <label className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-brand-navy text-white font-bold cursor-pointer hover:bg-brand-navy/90 transition-colors w-full sm:w-auto">
@@ -1777,7 +1776,7 @@ export const AdminPage = () => {
                             />
                           </label>
                           <p className="text-[11px] text-brand-navy/55">
-                            Formats acceptés : PNG, JPG, WEBP (max 10 Mo). Cette image s&apos;affiche sur la page Services.
+                            Formats acceptés : PNG, JPG, WEBP (max 10 Mo). La taille et les proportions exactes de votre couverture sont respectées sans recadrage.
                           </p>
                         </div>
                       </div>
@@ -1829,25 +1828,25 @@ export const AdminPage = () => {
                       </div>
                       <div className="sm:col-span-2">
                         <label className="font-bold text-brand-navy/70 block mb-1">Description courte</label>
-                        <input
-                          type="text"
+                        <textarea
+                          rows={2}
                           value={serviceForm.shortDescription}
                           onChange={(e) =>
                             setServiceForm({ ...serviceForm, shortDescription: e.target.value })
                           }
-                          placeholder="Résumé du service..."
+                          placeholder="Résumé du service (vos sauts de ligne sont conservés)..."
                           className="w-full px-4 py-3 rounded-2xl bg-brand-grey font-medium text-brand-navy"
                         />
                       </div>
                       <div className="sm:col-span-2">
                         <label className="font-bold text-brand-navy/70 block mb-1">Description complète</label>
                         <textarea
-                          rows={2}
+                          rows={4}
                           value={serviceForm.fullDescription}
                           onChange={(e) =>
                             setServiceForm({ ...serviceForm, fullDescription: e.target.value })
                           }
-                          placeholder="Présentation détaillée de la prestation..."
+                          placeholder="Présentation détaillée de la prestation (vos retours à la ligne sont conservés tels quels)..."
                           className="w-full px-4 py-3 rounded-2xl bg-brand-grey font-medium text-brand-navy"
                         />
                       </div>
@@ -1923,7 +1922,7 @@ export const AdminPage = () => {
                           src={resolveMediaUrl(serv.image)}
                           alt={serv.title}
                           referrerPolicy="no-referrer"
-                          className="w-20 h-16 rounded-xl object-cover bg-white shrink-0 border border-brand-grey"
+                          className="w-20 h-auto max-h-20 rounded-xl object-contain bg-white shrink-0 border border-brand-grey"
                         />
                         <div className="min-w-0">
                           <div className="font-extrabold text-brand-navy text-sm truncate">{serv.title}</div>
@@ -2531,7 +2530,7 @@ export const AdminPage = () => {
                     src={resolveMediaUrl(productForm.image)}
                     alt="Aperçu couverture"
                     referrerPolicy="no-referrer"
-                    className="w-24 h-28 rounded-xl object-cover bg-white border border-brand-grey shrink-0"
+                    className="w-24 h-auto max-h-32 rounded-xl object-contain bg-white border border-brand-grey shrink-0"
                   />
                   <div className="space-y-2 flex-grow">
                     <label className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-brand-navy text-white font-bold cursor-pointer hover:bg-brand-navy/90 transition-colors w-full text-center">
@@ -2554,7 +2553,7 @@ export const AdminPage = () => {
                       />
                     </label>
                     <p className="text-[11px] text-brand-navy/55">
-                      PNG, JPG, WEBP (max 10 Mo par image). Sélectionnez une ou plusieurs images à la fois.
+                      PNG, JPG, WEBP (max 10 Mo par image). La taille et les proportions exactes de votre couverture sont respectées sans recadrage.
                     </p>
                   </div>
                 </div>
@@ -2571,7 +2570,7 @@ export const AdminPage = () => {
                             src={resolveMediaUrl(productForm.image)}
                             alt="Couverture principale"
                             referrerPolicy="no-referrer"
-                            className="w-full h-20 object-cover rounded-lg"
+                            className="w-full h-24 object-contain bg-white rounded-lg"
                           />
                           <div className="flex items-center justify-between gap-1">
                             <span className="text-[10px] font-black uppercase text-brand-green">
@@ -2598,7 +2597,7 @@ export const AdminPage = () => {
                             src={resolveMediaUrl(imgUrl)}
                             alt={`Image ${idx + 2}`}
                             referrerPolicy="no-referrer"
-                            className="w-full h-20 object-cover rounded-lg"
+                            className="w-full h-24 object-contain bg-white rounded-lg"
                           />
                           <div className="flex items-center justify-between gap-1">
                             <button
@@ -2751,21 +2750,21 @@ export const AdminPage = () => {
                 </div>
                 <div className="sm:col-span-2">
                   <label className="font-bold text-brand-navy/70 block mb-1">Description courte</label>
-                  <input
-                    type="text"
+                  <textarea
+                    rows={2}
                     value={productForm.shortDescription}
                     onChange={(e) => setProductForm({ ...productForm, shortDescription: e.target.value })}
-                    placeholder="Résumé attractif affiché sur la boutique..."
+                    placeholder="Résumé attractif affiché sur la boutique (vos sauts de ligne sont conservés)..."
                     className="w-full px-4 py-3 rounded-2xl bg-brand-grey text-brand-navy"
                   />
                 </div>
                 <div className="sm:col-span-2">
                   <label className="font-bold text-brand-navy/70 block mb-1">Description complète</label>
                   <textarea
-                    rows={3}
+                    rows={4}
                     value={productForm.fullDescription}
                     onChange={(e) => setProductForm({ ...productForm, fullDescription: e.target.value })}
-                    placeholder="Présentation détaillée de la ressource..."
+                    placeholder="Présentation détaillée de la ressource (vos retours à la ligne sont conservés tels quels)..."
                     className="w-full px-4 py-3 rounded-2xl bg-brand-grey text-brand-navy"
                   />
                 </div>
@@ -2833,10 +2832,10 @@ export const AdminPage = () => {
                   <div>
                     <div className="flex items-center gap-2 font-black uppercase tracking-wider text-brand-navy">
                       <BookOpen size={15} className="text-brand-green" />
-                      Aperçu des 3 premières pages (avant commande)
+                      Aperçu des 3 premières pages (images uniquement)
                     </div>
                     <p className="text-[11px] text-brand-navy/55 mt-1">
-                      Rassurez vos clients avant la commande en publiant les 3 premières pages (image de la page et/ou texte d&apos;extrait).
+                      Ajoutez uniquement les images des 3 premières pages. Aucune description texte ne sera affichée dans l&apos;aperçu client.
                     </p>
                   </div>
 
@@ -2857,7 +2856,7 @@ export const AdminPage = () => {
                               ) : (
                                 <Upload size={12} />
                               )}
-                              <span>{page.imageUrl ? 'Changer image' : 'Importer image page'}</span>
+                              <span>{page.imageUrl ? 'Changer image' : 'Ajouter image page'}</span>
                               <input
                                 type="file"
                                 accept="image/*"
@@ -2883,29 +2882,9 @@ export const AdminPage = () => {
                             src={resolveMediaUrl(page.imageUrl)}
                             alt={`Aperçu page ${page.pageNumber}`}
                             referrerPolicy="no-referrer"
-                            className="w-24 h-28 rounded-xl object-cover border border-brand-grey bg-brand-grey/30"
+                            className="w-full max-w-[220px] h-auto max-h-[300px] rounded-xl object-contain border border-brand-grey bg-white"
                           />
                         )}
-
-                        <input
-                          type="text"
-                          value={page.title || ''}
-                          onChange={(e) =>
-                            updatePreviewPageField(page.pageNumber, 'title', e.target.value)
-                          }
-                          placeholder={`Titre de la page ${page.pageNumber} (ex: Sommaire & Introduction)`}
-                          className="w-full px-3.5 py-2 rounded-xl bg-brand-grey/60 text-brand-navy text-xs"
-                        />
-
-                        <textarea
-                          rows={2}
-                          value={page.content || ''}
-                          onChange={(e) =>
-                            updatePreviewPageField(page.pageNumber, 'content', e.target.value)
-                          }
-                          placeholder={`Extrait textuel de la page ${page.pageNumber}...`}
-                          className="w-full px-3.5 py-2 rounded-xl bg-brand-grey/60 text-brand-navy text-xs"
-                        />
                       </div>
                     ))}
                   </div>

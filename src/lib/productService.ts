@@ -334,8 +334,8 @@ function fileToDataUrl(file: File): Promise<string> {
 
 async function compressImageForUpload(
   file: File,
-  maxDim = 960,
-  quality = 0.82
+  maxDim = 1600,
+  quality = 0.86
 ): Promise<{ blob: Blob; dataUrl: string }> {
   const rawUrl = await fileToDataUrl(file);
   const looksLikeImage =
@@ -706,7 +706,7 @@ export const productService = {
       throw new Error('L’image dépasse la limite de 10 Mo.');
     }
 
-    const { blob, dataUrl } = await compressImageForUpload(file, 960, 0.82);
+    const { blob, dataUrl } = await compressImageForUpload(file, 1600, 0.86);
     const ready = await ensureSupabaseReady(true);
     const uniqueSuffix = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const path = `covers/${productId}-${uniqueSuffix}.jpg`;
@@ -803,7 +803,7 @@ export const productService = {
     if (file.size > 10 * 1024 * 1024) {
       throw new Error("L'image de prévisualisation dépasse la limite de 10 Mo.");
     }
-    const { blob, dataUrl } = await compressImageForUpload(file, 900, 0.8);
+    const { blob, dataUrl } = await compressImageForUpload(file, 1600, 0.86);
     const ready = await ensureSupabaseReady(true);
     const path = `previews/${productId}-page${pageNumber}-${Date.now()}.jpg`;
 

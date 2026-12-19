@@ -2,6 +2,7 @@ import {
   supabase,
   isSupabaseConfigured,
   isSupabaseAvailable,
+  isNetworkFetchError,
   ensureSupabaseReady,
   formatSupabaseWriteError,
 } from './supabase';
@@ -69,8 +70,8 @@ function fileToDataUrl(file: File): Promise<string> {
 
 async function compressCoverForUpload(
   file: File,
-  maxDim = 960,
-  quality = 0.82
+  maxDim = 1600,
+  quality = 0.86
 ): Promise<{ blob: Blob; dataUrl: string }> {
   const rawUrl = await fileToDataUrl(file);
   const looksLikeImage =
@@ -221,7 +222,17 @@ export const serviceService = {
 
   async getServiceById(id: string): Promise<Service | null> {
     const list = await this.getAllServices();
-    return list.find((s) => s.id === id) || null;
+    const direct = list.find((s) => s.id === id);
+    if (direct) return direct;
+    const normalizeSlug = (raw: string) =>
+      String(raw || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+    const targetSlug = normalizeSlug(id);
+    return list.find((s) => normalizeSlug(s.title) === targetSlug) || null;
   },
 
   async uploadServiceCover(file: File, serviceId: string): Promise<string> {
@@ -229,17 +240,39 @@ export const serviceService = {
       throw new Error('La couverture du service dépasse la limite de 10 Mo.');
     }
 
-    const { blob, dataUrl } = await compressCoverForUpload(file, 960, 0.82);
+    const { blob, dataUrl } = await compressCoverForUpload(file, 1600, 0.86);
     const ready = await ensureSupabaseReady(true);
-    const path = `services/${serviceId}-${Date.now()}.jpg`;
+    const path = `services/${serviceId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.jpg`;
 
     if (ready && isSupabaseAvailable()) {
-      const { error: uploadErr } = await supabase.storage
-        .from('product-covers')
-        .upload(path, blob, { upsert: true, contentType: 'image/jpeg' });
+      const attempt = () =>
+        supabase.storage
+          .from('product-covers')
+          .upload(path, blob, { upsert: true, contentType: 'image/jpeg' });
 
-      if (uploadErr) {
-        throw new Error(formatSupabaseWriteError(uploadErr, 'la couverture du service'));
+      let lastResult = await attempt();
+      if (lastResult.error) {
+        const retryDelays = [900, 2200];
+        for (const delayMs of retryDelays) {
+          const err = lastResult.error as any;
+          const status = Number(err?.statusCode || err?.status || 0);
+          const msg = String(err?.message || '').toLowerCase();
+          const isTransient =
+            isNetworkFetchError(err) ||
+            status >= 500 ||
+            msg.includes('aborted') ||
+            msg.includes('timeout') ||
+            msg.includes('unknownerror');
+          if (!isTransient) break;
+          await new Promise((r) => setTimeout(r, delayMs));
+          await ensureSupabaseReady(true).catch(() => false);
+          lastResult = await attempt();
+          if (!lastResult.error) break;
+        }
+      }
+
+      if (lastResult.error) {
+        throw new Error(formatSupabaseWriteError(lastResult.error, 'la couverture du service'));
       }
 
       const { data } = supabase.storage.from('product-covers').getPublicUrl(path);

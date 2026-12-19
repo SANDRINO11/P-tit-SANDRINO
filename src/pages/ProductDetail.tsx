@@ -8,6 +8,7 @@ import { Button } from '../components/ui/Button';
 import { PageBanner } from '../components/ui/PageBanner';
 import {
   ProductPreOrderPreview,
+  buildThreePreviewPages,
   sanitizeExternalVideoUrl,
 } from '../components/shop/ProductPreOrderPreview';
 
@@ -68,6 +69,7 @@ export const ProductDetail = () => {
   }
 
   const hasSafeVideo = Boolean(sanitizeExternalVideoUrl(product.explanationVideoUrl));
+  const hasPreviewImages = buildThreePreviewPages(product).length > 0;
   const safeExternalPayUrl = sanitizeExternalPaymentUrl(product.externalPaymentUrl);
 
   return (
@@ -102,12 +104,12 @@ export const ProductDetail = () => {
           {/* Left: Product Visual, Gallery, Detailed Curriculum, Video & 3-Page Preview */}
           <div className="lg:col-span-7 space-y-8">
             <div className="space-y-3">
-              <div className="relative rounded-3xl overflow-hidden bg-white border border-brand-grey shadow-sm aspect-[4/3]">
+              <div className="relative rounded-3xl overflow-hidden bg-white border border-brand-grey shadow-sm">
                 <img
                   src={resolveMediaUrl(galleryImages[activeImageIndex] || product.image)}
                   alt={`${product.name} - Visuel ${activeImageIndex + 1}`}
                   referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
+                  className="w-full h-auto max-h-[760px] object-contain mx-auto block bg-white"
                 />
                 {galleryImages.length > 1 && (
                   <>
@@ -149,7 +151,7 @@ export const ProductDetail = () => {
                       key={`${imgUrl}-${idx}`}
                       type="button"
                       onClick={() => setActiveImageIndex(idx)}
-                      className={`w-20 h-16 rounded-xl overflow-hidden border-2 shrink-0 transition-all ${
+                      className={`h-16 min-w-[3.5rem] max-w-[6rem] rounded-xl overflow-hidden border-2 shrink-0 transition-all bg-white ${
                         activeImageIndex === idx
                           ? 'border-brand-green shadow-sm scale-[1.02]'
                           : 'border-brand-grey opacity-75 hover:opacity-100'
@@ -159,7 +161,7 @@ export const ProductDetail = () => {
                         src={resolveMediaUrl(imgUrl)}
                         alt={`${product.name} miniature ${idx + 1}`}
                         referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover bg-white"
+                        className="h-full w-auto mx-auto object-contain bg-white"
                       />
                     </button>
                   ))}
@@ -172,7 +174,7 @@ export const ProductDetail = () => {
                 <h2 className="text-lg font-extrabold text-brand-navy uppercase tracking-tight mb-3">
                   Présentation complète
                 </h2>
-                <p className="text-sm sm:text-base text-brand-navy/75 leading-relaxed">
+                <p className="text-sm sm:text-base text-brand-navy/75 leading-relaxed whitespace-pre-wrap break-words">
                   {product.fullDescription}
                 </p>
               </div>
@@ -240,29 +242,33 @@ export const ProductDetail = () => {
                 </ul>
               )}
 
-              <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2 text-xs">
-                <span className="font-extrabold text-brand-navy block">
-                  Vérifiez avant de commander :
-                </span>
-                <div className="flex flex-wrap gap-2">
-                  <a
-                    href="#apercu-3-pages"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-emerald-200 text-brand-navy font-bold hover:border-brand-green transition-colors"
-                  >
-                    <BookOpen size={13} className="text-brand-green" />
-                    Lire les 3 premières pages
-                  </a>
-                  {hasSafeVideo && (
-                    <a
-                      href="#video-explicative"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-emerald-200 text-brand-navy font-bold hover:border-brand-green transition-colors"
-                    >
-                      <PlayCircle size={13} className="text-brand-green" />
-                      Voir la vidéo explicative
-                    </a>
-                  )}
+              {(hasPreviewImages || hasSafeVideo) && (
+                <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2 text-xs">
+                  <span className="font-extrabold text-brand-navy block">
+                    Vérifiez avant de commander :
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {hasPreviewImages && (
+                      <a
+                        href="#apercu-3-pages"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-emerald-200 text-brand-navy font-bold hover:border-brand-green transition-colors"
+                      >
+                        <BookOpen size={13} className="text-brand-green" />
+                        Voir l&apos;aperçu des pages
+                      </a>
+                    )}
+                    {hasSafeVideo && (
+                      <a
+                        href="#video-explicative"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-emerald-200 text-brand-navy font-bold hover:border-brand-green transition-colors"
+                      >
+                        <PlayCircle size={13} className="text-brand-green" />
+                        Voir la vidéo explicative
+                      </a>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="space-y-3 pt-2">
                 <Link to={`/checkout?type=product&id=${encodeURIComponent(product.id)}`} className="block">
