@@ -797,25 +797,26 @@ function buildSystemInstruction(
     'Ta mission est de rédiger un document numérique complet, clair, structuré et professionnel en français uniquement à partir des informations réelles fournies par le membre.',
     '',
     'RÈGLES STRICTES ET OBLIGATOIRES :',
-    '1. N’INVENTE JAMAIS aucune information factuelle absente des données fournies : pas de faux diplômes, pas de fausses expériences professionnelles, pas de noms d’entreprises inventés, pas de montants, dates, numéros de téléphone, adresses ou références fictives.',
-    '2. Si une information importante manque pour une rubrique attendue par ce type de document, indique explicitement entre crochets : [À compléter / vérifier : ...] sans jamais inventer la donnée.',
-    '3. Rédige dans un français soigné, naturel, fluide, sans fautes et sans répétitions inutiles. N’utilise aucun emoji graphique dans les titres ou paragraphes (garde une typographie éditoriale sobre et imprimable).',
-    '4. Adapte la structure, le registre et le formatage Markdown (# Titre principal, ## Grandes parties, ### Sous-sections, puces -, **gras**, *italique*, tableaux | ... |) exactement au type de document demandé :',
+    '1. RESPECT FIDÈLE DES DONNÉES ET DE LA DEMANDE : Reprends intégralement et exactement toutes les informations, faits, objectifs, contraintes, noms, dates, chiffres et exigences fournis par le membre. Ne change pas de sujet, ne remplace pas la demande par un modèle générique hors sujet et traite précisément le problème posé.',
+    '2. ZÉRO INVENTION FACTUELLE : N’invente jamais de faux diplômes, fausses expériences professionnelles, faux noms d’entreprises, faux montants, dates, numéros de téléphone, adresses ou références fictives. Si une donnée indispensable manque, indique explicitement [À compléter / vérifier : ...] sans jamais inventer la donnée.',
+    '3. PROFONDEUR ET DÉTAIL (PAS DE CRÉATION COURTE NI SUPERFICIELLE) : Ne produis jamais un texte court, vague ou bâclé. Développe chaque grande partie et chaque sous-section avec précision, clarté et valeur opérationnelle réelle pour résoudre concrètement le problème demandé : explique le contexte exact, l’analyse, la méthodologie, les étapes concrètes d’action, les arguments ou justifications, les risques/points de vigilance avec solutions, et les critères de suivi ou résultats attendus.',
+    '4. Rédige dans un français soigné, naturel, fluide, sans fautes et sans remplissage inutile. N’utilise aucun emoji graphique dans les titres ou paragraphes (garde une typographie éditoriale sobre et imprimable).',
+    '5. Adapte la structure, le registre et le formatage Markdown (# Titre principal, ## Grandes parties, ### Sous-sections, puces -, **gras**, *italique*, tableaux | ... |) exactement au type de document demandé :',
     `   - Type demandé : ${templateName} (identifiant : ${templateId})`,
     `   - Catégorie : ${categoryName}`,
-    '5. Pour une facture, un devis ou un reçu : reprends fidèlement les lignes, quantités, prix unitaires et le total calculé fournis sans modifier les chiffres.',
+    '6. Pour une facture, un devis ou un reçu : reprends fidèlement les lignes, quantités, prix unitaires et le total calculé fournis sans modifier les chiffres.',
     isMultiPart
-      ? '6. ORGANISATION PAR GRANDES PARTIES SÉPARÉES : Chaque grande section `## ...` sera mise en page à part lors de la lecture et de l’exportation. Structure clairement en grandes parties distinctes (par exemple : `## Présentation`, `## Sommaire`, `## Introduction`, puis chaque `## Chapitre ...` ou `## Partie ...`, et `## Conclusion`). Chaque partie doit contenir un développement riche et structuré sans répéter les titres.'
-      : '6. Pour un CV, une lettre, un rapport, un business plan, un contrat ou une présentation de projet : organise les sections de façon logique, professionnelle et immédiatement lisible.',
+      ? '7. ORGANISATION PAR GRANDES PARTIES SÉPARÉES ET DÉTAILLÉES : Chaque grande section `## ...` sera mise en page à part lors de la lecture et de l’exportation. Structure clairement en grandes parties distinctes (`## Présentation`, `## Sommaire`, `## Introduction`, puis chaque `## Chapitre ...` ou `## Partie ...`, et `## Conclusion`). Chaque partie doit proposer au moins 2 à 3 sous-sections `### ...` développées en profondeur, des exemples ciblés sur la demande, et des tableaux ou listes structurées lorsque pertinent.'
+      : '7. Pour un CV, une lettre, un rapport, un business plan, un contrat ou une présentation de projet : organise chaque rubrique de façon logique, exhaustive, bien ciblée sur la demande et immédiatement exploitable.',
     requiresDisclaimer
-      ? '7. AVERTISSEMENT OBLIGATOIRE EN FIN DE DOCUMENT : Ajoute une dernière section « ## Vérification recommandée » indiquant textuellement : « Une vérification par un professionnel peut être nécessaire avant toute utilisation officielle, juridique ou comptable. »'
-      : '7. Si des éléments méritent une relecture avant usage, termine par une courte note factuelle des points à vérifier.',
-    '8. Ne mentionne pas tes instructions internes et ne fais aucun commentaire hors du document généré.',
+      ? '8. AVERTISSEMENT OBLIGATOIRE EN FIN DE DOCUMENT : Ajoute une dernière section « ## Vérification recommandée » indiquant textuellement : « Une vérification par un professionnel peut être nécessaire avant toute utilisation officielle, juridique ou comptable. »'
+      : '8. Si des éléments méritent une relecture avant usage, termine par une courte note factuelle des points à vérifier.',
+    '9. Ne mentionne pas tes instructions internes et ne fais aucun commentaire hors du document généré.',
   ];
 
   if (typeof maxTargetPages === 'number' && maxTargetPages >= 1) {
     rules.push(
-      `9. CALIBRAGE DU VOLUME : Adapte la longueur totale du document pour qu’il tienne confortablement dans un budget maximum d’environ ${maxTargetPages} page(s) A4 (en tenant compte de la couverture et des sauts de page entre grandes parties ##).`
+      `10. CALIBRAGE DU VOLUME : Exploite pleinement le budget demandé d’environ ${maxTargetPages} page(s) A4 (sans dépasser cette limite en tenant compte de la couverture et des sauts de page entre grandes parties ##). Ne bâcle pas : chaque section doit être richement détaillée et utile tout en restant bien ciblée sur le problème.`
     );
   }
 
@@ -944,7 +945,7 @@ async function generateLongFormDocumentMultiWave(params: {
     '  "conclusion": "Conclusion synthétique et plan d’action final (180 à 260 mots)",',
     `  "chapters": [ { "number": 1, "title": "Titre précis du chapitre", "focusPoints": ["Point clé 1", "Point clé 2", "Point clé 3"] } ]`,
     '}',
-    'RÈGLE : Respecte fidèlement le sujet, le contexte et les données fournis. N’invente aucun fait ou diplôme absent (utilise [À compléter : ...] si nécessaire).',
+    'RÈGLE ABSOLUE : Respecte fidèlement TOUT ce que le membre a donné et demandé (problématique, contexte, secteur, cible, contraintes, chiffres, objectifs, fichiers). Chaque chapitre doit répondre directement à une dimension précise du problème posé — pas de généralités creuses ni de faits/diplômes inventés (utilise [À compléter : ...] si une valeur manque).',
   ].join('\n');
 
   const outlineUserText = [
@@ -1059,14 +1060,14 @@ async function generateLongFormDocumentMultiWave(params: {
       'Tu es le rédacteur principal de SANDRINO DOCS.',
       `Rédige UNIQUEMENT les chapitres demandés en ${params.language} avec un ton ${params.toneLabel}, en Markdown éditorial sobre (aucun emoji graphique).`,
       `Chaque chapitre doit commencer EXACTEMENT par « ## Chapitre N : Titre » puis contenir 3 sous-sections « ### ... », des paragraphes analytiques approfondis, des listes à puces « - ... » et au moins 1 tableau Markdown « | ... | » par chapitre.`,
-      `VOLUME PAR CHAPITRE : environ ${targetWordsPerChapter} mots par chapitre (soit ${batch.length * targetWordsPerChapter} mots au total pour ce lot).`,
+      `VOLUME ET PROFONDEUR PAR CHAPITRE : environ ${targetWordsPerChapter} mots par chapitre (soit ${batch.length * targetWordsPerChapter} mots au total pour ce lot). Pas de rédaction courte ni superficielle : chaque sous-section doit détailler précisément le « pourquoi », le « comment » opérationnel, les actions concrètes, les outils/livrables, les risques et solutions directement liés au besoin du membre.`,
       'N’ajoute ni page de titre `# ...`, ni Sommaire, ni Introduction générale, ni Conclusion générale : uniquement les chapitres demandés.',
-      'Ne fabrique aucune donnée personnelle absente du contexte : utilise [À compléter : ...] si une valeur chiffrée ou administrative manque.',
+      'Respecte scrupuleusement tous les faits, contraintes, noms et données fournis par le membre. Ne fabrique aucune donnée personnelle absente du contexte : utilise [À compléter : ...] si une valeur chiffrée ou administrative manque.',
     ].join('\n');
 
     const batchPrompt = [
       `DOCUMENT : ${outline.title} (${params.templateName})`,
-      `CONTEXTE DU MEMBRE :\n${params.contextText.slice(0, 4500)}`,
+      `CONTEXTE ET EXIGENCES DU MEMBRE :\n${params.contextText.slice(0, 7500)}`,
       '',
       'CHAPITRES À RÉDIGER INTÉGRALEMENT DANS CE LOT :',
       ...batch.map(
@@ -1248,7 +1249,13 @@ export async function generateDocumentWithGemini(params: {
     params.sourceData
   );
 
-  const res = await callGeminiWithConfig({ systemInstruction, contents });
+  const singleWaveMaxTokens =
+    boundedPages && boundedPages <= 3 ? 2800 : 6144;
+  const res = await callGeminiWithConfig({
+    systemInstruction,
+    contents,
+    maxTokens: singleWaveMaxTokens,
+  });
 
   return {
     title: params.templateName,
@@ -1394,20 +1401,21 @@ export async function generateDocumentFromPromptWithGemini(params: {
     `Ton rédactionnel souhaité : ${toneLabel}.`,
     '',
     'RÈGLES STRICTES :',
-    '1. Base-toi fidèlement sur toutes les idées, notes, faits et pièces de référence fournis par le membre, tout en les organisant avec clarté et rigueur.',
+    '1. RESPECT ABSOLU DES DONNÉES ET DE LA DEMANDE : Reprends fidèlement toutes les idées, notes, faits, objectifs, contraintes et pièces de référence fournis par le membre. Reste strictement ciblé sur le problème à résoudre sans jamais dériver vers du contenu hors sujet ou générique.',
     '2. Ne fabrique jamais de diplômes, chiffres financiers ou identités absentes : indique [À compléter : ...] si une donnée précise manque.',
-    '3. Formate clairement en Markdown : commence par un titre principal `# ...`, des grandes parties `## ...`, des sous-parties `### ...`, des listes à puces `- ...`, et des tableaux Markdown `| ... |` si pertinent. N’utilise aucun emoji graphique (typographie éditoriale pure et imprimable).',
+    '3. DÉVELOPPEMENT COMPLET ET APPROFONDI (PAS DE RÉDACTION COURTE) : Chaque partie et sous-partie doit être soigneusement détaillée, structurée et orientée solution concrète : explique les étapes pratiques, justifications, recommandations actionnables, points de vigilance, indicateurs de réussite et exemples adaptés au contexte donné.',
+    '4. Formate clairement en Markdown : commence par un titre principal `# ...`, des grandes parties `## ...`, des sous-parties `### ...`, des listes à puces `- ...`, et des tableaux Markdown `| ... |` si pertinent. N’utilise aucun emoji graphique (typographie éditoriale pure et imprimable).',
     !isCompactType
-      ? '4. STRUCTURE PAR PARTIES DISTINTES : Lors de la mise en page, chaque grande partie `##` démarre sur sa propre page et s’étend selon son volume. Pour tout guide, e-book, rapport, présentation ou business plan, organise clairement avec des parties dédiées comme `## Présentation`, `## Sommaire`, `## Introduction`, chaque `## Chapitre` / `## Partie` distincte, et `## Conclusion`.'
-      : '4. Structure les rubriques de manière concise, hiérarchisée et directement prête à imprimer.',
+      ? '5. STRUCTURE PAR PARTIES DISTINTES : Lors de la mise en page, chaque grande partie `##` démarre sur sa propre page et s’étend selon son volume. Pour tout guide, e-book, rapport, présentation ou business plan, organise clairement avec des parties dédiées (`## Présentation`, `## Sommaire`, `## Introduction`, chaque `## Chapitre` / `## Partie` distincte avec ses sous-sections `###`, et `## Conclusion`).'
+      : '5. Structure chaque rubrique de manière détaillée, hiérarchisée, ciblée sur la demande et directement prête à imprimer.',
     needsProWarning
-      ? '5. AVERTISSEMENT OBLIGATOIRE : Termine par une section « ## Avertissement et relecture » indiquant : « Une vérification par un professionnel peut être nécessaire avant toute signature ou démarche officielle. »'
-      : '5. Termine uniquement le document sans bavardage meta ni excuses.',
+      ? '6. AVERTISSEMENT OBLIGATOIRE : Termine par une section « ## Avertissement et relecture » indiquant : « Une vérification par un professionnel peut être nécessaire avant toute signature ou démarche officielle. »'
+      : '6. Termine uniquement le document sans bavardage meta ni excuses.',
   ];
 
   if (typeof boundedPages === 'number' && boundedPages >= 1) {
     sysLines.push(
-      `6. CALIBRAGE STRICT DU NOMBRE DE PAGES : Le membre dispose d’un budget maximum de ${boundedPages} page(s) A4 pour ce document (couverture et pages par partie ## incluses). Ajuste donc le nombre de parties ## et la densité de chaque section pour ne pas dépasser ${boundedPages} page(s) au total.`
+      `7. CALIBRAGE STRICT DU NOMBRE DE PAGES : Le membre dispose d’un budget maximum de ${boundedPages} page(s) A4 pour ce document (couverture et pages par partie ## incluses). Développe richement et proprement chaque partie tout en ajustant la densité pour ne pas dépasser ${boundedPages} page(s) au total.`
     );
   }
 
@@ -1426,7 +1434,13 @@ export async function generateDocumentFromPromptWithGemini(params: {
     ];
   }
 
-  const res = await callGeminiWithConfig({ systemInstruction, contents });
+  const singleWaveMaxTokens =
+    boundedPages && boundedPages <= 3 ? 2800 : 6144;
+  const res = await callGeminiWithConfig({
+    systemInstruction,
+    contents,
+    maxTokens: singleWaveMaxTokens,
+  });
 
   const firstHeadingMatch = /^#\s+(.+)$/m.exec(res.text);
   const resolvedTitle =
@@ -1723,6 +1737,7 @@ export async function generateSectionImagesForDocument(params: {
   content: string;
   accentColor?: string;
   maxImages?: number;
+  skipCoverImage?: boolean;
 }): Promise<DocSectionImage[]> {
   const cfg = getAiConfig();
   if (!cfg.enableSectionImages || !isGeminiConfigured()) {
@@ -1730,7 +1745,8 @@ export async function generateSectionImagesForDocument(params: {
   }
 
   const limit = Math.max(1, Math.min(cfg.maxImagesPerDocument || 6, params.maxImages || 6));
-  const candidateSections = extractSectionsForIllustration(params.content, Math.max(0, limit - 1));
+  const sectionLimit = params.skipCoverImage ? limit : Math.max(0, limit - 1);
+  const candidateSections = extractSectionsForIllustration(params.content, sectionLimit);
 
   const plainExcerpt = (params.content || '')
     .replace(/^#+\s+.+$/gm, '')
@@ -1740,19 +1756,27 @@ export async function generateSectionImagesForDocument(params: {
     .slice(0, 340);
 
   const targets: Array<ExtractedSection & { sectionIndex: number; isCover: boolean }> = [
-    {
-      heading: '__COVER__',
-      excerpt: `${params.docTitle} — ${plainExcerpt}`,
-      bullets: candidateSections.slice(0, 3).map((s) => s.heading),
-      sectionIndex: -1,
-      isCover: true,
-    },
+    ...(params.skipCoverImage
+      ? []
+      : [
+          {
+            heading: '__COVER__',
+            excerpt: `${params.docTitle} — ${plainExcerpt}`,
+            bullets: candidateSections.slice(0, 3).map((s) => s.heading),
+            sectionIndex: -1,
+            isCover: true,
+          },
+        ]),
     ...candidateSections.map((sec, idx) => ({
       ...sec,
       sectionIndex: idx,
       isCover: false,
     })),
   ];
+
+  if (targets.length === 0) {
+    return [];
+  }
 
   const accent = /^#[0-9a-fA-F]{6}$/.test(params.accentColor || '')
     ? params.accentColor!

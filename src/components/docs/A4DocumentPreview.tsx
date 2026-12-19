@@ -277,12 +277,10 @@ function paginateBlocks(blocks: DocBlock[], capacityPerPage: number): DocBlock[]
     const nextBlk = clean[idx + 1];
     const nextWeight = nextBlk ? getBlockWeight(nextBlk) : 0;
 
-    // Évite une rubrique ## orpheline ou séparée de son illustration
+    // Évite uniquement qu'un titre ## reste orphelin tout seul en bas de page
     const extraLookahead =
       blk.kind === 'h2' && nextBlk
-        ? nextBlk.kind === 'section-image'
-          ? nextWeight
-          : Math.min(nextWeight, 95)
+        ? Math.min(nextWeight, nextBlk.kind === 'section-image' ? 140 : 95)
         : 0;
 
     if (current.length > 0 && used + blkWeight + extraLookahead > capacityPerPage) {
@@ -455,7 +453,7 @@ export const A4DocumentPreview = ({
     return selectCoverSectionImage(sectionImages);
   }, [sectionImages, settings.includeSectionImages, userId]);
 
-  // Associe les illustrations PNG générées directement sous leur titre ## correspondant
+  // Associe les illustrations après le premier paragraphe d'introduction de chaque section ## (pour ne jamais bloquer la lecture)
   const enrichedBlocks = useMemo(() => {
     const showImages =
       settings.includeSectionImages !== false &&
@@ -466,8 +464,25 @@ export const A4DocumentPreview = ({
 
     const usedIds = new Set<string>(coverImage ? [coverImage.id] : []);
     const result: DocBlock[] = [];
+    let pendingImg: DocSectionImage | null = null;
+
+    const flushPending = () => {
+      if (pendingImg) {
+        result.push({ kind: 'section-image', image: pendingImg, weight: 175 });
+        pendingImg = null;
+      }
+    };
+
     for (const blk of bodyBlocksWithoutLeadH1) {
+      if (blk.kind === 'h2' || blk.kind === 'h1' || blk.kind === 'pagebreak') {
+        flushPending();
+      }
       result.push(blk);
+
+      if (pendingImg && blk.kind === 'p') {
+        flushPending();
+      }
+
       if (blk.kind === 'h2') {
         const norm = normalizeHeadingMatch(blk.text);
         let matched = sectionImages.find(
@@ -486,10 +501,11 @@ export const A4DocumentPreview = ({
         }
         if (matched) {
           usedIds.add(matched.id);
-          result.push({ kind: 'section-image', image: matched, weight: 235 });
+          pendingImg = matched;
         }
       }
     }
+    flushPending();
     return result;
   }, [bodyBlocksWithoutLeadH1, sectionImages, settings.includeSectionImages, userId, coverImage]);
 
@@ -709,7 +725,7 @@ export const A4DocumentPreview = ({
         return (
           <figure
             key={key}
-            className="my-3.5 p-2.5 rounded-xl border text-center"
+            className="my-3.5 p-2 rounded-xl border text-center break-inside-avoid"
             style={{
               backgroundColor: subtleCardBg,
               borderColor: subtleBorderColor,
@@ -723,10 +739,10 @@ export const A4DocumentPreview = ({
                 )}`
               }
               alt={blk.image.caption || blk.image.sectionHeading}
-              className="mx-auto w-full max-w-[540px] h-auto rounded-lg object-contain bg-white"
+              className="mx-auto w-auto max-w-full max-h-[210px] rounded-lg object-contain bg-white"
             />
             {blk.image.caption && (
-              <figcaption className="mt-2 text-[0.78em] italic" style={{ color: mutedTextColor }}>
+              <figcaption className="mt-1.5 text-[0.76em] italic" style={{ color: mutedTextColor }}>
                 {blk.image.caption}
               </figcaption>
             )}
@@ -1108,7 +1124,7 @@ export const A4DocumentPreview = ({
                             )}`
                           }
                           alt="Illustration principale"
-                          className="mx-auto w-full max-w-[540px] h-auto rounded-lg object-contain bg-white"
+                          className="mx-auto w-auto max-w-full max-h-[180px] rounded-lg object-contain bg-white"
                         />
                       </figure>
                     )}

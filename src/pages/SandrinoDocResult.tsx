@@ -277,7 +277,10 @@ export const SandrinoDocResult = () => {
       }
       setImageStudioMessage({
         type: 'success',
-        text: `Image enregistrée pour « ${slot.sectionHeading === '__COVER__' ? 'Couverture' : slot.sectionHeading} ». Elle apparaîtra dans l’aperçu, le PDF et Word.`,
+        text:
+          slot.sectionHeading === '__COVER__'
+            ? 'Votre couverture personnelle a remplacé celle de l’IA. Elle restera enregistrée sur votre document (aperçu, PDF et Word).'
+            : `Image enregistrée pour « ${slot.sectionHeading} ». Elle apparaîtra dans l’aperçu, le PDF et Word.`,
       });
     } catch (err: any) {
       setImageStudioMessage({
@@ -1287,19 +1290,24 @@ export const SandrinoDocResult = () => {
                           />
                         </label>
 
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleRegenerateAiImageForSlot(slot)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 hover:bg-emerald-100 text-[11px] font-bold transition-colors disabled:opacity-60"
-                        >
-                          {isBusy ? (
-                            <Loader2 size={13} className="animate-spin" />
-                          ) : (
-                            <Sparkles size={13} className="text-brand-green" />
-                          )}
-                          <span>{matchedImg ? 'Régénérer par IA' : 'Créer par IA'}</span>
-                        </button>
+                        {!(
+                          slot.sectionHeading === '__COVER__' &&
+                          matchedImg?.source === 'custom-upload'
+                        ) && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleRegenerateAiImageForSlot(slot)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 hover:bg-emerald-100 text-[11px] font-bold transition-colors disabled:opacity-60"
+                          >
+                            {isBusy ? (
+                              <Loader2 size={13} className="animate-spin" />
+                            ) : (
+                              <Sparkles size={13} className="text-brand-green" />
+                            )}
+                            <span>{matchedImg ? 'Régénérer par IA' : 'Créer par IA'}</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   );

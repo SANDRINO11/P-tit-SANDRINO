@@ -1272,6 +1272,7 @@ export async function createServerApp(): Promise<express.Express> {
       categoryName,
       sourceData,
       includeImages,
+      customCoverDataUrl,
       maxTargetPages: requestedMaxPages,
     } = req.body || {};
 
@@ -1479,13 +1480,33 @@ export async function createServerApp(): Promise<express.Express> {
       );
 
       const docFamily = inferDocVisualFamily(templateId, categoryId || '');
+      const hasCustomCover =
+        typeof customCoverDataUrl === 'string' &&
+        /^data:image\/(png|jpeg|jpg|webp|gif|bmp);base64,/i.test(customCoverDataUrl.trim());
       const shouldGenerateImages =
         includeImages !== false &&
         cfg.enableSectionImages &&
         docFamily !== 'cv' &&
         docFamily !== 'facture';
 
-      const sectionImages = shouldGenerateImages
+      let customCoverImageRecord: ReturnType<typeof upsertCustomSectionImageFromDataUrl> | null =
+        null;
+      if (hasCustomCover) {
+        try {
+          customCoverImageRecord = upsertCustomSectionImageFromDataUrl({
+            userId,
+            generatedDocId: docId,
+            sectionHeading: '__COVER__',
+            sectionIndex: -1,
+            caption: '',
+            imageDataUrl: customCoverDataUrl.trim(),
+          });
+        } catch (covErr: any) {
+          console.warn('[DOCS][CustomCover] Skipped invalid custom cover:', covErr?.message || covErr);
+        }
+      }
+
+      const aiGeneratedImages = shouldGenerateImages
         ? await generateSectionImagesForDocument({
             userId,
             generatedDocId: docId,
@@ -1493,11 +1514,19 @@ export async function createServerApp(): Promise<express.Express> {
             content: aiResult.content,
             accentColor: defaultPresentation.accentColor,
             maxImages: cfg.maxImagesPerDocument || 6,
+            skipCoverImage: Boolean(customCoverImageRecord),
           }).catch((imgErr: any) => {
             console.warn('[DOCS][SectionImages] Skipped after error:', imgErr?.message || imgErr);
             return [];
           })
         : [];
+
+      const sectionImages = customCoverImageRecord
+        ? [
+            customCoverImageRecord,
+            ...aiGeneratedImages.filter((img) => !isCoverSectionImage(img)),
+          ]
+        : aiGeneratedImages;
 
       const resolvedIdemKey =
         idempotencyKey || `${userId}:${draftId || templateId}:${Date.now()}`;
@@ -1824,6 +1853,7 @@ export async function createServerApp(): Promise<express.Express> {
       referenceText,
       referenceFile,
       includeImages,
+      customCoverDataUrl,
       maxTargetPages: requestedMaxPages,
     } = req.body || {};
 
@@ -2052,13 +2082,33 @@ export async function createServerApp(): Promise<express.Express> {
       );
 
       const docFamily = inferDocVisualFamily(aiResult.templateId, aiResult.categoryId);
+      const hasCustomCover =
+        typeof customCoverDataUrl === 'string' &&
+        /^data:image\/(png|jpeg|jpg|webp|gif|bmp);base64,/i.test(customCoverDataUrl.trim());
       const shouldGenerateImages =
         includeImages !== false &&
         cfg.enableSectionImages &&
         docFamily !== 'cv' &&
         docFamily !== 'facture';
 
-      const sectionImages = shouldGenerateImages
+      let customCoverImageRecord: ReturnType<typeof upsertCustomSectionImageFromDataUrl> | null =
+        null;
+      if (hasCustomCover) {
+        try {
+          customCoverImageRecord = upsertCustomSectionImageFromDataUrl({
+            userId: cleanUserId,
+            generatedDocId: docId,
+            sectionHeading: '__COVER__',
+            sectionIndex: -1,
+            caption: '',
+            imageDataUrl: customCoverDataUrl.trim(),
+          });
+        } catch (covErr: any) {
+          console.warn('[DOCS][PromptCustomCover] Skipped invalid custom cover:', covErr?.message || covErr);
+        }
+      }
+
+      const aiGeneratedImages = shouldGenerateImages
         ? await generateSectionImagesForDocument({
             userId: cleanUserId,
             generatedDocId: docId,
@@ -2066,11 +2116,19 @@ export async function createServerApp(): Promise<express.Express> {
             content: aiResult.content,
             accentColor: defaultPresentation.accentColor,
             maxImages: cfg.maxImagesPerDocument || 6,
+            skipCoverImage: Boolean(customCoverImageRecord),
           }).catch((imgErr: any) => {
             console.warn('[DOCS][PromptSectionImages] Skipped after error:', imgErr?.message || imgErr);
             return [];
           })
         : [];
+
+      const sectionImages = customCoverImageRecord
+        ? [
+            customCoverImageRecord,
+            ...aiGeneratedImages.filter((img) => !isCoverSectionImage(img)),
+          ]
+        : aiGeneratedImages;
 
       const resolvedIdemKey =
         idempotencyKey || `${cleanUserId}:prompt:${aiResult.templateId}:${Date.now()}`;

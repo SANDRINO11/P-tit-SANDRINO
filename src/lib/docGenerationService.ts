@@ -435,6 +435,7 @@ export const docGenerationService = {
     categoryName: string;
     sourceData: Record<string, any>;
     includeImages?: boolean;
+    customCoverDataUrl?: string;
     maxTargetPages?: number;
   }): Promise<{
     document: GeneratedDocument;

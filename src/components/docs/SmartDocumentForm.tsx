@@ -10,6 +10,7 @@ import {
   Crown,
   Eye,
   FileText,
+  ImagePlus,
   Lightbulb,
   Loader2,
   Lock,
@@ -127,6 +128,7 @@ export const SmartDocumentForm = ({
   const [quickTone, setQuickTone] = useState<AiAssistantTone>('formel');
   const [quickTitle, setQuickTitle] = useState('');
   const [includeImages, setIncludeImages] = useState(true);
+  const [customCoverDataUrl, setCustomCoverDataUrl] = useState<string | null>(null);
   const [maxTargetPagesChoice, setMaxTargetPagesChoice] = useState<string>('auto');
   const [aiStatus, setAiStatus] = useState<PublicAiStatus | null>(null);
   const [quickGenerating, setQuickGenerating] = useState(false);
@@ -219,6 +221,7 @@ export const SmartDocumentForm = ({
         tone: quickTone,
         language: aiStatus?.defaultLanguage || 'Français',
         includeImages,
+        customCoverDataUrl: customCoverDataUrl || undefined,
         maxTargetPages:
           maxTargetPagesChoice === 'auto' ? undefined : Number(maxTargetPagesChoice),
       });
@@ -520,6 +523,7 @@ export const SmartDocumentForm = ({
           categoryName: category ? `${category.code}. ${category.name}` : 'SANDRINO DOCS',
           sourceData: payload,
           includeImages,
+          customCoverDataUrl: customCoverDataUrl || undefined,
           maxTargetPages:
             maxTargetPagesChoice === 'auto' ? undefined : Number(maxTargetPagesChoice),
         });
@@ -838,17 +842,69 @@ export const SmartDocumentForm = ({
 
           {aiStatus?.enableSectionImages !== false &&
             !['cv', 'facture'].includes(inferDocVisualFamily(template.id, template.categoryId)) && (
-              <label className="flex items-center gap-2.5 cursor-pointer text-xs font-bold text-brand-navy">
-                <input
-                  type="checkbox"
-                  checked={includeImages}
-                  onChange={(e) => setIncludeImages(e.target.checked)}
-                  className="h-4 w-4 rounded text-brand-green focus:ring-brand-green"
-                />
-                <span>
-                  Intégrer des illustrations IA correspondant à chaque partie du document
-                </span>
-              </label>
+              <div className="space-y-2.5">
+                <label className="flex items-center gap-2.5 cursor-pointer text-xs font-bold text-brand-navy">
+                  <input
+                    type="checkbox"
+                    checked={includeImages}
+                    onChange={(e) => setIncludeImages(e.target.checked)}
+                    className="h-4 w-4 rounded text-brand-green focus:ring-brand-green"
+                  />
+                  <span>
+                    Intégrer des illustrations IA correspondant à chaque partie du document
+                  </span>
+                </label>
+
+                <div className="flex flex-wrap items-center gap-3 p-3 rounded-xl bg-brand-grey/45 border border-brand-grey text-xs">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-navy text-white hover:bg-brand-navy/90 font-bold cursor-pointer transition-colors">
+                    <ImagePlus size={14} />
+                    <span>
+                      {customCoverDataUrl ? 'Changer ma couverture' : 'Ajouter ma propre couverture'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          const url = await docsAiService.readCustomDocImageAsDataUrl(file);
+                          setCustomCoverDataUrl(url);
+                          setQuickError(null);
+                        } catch (err: any) {
+                          setQuickError(err?.message || "Impossible de lire cette image de couverture.");
+                        }
+                      }}
+                    />
+                  </label>
+                  {customCoverDataUrl ? (
+                    <div className="flex items-center gap-2.5">
+                      <img
+                        src={customCoverDataUrl}
+                        alt="Aperçu de ma couverture"
+                        className="h-10 w-16 rounded-md object-cover border border-brand-navy/15"
+                      />
+                      <span className="text-[11px] font-bold text-brand-green">
+                        Ta couverture sera utilisée (celle de l&apos;IA est remplacée).
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setCustomCoverDataUrl(null)}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-red-600 hover:text-red-700"
+                      >
+                        <Trash2 size={12} />
+                        Retirer
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="text-[11px] text-brand-navy/60">
+                      Facultatif : ta propre image remplace la couverture IA.
+                    </span>
+                  )}
+                </div>
+              </div>
             )}
 
           <div>
@@ -1277,17 +1333,71 @@ export const SmartDocumentForm = ({
                     !['cv', 'facture'].includes(
                       inferDocVisualFamily(template.id, template.categoryId)
                     ) && (
-                      <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-200 pt-1">
-                        <input
-                          type="checkbox"
-                          checked={includeImages}
-                          onChange={(e) => setIncludeImages(e.target.checked)}
-                          className="h-4 w-4 rounded text-brand-green focus:ring-brand-green"
-                        />
-                        <span>
-                          Intégrer des illustrations IA correspondant à chaque partie du document
-                        </span>
-                      </label>
+                      <div className="space-y-2.5 pt-1">
+                        <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-200">
+                          <input
+                            type="checkbox"
+                            checked={includeImages}
+                            onChange={(e) => setIncludeImages(e.target.checked)}
+                            className="h-4 w-4 rounded text-brand-green focus:ring-brand-green"
+                          />
+                          <span>
+                            Intégrer des illustrations IA correspondant à chaque partie du document
+                          </span>
+                        </label>
+
+                        <div className="flex flex-wrap items-center gap-3 p-2.5 rounded-xl bg-white/10 border border-white/15 text-xs">
+                          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 text-white hover:bg-emerald-600 font-bold cursor-pointer transition-colors">
+                            <ImagePlus size={14} />
+                            <span>
+                              {customCoverDataUrl ? 'Changer ma couverture' : 'Ajouter ma propre couverture'}
+                            </span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = '';
+                                if (!file) return;
+                                try {
+                                  const url = await docsAiService.readCustomDocImageAsDataUrl(file);
+                                  setCustomCoverDataUrl(url);
+                                  setGenerationError(null);
+                                } catch (err: any) {
+                                  setGenerationError(
+                                    err?.message || "Impossible de lire cette image de couverture."
+                                  );
+                                }
+                              }}
+                            />
+                          </label>
+                          {customCoverDataUrl ? (
+                            <div className="flex items-center gap-2">
+                              <img
+                                src={customCoverDataUrl}
+                                alt="Aperçu couverture"
+                                className="h-9 w-14 rounded object-cover border border-white/25"
+                              />
+                              <span className="text-[11px] font-semibold text-emerald-300">
+                                Couverture IA désactivée — la tienne reste.
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setCustomCoverDataUrl(null)}
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-red-300 hover:text-red-200"
+                              >
+                                <Trash2 size={12} />
+                                Retirer
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-slate-300">
+                              Si tu ajoutes ton image, celle de l&apos;IA est remplacée.
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     )}
                 </div>
 

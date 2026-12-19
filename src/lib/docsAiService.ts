@@ -196,6 +196,7 @@ export const docsAiService = {
     referenceText?: string;
     referenceFile?: ReferenceAttachmentPayload | null;
     includeImages?: boolean;
+    customCoverDataUrl?: string;
     maxTargetPages?: number;
   }): Promise<{
     document: GeneratedDocument;

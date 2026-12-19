@@ -4,9 +4,11 @@ import {
   AlertCircle,
   ArrowRight,
   Coins,
+  ImagePlus,
   Lightbulb,
   Loader2,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -32,6 +34,7 @@ export const DocsIdeaQuickStudio = () => {
   const [tone, setTone] = useState<AiAssistantTone>('formel');
   const [ideasText, setIdeasText] = useState('');
   const [includeImages, setIncludeImages] = useState(true);
+  const [customCoverDataUrl, setCustomCoverDataUrl] = useState<string | null>(null);
   const [maxTargetPagesChoice, setMaxTargetPagesChoice] = useState<string>('auto');
   const [aiStatus, setAiStatus] = useState<PublicAiStatus | null>(null);
   const [creditSummary, setCreditSummary] = useState<MemberCreditSummary | null>(null);
@@ -97,6 +100,7 @@ export const DocsIdeaQuickStudio = () => {
         tone,
         language: aiStatus?.defaultLanguage || 'Français',
         includeImages,
+        customCoverDataUrl: customCoverDataUrl || undefined,
         maxTargetPages:
           maxTargetPagesChoice === 'auto' ? undefined : Number(maxTargetPagesChoice),
       });
@@ -253,17 +257,69 @@ export const DocsIdeaQuickStudio = () => {
             </div>
 
             {aiStatus?.enableSectionImages !== false && !skipImagesForSelectedType && (
-              <label className="flex items-center gap-2.5 cursor-pointer text-xs font-bold text-brand-navy">
-                <input
-                  type="checkbox"
-                  checked={includeImages}
-                  onChange={(e) => setIncludeImages(e.target.checked)}
-                  className="h-4 w-4 rounded text-brand-green focus:ring-brand-green"
-                />
-                <span>
-                  Intégrer automatiquement des illustrations IA adaptées à chaque grande partie du document
-                </span>
-              </label>
+              <div className="space-y-2.5">
+                <label className="flex items-center gap-2.5 cursor-pointer text-xs font-bold text-brand-navy">
+                  <input
+                    type="checkbox"
+                    checked={includeImages}
+                    onChange={(e) => setIncludeImages(e.target.checked)}
+                    className="h-4 w-4 rounded text-brand-green focus:ring-brand-green"
+                  />
+                  <span>
+                    Intégrer automatiquement des illustrations IA adaptées à chaque grande partie du document
+                  </span>
+                </label>
+
+                <div className="flex flex-wrap items-center gap-3 p-3 rounded-xl bg-brand-grey/45 border border-brand-grey text-xs">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-navy text-white hover:bg-brand-navy/90 font-bold cursor-pointer transition-colors">
+                    <ImagePlus size={14} />
+                    <span>
+                      {customCoverDataUrl ? 'Changer ma couverture' : 'Ajouter ma propre couverture'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          const url = await docsAiService.readCustomDocImageAsDataUrl(file);
+                          setCustomCoverDataUrl(url);
+                          setErrorMsg(null);
+                        } catch (err: any) {
+                          setErrorMsg(err?.message || "Impossible de lire cette image de couverture.");
+                        }
+                      }}
+                    />
+                  </label>
+                  {customCoverDataUrl ? (
+                    <div className="flex items-center gap-2.5">
+                      <img
+                        src={customCoverDataUrl}
+                        alt="Aperçu de ma couverture"
+                        className="h-10 w-16 rounded-md object-cover border border-brand-navy/15"
+                      />
+                      <span className="text-[11px] font-bold text-brand-green">
+                        Ta couverture sera utilisée (l&apos;IA n&apos;en créera pas).
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setCustomCoverDataUrl(null)}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-red-600 hover:text-red-700"
+                      >
+                        <Trash2 size={12} />
+                        Retirer
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="text-[11px] text-brand-navy/60">
+                      Facultatif : si tu ajoutes ta couverture, celle de l&apos;IA est remplacée.
+                    </span>
+                  )}
+                </div>
+              </div>
             )}
 
             <div>

@@ -835,12 +835,20 @@ export async function generateDocumentPdfBufferWithMeta(params: {
     if (coverBuf) {
       try {
         pdf.image(coverBuf, heroX, heroY, {
-          fit: [heroW, heroH],
+          cover: [heroW, heroH],
           align: 'center',
           valign: 'center',
         });
       } catch {
-        // ignore invalid image buffer safely
+        try {
+          pdf.image(coverBuf, heroX, heroY, {
+            fit: [heroW, heroH],
+            align: 'center',
+            valign: 'center',
+          });
+        } catch {
+          // ignore invalid image buffer safely
+        }
       }
     } else {
       pdf.save();
@@ -931,36 +939,42 @@ export async function generateDocumentPdfBufferWithMeta(params: {
     }
   };
 
-  const drawSectionImageCard = (img: DocSectionImage, x: number, width: number) => {
+  const drawSectionImageCard = (
+    img: DocSectionImage,
+    x: number,
+    width: number,
+    maxHeightPt = 132
+  ) => {
     const pngBuf =
       getSectionImageBuffer(img.id, doc.userId) ||
       decodeDataUrlImage(img.dataUrl)?.buffer ||
       null;
     if (!pngBuf) return;
 
-    const maxImgW = Math.min(width, width * 0.92);
-    const imgW = Math.round(maxImgW);
-    const imgH = Math.min(195, Math.round(imgW * 0.5625));
-    const cardH = imgH + (img.caption ? 26 : 12);
+    const cardWidth = Math.min(width, Math.round(width * 0.78));
+    const cardX = x + Math.round((width - cardWidth) / 2);
+    const imgW = Math.max(120, cardWidth - 16);
+    const imgH = Math.min(maxHeightPt, Math.round(imgW * 0.5625));
+    const cardH = imgH + (img.caption ? 22 : 12);
 
     ensureSpace(cardH + 10, x, width);
     const cardY = pdf.y + 4;
-    const imgX = x + Math.round((width - imgW) / 2);
+    const imgX = cardX + Math.round((cardWidth - imgW) / 2);
 
     pdf.save();
-    pdf.roundedRect(x, cardY, width, cardH, 6).fillAndStroke(cardSurfaceHex, borderHex);
+    pdf.roundedRect(cardX, cardY, cardWidth, cardH, 6).fillAndStroke(cardSurfaceHex, borderHex);
     pdf.image(pngBuf, imgX, cardY + 6, {
-      fit: [imgW - 12, imgH],
+      fit: [imgW, imgH],
       align: 'center',
       valign: 'center',
     });
     if (img.caption) {
       pdf
         .font(fonts.italic)
-        .fontSize(baseFontSize * 0.78)
+        .fontSize(baseFontSize * 0.76)
         .fillColor(mutedHex)
-        .text(sanitizePdfText(img.caption), x + 10, cardY + imgH + 10, {
-          width: width - 20,
+        .text(sanitizePdfText(img.caption), cardX + 8, cardY + imgH + 9, {
+          width: cardWidth - 16,
           align: 'center',
           lineBreak: false,
           ellipsis: true,
@@ -970,14 +984,19 @@ export async function generateDocumentPdfBufferWithMeta(params: {
     pdf.y = cardY + cardH + 10;
   };
 
-  const drawHeading2 = (text: string, x: number, width: number, inSidebar = false) => {
+  const drawHeading2 = (
+    text: string,
+    x: number,
+    width: number,
+    inSidebar = false
+  ): DocSectionImage | null => {
     const clean = stripInlineMarkdown(text);
     const hSize = inSidebar ? baseFontSize * 0.88 : baseFontSize * 1.15;
     const sectionImg = !inSidebar ? findSectionImageForHeading(text) : null;
 
     if (!inSidebar) {
-      // Éviter d'isoler un titre ## seul en bas de page (ou sans son illustration)
-      ensureSpace(sectionImg ? 235 : 52, x, width);
+      // Éviter d'isoler un titre ## seul en bas de page sans forcer un grand saut vide
+      ensureSpace(58, x, width);
     }
 
     pdf.y += inSidebar ? 7 : 6;
@@ -1009,9 +1028,7 @@ export async function generateDocumentPdfBufferWithMeta(params: {
       pdf.y = ruleY + 8;
     }
 
-    if (sectionImg) {
-      drawSectionImageCard(sectionImg, x, width);
-    }
+    return sectionImg;
   };
 
   const drawTableBlock = (headers: string[], rows: string[][], x: number, width: number) => {
@@ -1106,9 +1123,18 @@ export async function generateDocumentPdfBufferWithMeta(params: {
     const textAlign = inSidebar ? 'left' : settings.textAlign;
     const fSize = inSidebar ? baseFontSize * 0.9 : baseFontSize;
     let hasPageContent = Boolean(options.startWithPageContent);
+    let pendingSectionImg: DocSectionImage | null = null;
+    const flushPendingSectionImg = () => {
+      if (pendingSectionImg && !inSidebar) {
+        drawSectionImageCard(pendingSectionImg, colX, colWidth, 132);
+        pendingSectionImg = null;
+        hasPageContent = true;
+      }
+    };
 
     for (const blk of blocks) {
       if (blk.kind === 'pagebreak') {
+        flushPendingSectionImg();
         if (allowPageBreak && hasPageContent) {
           startNewPage(colX);
           hasPageContent = false;
@@ -1117,6 +1143,7 @@ export async function generateDocumentPdfBufferWithMeta(params: {
       }
 
       if (blk.kind === 'hr') {
+        flushPendingSectionImg();
         if (allowPageBreak) ensureSpace(16, colX, colWidth);
         pdf.y += 4;
         pdf.moveTo(colX, pdf.y).lineTo(colX + colWidth, pdf.y).lineWidth(0.7).strokeColor('#CBD5E1').stroke();
@@ -1126,6 +1153,7 @@ export async function generateDocumentPdfBufferWithMeta(params: {
       }
 
       if (blk.kind === 'h1') {
+        flushPendingSectionImg();
         if (allowPageBreak && useSectionPageBreaks && hasPageContent) {
           startNewPage(colX);
         } else if (allowPageBreak) {
@@ -1142,10 +1170,11 @@ export async function generateDocumentPdfBufferWithMeta(params: {
       }
 
       if (blk.kind === 'h2') {
+        flushPendingSectionImg();
         if (allowPageBreak && useSectionPageBreaks && hasPageContent) {
           startNewPage(colX);
         }
-        drawHeading2(blk.text, colX, colWidth, inSidebar);
+        pendingSectionImg = drawHeading2(blk.text, colX, colWidth, inSidebar);
         hasPageContent = true;
         continue;
       }
@@ -1233,8 +1262,10 @@ export async function generateDocumentPdfBufferWithMeta(params: {
         });
         pdf.y += 6;
         hasPageContent = true;
+        flushPendingSectionImg();
       }
     }
+    flushPendingSectionImg();
   };
 
   // CV Moderne : deux colonnes sur la première page (hors page de couverture dédiée)
@@ -1301,7 +1332,7 @@ export async function generateDocumentPdfBufferWithMeta(params: {
     } else {
       drawHeader();
       if (coverSectionImage) {
-        drawSectionImageCard(coverSectionImage, marginPt, contentWidth);
+        drawSectionImageCard(coverSectionImage, marginPt, contentWidth, 120);
       }
       renderBlocksIntoColumn(bodyBlocks, marginPt, contentWidth, {
         inSidebar: false,

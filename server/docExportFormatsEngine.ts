@@ -491,6 +491,52 @@ export async function generateDocumentDocxBuffer(params: {
   let seenAnySectionOrBodyAfterCover = !useCoverPage;
   let pendingPageBreak = false;
   let h2RenderedCount = 0;
+  let pendingSectionImage: DocSectionImage | null = null;
+
+  const flushPendingSectionImage = () => {
+    if (!pendingSectionImage) return;
+    const secImg = pendingSectionImage;
+    pendingSectionImage = null;
+    const secBuf =
+      getSectionImageBuffer(secImg.id, doc.userId) ||
+      decodeDataUrlImage(secImg.dataUrl)?.buffer ||
+      null;
+    if (!secBuf) return;
+    const secImgType: 'png' | 'jpg' =
+      secBuf[0] === 0x89 && secBuf[1] === 0x50 && secBuf[2] === 0x4e && secBuf[3] === 0x47
+        ? 'png'
+        : 'jpg';
+    children.push(
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 80, after: secImg.caption ? 40 : 120 },
+        children: [
+          new ImageRun({
+            data: secBuf,
+            type: secImgType,
+            transformation: { width: 390, height: 219 },
+          }),
+        ],
+      })
+    );
+    if (secImg.caption) {
+      children.push(
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { after: 140 },
+          children: [
+            new TextRun({
+              text: secImg.caption,
+              italics: true,
+              size: Math.max(16, bodySizeHalfPt - 4),
+              font: fontName,
+              color: '475569',
+            }),
+          ],
+        })
+      );
+    }
+  };
 
   while (i < lines.length) {
     const trimmed = lines[i].trim();
@@ -587,49 +633,8 @@ export async function generateDocumentDocxBuffer(params: {
         })
       );
 
-      const secImg = findSectionImage(h2Text);
-      if (secImg) {
-        const secBuf =
-          getSectionImageBuffer(secImg.id, doc.userId) ||
-          decodeDataUrlImage(secImg.dataUrl)?.buffer ||
-          null;
-        if (secBuf) {
-          const secImgType: 'png' | 'jpg' =
-            secBuf[0] === 0x89 && secBuf[1] === 0x50 && secBuf[2] === 0x4e && secBuf[3] === 0x47
-              ? 'png'
-              : 'jpg';
-          children.push(
-            new Paragraph({
-              alignment: AlignmentType.CENTER,
-              spacing: { before: 80, after: secImg.caption ? 40 : 140 },
-              children: [
-                new ImageRun({
-                  data: secBuf,
-                  type: secImgType,
-                  transformation: { width: 450, height: 253 },
-                }),
-              ],
-            })
-          );
-          if (secImg.caption) {
-            children.push(
-              new Paragraph({
-                alignment: AlignmentType.CENTER,
-                spacing: { after: 160 },
-                children: [
-                  new TextRun({
-                    text: secImg.caption,
-                    italics: true,
-                    size: Math.max(16, bodySizeHalfPt - 4),
-                    font: fontName,
-                    color: '475569',
-                  }),
-                ],
-              })
-            );
-          }
-        }
-      }
+      flushPendingSectionImage();
+      pendingSectionImage = findSectionImage(h2Text);
 
       i++;
       continue;
@@ -803,8 +808,10 @@ export async function generateDocumentDocxBuffer(params: {
         children: parseInlineRuns(trimmed, bodySizeHalfPt, fontName, safeText),
       })
     );
+    flushPendingSectionImage();
     i++;
   }
+  flushPendingSectionImage();
 
   const wordDoc = new Document({
     creator: 'SANDRINO DOCS',
