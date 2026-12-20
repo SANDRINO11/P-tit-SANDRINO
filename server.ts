@@ -7817,6 +7817,38 @@ export async function createServerApp(): Promise<express.Express> {
     res.json({ ok: true });
   });
 
+  // Kill-switch routes to cleanly unregister any previously installed PWA service worker
+  // and wipe cached bundles containing the removed install button.
+  const killSwitchSwScript = `self.addEventListener('install', () => { self.skipWaiting(); });
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    try {
+      const names = await caches.keys();
+      await Promise.all(names.map((n) => caches.delete(n)));
+    } catch {}
+    try { await self.registration.unregister(); } catch {}
+    try {
+      const clients = await self.clients.matchAll({ type: 'window' });
+      for (const client of clients) { client.navigate(client.url); }
+    } catch {}
+  })());
+});`;
+  app.get(['/sw.js', '/dev-sw.js'], (_req, res) => {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Service-Worker-Allowed', '/');
+    res.send(killSwitchSwScript);
+  });
+  app.get('/registerSW.js', (_req, res) => {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.send('// PWA disabled');
+  });
+  app.get('/manifest.webmanifest', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.status(404).end();
+  });
+
   if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL && !process.env.VERCEL_ENV) {
     const vitePkg = ['vi', 'te'].join('');
     const { createServer: createViteServer } = await import(vitePkg);
