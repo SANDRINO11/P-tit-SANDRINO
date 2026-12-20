@@ -12,16 +12,19 @@ import {
   Phone,
   PlayCircle,
   ShieldCheck,
+  Tag,
   Upload,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useShopCart } from '../context/ShopCartContext';
 import { productService } from '../lib/productService';
 import { serviceService } from '../lib/serviceService';
 import { deliveryService } from '../lib/deliveryService';
 import { subscriptionService } from '../lib/subscriptionService';
 import { referralLoyaltyService } from '../lib/referralLoyaltyService';
 import { affiliationService } from '../lib/affiliationService';
+import { growthFeaturesService } from '../lib/growthFeaturesService';
 import {
   DEFAULT_PAYMENT_SETTINGS,
   DocsPaymentRequest,
@@ -30,6 +33,8 @@ import {
   Order,
   OrderItem,
   Product,
+  ProductBundle,
+  PromoCodeItem,
   Service,
   SubscriptionPlan,
   sanitizeExternalPaymentUrl,
@@ -46,13 +51,17 @@ import {
 export const Checkout = () => {
   const [searchParams] = useSearchParams();
   const { user, profile } = useAuth();
+  const { cart, clearCart } = useShopCart();
 
-  const itemType = (searchParams.get('type') as 'product' | 'service' | 'subscription') || 'product';
+  const checkoutMode = searchParams.get('mode') || '';
+  const itemType = (searchParams.get('type') as 'product' | 'service' | 'subscription' | 'bundle') || 'product';
   const itemId = searchParams.get('id') || '';
   const resumeOrderNumber = searchParams.get('order') || '';
 
   const [loading, setLoading] = useState(true);
   const [orderItem, setOrderItem] = useState<OrderItem | null>(null);
+  const [multiItems, setMultiItems] = useState<OrderItem[]>([]);
+  const [selectedBundle, setSelectedBundle] = useState<ProductBundle | null>(null);
   const [existingOrder, setExistingOrder] = useState<Order | null>(null);
   const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(() =>
     deliveryService.getLocalPaymentSettingsSync()
@@ -63,6 +72,10 @@ export const Checkout = () => {
   const [selectedService, setSelectedService] = useState<Service | null>(null);
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
   const [loyaltyDiscount, setLoyaltyDiscount] = useState<MemberLoyaltyDiscount | null>(null);
+  const [promoCodeInput, setPromoCodeInput] = useState('');
+  const [appliedPromo, setAppliedPromo] = useState<{ promo: PromoCodeItem; discountAmount: number } | null>(null);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [checkingPromo, setCheckingPromo] = useState(false);
 
   // Mobile Money Declaration state
   const [paymentMethod, setPaymentMethod] = useState<'Mixx by Yas Togo' | 'Flooz Togo'>(
@@ -187,6 +200,47 @@ export const Checkout = () => {
               setAmountPaid(String(discountedPrice));
             }
           });
+        } else if (checkoutMode === 'cart') {
+          const itemsFromCart: OrderItem[] = cart.map((c) => ({
+            id: c.id,
+            title: c.title,
+            type: c.type,
+            price: c.price,
+            quantity: c.quantity || 1,
+            image: c.image,
+            format: c.format,
+          }));
+          if (itemsFromCart.length > 0 && active) {
+            setMultiItems(itemsFromCart);
+            setOrderItem(itemsFromCart[0]);
+            const total = itemsFromCart.reduce((sum, i) => sum + i.price * i.quantity, 0);
+            setAmountPaid(String(total));
+          }
+        } else if (itemType === 'bundle' && itemId) {
+          itemPromise = growthFeaturesService.listBundles(false).then((bundles) => {
+            const pack = bundles.find((b) => b.id === itemId);
+            if (pack && active) {
+              setSelectedBundle(pack);
+              const packItems: OrderItem[] = pack.items.map((it) => ({
+                id: it.id,
+                title: it.title,
+                type: it.type,
+                price: it.price,
+                quantity: 1,
+              }));
+              setMultiItems(packItems);
+              setOrderItem({
+                id: pack.id,
+                title: pack.title,
+                type: packItems[0]?.type || 'product',
+                price: pack.price,
+                quantity: 1,
+                image: pack.image,
+                format: `Pack (${pack.items.length} offres)`,
+              });
+              setAmountPaid(String(pack.price));
+            }
+          });
         }
 
         const [settings] = await Promise.all([settingsPromise, itemPromise]);
@@ -203,16 +257,48 @@ export const Checkout = () => {
     return () => {
       active = false;
     };
-  }, [itemType, itemId, resumeOrderNumber, user]);
+  }, [checkoutMode, itemType, itemId, resumeOrderNumber, user]);
 
-  const basePrice = existingOrder ? existingOrder.totalAmount : orderItem?.price || 0;
+  const basePrice = existingOrder
+    ? existingOrder.totalAmount
+    : selectedBundle
+    ? selectedBundle.price
+    : multiItems.length > 0
+    ? multiItems.reduce((sum, it) => sum + it.price * it.quantity, 0)
+    : orderItem?.price || 0;
   const loyaltyDiscountAmount =
     !existingOrder && itemType === 'subscription' && loyaltyDiscount
       ? Math.max(0, basePrice - Math.round(basePrice * (1 - loyaltyDiscount.discountPercent / 100)))
       : 0;
-  const finalTotal = Math.max(0, basePrice - loyaltyDiscountAmount);
+  const promoDiscountAmount = !existingOrder && appliedPromo ? appliedPromo.discountAmount : 0;
+  const finalTotal = Math.max(0, basePrice - loyaltyDiscountAmount - promoDiscountAmount);
   const isSubscriptionFlow =
     itemType === 'subscription' || orderItem?.type === 'subscription';
+
+  const handleApplyPromo = async () => {
+    setPromoError(null);
+    if (!promoCodeInput.trim()) return;
+    setCheckingPromo(true);
+    try {
+      const res = await growthFeaturesService.validatePromoCode(
+        promoCodeInput.trim(),
+        Math.max(0, basePrice - loyaltyDiscountAmount)
+      );
+      if (!res.valid || !res.promo) {
+        setAppliedPromo(null);
+        setPromoError(res.error || 'Code promo invalide.');
+      } else {
+        setAppliedPromo({
+          promo: res.promo,
+          discountAmount: res.discountAmount || 0,
+        });
+        const newTotal = Math.max(0, basePrice - loyaltyDiscountAmount - (res.discountAmount || 0));
+        setAmountPaid(String(newTotal));
+      }
+    } finally {
+      setCheckingPromo(false);
+    }
+  };
 
   const handleSubmitPayment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -275,10 +361,21 @@ export const Checkout = () => {
           userId: user.id,
           userEmail: user.email || undefined,
           userName: payerName.trim() || profile?.full_name || 'Membre SANDRINO',
-          items: orderItem ? [orderItem] : [],
+          items: multiItems.length > 0 ? multiItems : orderItem ? [orderItem] : [],
           totalAmount: finalTotal,
           paymentMethod,
         }));
+
+      if (appliedPromo?.promo?.code) {
+        fetch('/api/promo-codes/consume', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: appliedPromo.promo.code }),
+        }).catch(() => {});
+      }
+      if (checkoutMode === 'cart') {
+        clearCart();
+      }
 
       // Aligner le numéro de commande si créé via submitDocsPayment
       if (docsPayment && !existingOrder) {
@@ -1010,7 +1107,23 @@ export const Checkout = () => {
                 Récapitulatif
               </h2>
 
-              {orderItem && (
+              {multiItems.length > 1 ? (
+                <div className="space-y-2.5 pb-5 border-b border-brand-grey">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-brand-green block">
+                    {selectedBundle
+                      ? `Pack : ${selectedBundle.title} (${multiItems.length} offres)`
+                      : `Panier groupé (${multiItems.length} articles)`}
+                  </span>
+                  {multiItems.map((it) => (
+                    <div key={`${it.type}-${it.id}`} className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-brand-navy truncate">{it.title}</span>
+                      <span className="tabular-nums font-bold text-brand-navy/70 shrink-0">
+                        {it.price.toLocaleString('fr-FR')} FCFA
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : orderItem && (
                 <div className="flex items-start gap-4 pb-5 border-b border-brand-grey">
                   {orderItem.image && (
                     <img
@@ -1039,6 +1152,51 @@ export const Checkout = () => {
                       </span>
                     )}
                   </div>
+                </div>
+              )}
+
+              {!existingOrder && (
+                <div className="space-y-2 pb-4 border-b border-brand-grey">
+                  <label className="text-[11px] font-extrabold uppercase tracking-wider text-brand-navy flex items-center gap-1.5">
+                    <Tag size={13} className="text-brand-green" />
+                    Code promo / Vente flash
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={promoCodeInput}
+                      onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
+                      placeholder="EX: PROMO20"
+                      className="flex-1 px-3 py-2 rounded-xl bg-brand-grey/60 border border-brand-grey text-xs font-mono uppercase text-brand-navy focus:bg-white focus:border-brand-green focus:outline-none"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={checkingPromo}
+                      onClick={handleApplyPromo}
+                      className="rounded-xl text-xs whitespace-nowrap"
+                    >
+                      {checkingPromo ? '...' : 'Appliquer'}
+                    </Button>
+                  </div>
+                  {promoError && <p className="text-[11px] font-bold text-red-600">{promoError}</p>}
+                  {appliedPromo && (
+                    <div className="flex items-center justify-between text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl">
+                      <span>Code {appliedPromo.promo.code} appliqué (-{appliedPromo.discountAmount.toLocaleString('fr-FR')} FCFA)</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAppliedPromo(null);
+                          setPromoCodeInput('');
+                          setAmountPaid(String(Math.max(0, basePrice - loyaltyDiscountAmount)));
+                        }}
+                        className="text-red-500 hover:underline cursor-pointer"
+                      >
+                        Retirer
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1081,6 +1239,14 @@ export const Checkout = () => {
                     <span>{loyaltyDiscount.label}</span>
                     <span className="tabular-nums">
                       -{loyaltyDiscountAmount.toLocaleString('fr-FR')} FCFA
+                    </span>
+                  </div>
+                )}
+                {appliedPromo && promoDiscountAmount > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-bold">
+                    <span>Code promo {appliedPromo.promo.code}</span>
+                    <span className="tabular-nums">
+                      -{promoDiscountAmount.toLocaleString('fr-FR')} FCFA
                     </span>
                   </div>
                 )}

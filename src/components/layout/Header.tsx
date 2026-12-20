@@ -1,17 +1,17 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Menu, X, User, LogOut, ShieldCheck, Handshake } from 'lucide-react';
+import { Menu, X, User, LogOut, ShieldCheck, Handshake, ShoppingBag } from 'lucide-react';
 import { Logo } from '../common/Logo';
 import { Button } from '../ui/Button';
 import { useAuth } from '../../context/AuthContext';
+import { useShopCart } from '../../context/ShopCartContext';
 
 const navLinks = [
   { name: 'Accueil', href: '/' },
-  { name: 'À propos', href: '/about' },
-  { name: 'Domaines', href: '/domains' },
   { name: 'Boutique', href: '/shop' },
   { name: 'Services', href: '/services' },
   { name: 'SANDRINO DOCS', href: '/docs' },
+  { name: 'Blog', href: '/blog' },
   { name: 'SANDRINO AFFILIATION', href: '/affiliation', isAffiliation: true },
   { name: 'Contact', href: '/contact' },
 ];
@@ -19,6 +19,7 @@ const navLinks = [
 export const Header = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const { user, profile, signOut } = useAuth();
+  const { cartCount, favoritesCount, openDrawer } = useShopCart();
   const navigate = useNavigate();
 
   const handleSignOut = async () => {
@@ -53,6 +54,21 @@ export const Header = () => {
 
         {/* Zone 3: Primary Action / User Profile + Chaîne WhatsApp + Facebook + Menu */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 flex-nowrap">
+          <button
+            type="button"
+            onClick={() => openDrawer(cartCount > 0 ? 'cart' : favoritesCount > 0 ? 'favorites' : 'cart')}
+            aria-label="Ouvrir le panier et les favoris"
+            title="Panier & Favoris"
+            className="relative inline-flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg border border-brand-grey bg-white text-brand-navy hover:border-brand-green transition-colors cursor-pointer shrink-0"
+          >
+            <ShoppingBag size={15} />
+            {(cartCount > 0 || favoritesCount > 0) && (
+              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-brand-green text-white text-[10px] font-black flex items-center justify-center tabular-nums">
+                {cartCount + favoritesCount}
+              </span>
+            )}
+          </button>
+
           {user ? (
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
               {profile?.role === 'admin' && (

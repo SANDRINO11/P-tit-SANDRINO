@@ -12,6 +12,8 @@ import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { AdminRoute } from './components/auth/AdminRoute';
 import { ScrollToTop } from './components/common/ScrollToTop';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { ShopCartProvider } from './context/ShopCartContext';
+import { CartFavoritesDrawer } from './components/shop/CartFavoritesDrawer';
 
 function lazyNamed<T extends Record<string, React.ComponentType<any>>, K extends keyof T>(
   loader: () => Promise<T>,
@@ -51,6 +53,8 @@ const Checkout = lazyNamed(() => import('./pages/Checkout'), 'Checkout');
 const ResetPassword = lazyNamed(() => import('./pages/ResetPassword'), 'ResetPassword');
 const Dashboard = lazyNamed(() => import('./pages/Dashboard'), 'Dashboard');
 const AdminPage = lazyNamed(() => import('./pages/Admin'), 'AdminPage');
+const Blog = lazyNamed(() => import('./pages/Blog'), 'Blog');
+const BlogArticlePage = lazyNamed(() => import('./pages/BlogArticle'), 'BlogArticlePage');
 
 const PageLoader = () => (
   <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 bg-brand-grey/40 px-6">
@@ -185,11 +189,13 @@ const AffiliateShortRedirect = () => {
 export default function App() {
   return (
     <AuthProvider>
-      <Router>
-        <ScrollToTop />
-        <PrivacyRobotsMeta />
-        <ReferralUrlCapture />
-        <MainLayout>
+      <ShopCartProvider>
+        <Router>
+          <ScrollToTop />
+          <PrivacyRobotsMeta />
+          <ReferralUrlCapture />
+          <CartFavoritesDrawer />
+          <MainLayout>
           <RouteErrorBoundary>
             <Suspense fallback={<PageLoader />}>
               <Routes>
@@ -241,12 +247,15 @@ export default function App() {
                     </AdminRoute>
                   }
                 />
+                <Route path="/blog" element={<Blog />} />
+                <Route path="/blog/:slug" element={<BlogArticlePage />} />
                 <Route path="*" element={<Home />} />
               </Routes>
             </Suspense>
           </RouteErrorBoundary>
         </MainLayout>
       </Router>
+      </ShopCartProvider>
     </AuthProvider>
   );
 }

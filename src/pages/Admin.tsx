@@ -60,6 +60,9 @@ import {
   PlayCircle,
   BookOpen,
   Globe,
+  Award,
+  MessageCircle,
+  Sparkles,
 } from 'lucide-react';
 function lazyTab<T extends Record<string, React.ComponentType<any>>, K extends keyof T>(
   loader: () => Promise<T>,
@@ -81,6 +84,7 @@ const AdminMemberDetailModal = lazyTab(() => import('../components/admin/AdminMe
 const AdminReferralLoyaltyTab = lazyTab(() => import('../components/admin/AdminReferralLoyaltyTab'), 'AdminReferralLoyaltyTab');
 const AdminSystemControlTab = lazyTab(() => import('../components/admin/AdminSystemControlTab'), 'AdminSystemControlTab');
 const AdminAffiliationTab = lazyTab(() => import('../components/admin/AdminAffiliationTab'), 'AdminAffiliationTab');
+const AdminGrowthTab = lazyTab(() => import('../components/admin/AdminGrowthTab'), 'AdminGrowthTab');
 
 const TabLoadingFallback = () => (
   <div className="bg-white p-12 rounded-3xl border border-brand-grey text-center text-xs font-semibold text-brand-navy/60">
@@ -97,6 +101,7 @@ type AdminTab =
   | 'docsPayments'
   | 'products'
   | 'services'
+  | 'growth'
   | 'docsCatalog'
   | 'subscriptions'
   | 'affiliation'
@@ -132,7 +137,10 @@ const EMPTY_PRODUCT_FORM = {
   fileSize: 0,
   files: [] as ProductDigitalFile[],
   explanationVideoUrl: '',
+  previewMediaUrl: '',
   externalPaymentUrl: '',
+  certificateEnabled: false,
+  certificateTitle: '',
   previewPages: EMPTY_PREVIEW_PAGES.map((p) => ({ ...p })),
 };
 
@@ -204,6 +212,8 @@ export const AdminPage = () => {
     idealFor: 'Entrepreneurs, porteurs de projets et professionnels.',
     whatsappGroupLink: '',
     externalPaymentUrl: '',
+    certificateEnabled: false,
+    certificateTitle: '',
   });
   const [uploadingServiceCover, setUploadingServiceCover] = useState(false);
   const [savingService, setSavingService] = useState(false);
@@ -487,7 +497,10 @@ export const AdminPage = () => {
       fileSize: existingFiles[0]?.fileSize || prod.fileSize || 0,
       files: existingFiles,
       explanationVideoUrl: prod.explanationVideoUrl || '',
+      previewMediaUrl: prod.previewMediaUrl || '',
       externalPaymentUrl: prod.externalPaymentUrl || '',
+      certificateEnabled: Boolean(prod.certificateEnabled),
+      certificateTitle: prod.certificateTitle || '',
       previewPages: normalizedPages,
     });
     setUploadStatusText(null);
@@ -754,7 +767,10 @@ export const AdminPage = () => {
         fileSize: primaryFile?.fileSize || productForm.fileSize || undefined,
         files: productForm.files.length > 0 ? productForm.files : undefined,
         explanationVideoUrl: rawVideo || undefined,
+        previewMediaUrl: productForm.previewMediaUrl.trim() || undefined,
         externalPaymentUrl: safeExternalPay,
+        certificateEnabled: Boolean(productForm.certificateEnabled) || undefined,
+        certificateTitle: productForm.certificateTitle.trim() || undefined,
         previewPages: cleanedPreviewPages.length > 0 ? cleanedPreviewPages : undefined,
       };
       await productService.saveProduct(item, user?.email || 'petitsandrino1@gmail.com');
@@ -798,6 +814,8 @@ export const AdminPage = () => {
       idealFor: 'Entrepreneurs, porteurs de projets et professionnels.',
       whatsappGroupLink: '',
       externalPaymentUrl: '',
+      certificateEnabled: false,
+      certificateTitle: '',
     });
   };
 
@@ -817,6 +835,8 @@ export const AdminPage = () => {
       idealFor: serv.idealFor || '',
       whatsappGroupLink: serv.whatsappGroupLink || '',
       externalPaymentUrl: serv.externalPaymentUrl || '',
+      certificateEnabled: Boolean(serv.certificateEnabled),
+      certificateTitle: serv.certificateTitle || '',
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -883,6 +903,8 @@ export const AdminPage = () => {
         idealFor: serviceForm.idealFor.trim() || 'Entrepreneurs, porteurs de projets et professionnels.',
         whatsappGroupLink: serviceForm.whatsappGroupLink.trim() || undefined,
         externalPaymentUrl: safeServicePayUrl,
+        certificateEnabled: Boolean(serviceForm.certificateEnabled) || undefined,
+        certificateTitle: serviceForm.certificateTitle.trim() || undefined,
       };
       await serviceService.saveService(item, user?.email || 'petitsandrino1@gmail.com');
       setServices((prev) => {
@@ -996,6 +1018,7 @@ export const AdminPage = () => {
     { id: 'docsPayments', label: 'Gestion paiements DOCS', icon: <CreditCard size={18} />, badge: pendingDocsPaymentsCount },
     { id: 'products', label: 'Boutique (Produits)', icon: <ShoppingBag size={18} />, badge: products.length },
     { id: 'services', label: 'Services', icon: <Briefcase size={18} />, badge: services.length },
+    { id: 'growth', label: 'Croissance & Blog', icon: <Sparkles size={18} /> },
     { id: 'docsCatalog', label: 'SANDRINO DOCS', icon: <FileText size={18} /> },
     { id: 'subscriptions', label: 'Abonnements', icon: <Crown size={18} /> },
     { id: 'affiliation', label: 'SANDRINO AFFILIATION', icon: <Handshake size={18} /> },
@@ -1591,7 +1614,27 @@ export const AdminPage = () => {
                               </p>
                             </div>
 
-                            <div className="flex items-center gap-2 shrink-0">
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              {(ord.paymentStatus === 'pending_payment' || ord.paymentStatus === 'payment_declared') && (() => {
+                                const rawPhone = String(ord.paymentDetails?.senderPhone || '').replace(/\D/g, '');
+                                const waMsg = encodeURIComponent(
+                                  `Bonjour ${ord.userName || 'client'}, concernant votre commande SANDRINO ${ord.orderNumber} (${ord.totalAmount.toLocaleString('fr-FR')} FCFA), nous restons à votre disposition pour finaliser la validation de votre paiement.`
+                                );
+                                const waHref = rawPhone
+                                  ? `https://wa.me/${rawPhone}?text=${waMsg}`
+                                  : `https://wa.me/?text=${waMsg}`;
+                                return (
+                                  <a
+                                    href={waHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold whitespace-nowrap transition-colors"
+                                  >
+                                    <MessageCircle size={14} />
+                                    Relancer WhatsApp
+                                  </a>
+                                );
+                              })()}
                               {confirmDeleteOrderId === ord.id ? (
                                 <div className="flex items-center gap-1.5 bg-red-50 border border-red-200 px-2.5 py-1 rounded-xl">
                                   <button
@@ -1918,6 +1961,31 @@ export const AdminPage = () => {
                         <p className="text-[11px] text-brand-navy/65">
                           Collez votre lien de paiement international (FedaPay, Paystack, Stripe, PayPal, Chariow, Moneroo...) pour les clients situés hors du Togo. Il s&apos;affichera automatiquement sur la fiche service et au paiement.
                         </p>
+                      </div>
+                      <div className="sm:col-span-2 p-4 rounded-2xl bg-brand-grey/40 border border-brand-grey space-y-2.5">
+                        <label className="inline-flex items-center gap-2 font-black uppercase tracking-wider text-brand-navy cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={serviceForm.certificateEnabled}
+                            onChange={(e) =>
+                              setServiceForm({ ...serviceForm, certificateEnabled: e.target.checked })
+                            }
+                            className="rounded"
+                          />
+                          <Award size={15} className="text-brand-green" />
+                          Délivrer une attestation PDF après paiement validé
+                        </label>
+                        {serviceForm.certificateEnabled && (
+                          <input
+                            type="text"
+                            value={serviceForm.certificateTitle}
+                            onChange={(e) =>
+                              setServiceForm({ ...serviceForm, certificateTitle: e.target.value })
+                            }
+                            placeholder="Intitulé sur l'attestation (par défaut : titre du service)"
+                            className="w-full px-4 py-2.5 rounded-xl bg-white border border-brand-grey font-medium text-brand-navy focus:border-brand-green focus:outline-none"
+                          />
+                        )}
                       </div>
                     </div>
 
@@ -2472,6 +2540,20 @@ export const AdminPage = () => {
               </motion.div>
             )}
 
+            {activeTab === 'growth' && (
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+                <Suspense fallback={<TabLoadingFallback />}>
+                  <AdminGrowthTab
+                    adminEmail={user?.email || 'petitsandrino1@gmail.com'}
+                    products={products}
+                    services={services}
+                    onNotifySuccess={(msg) => setActionSuccessMsg(msg)}
+                    onNotifyError={(msg) => setActionErrorMsg(msg)}
+                  />
+                </Suspense>
+              </motion.div>
+            )}
+
             {activeTab === 'notifications' && (
               <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
                 <Suspense fallback={<TabLoadingFallback />}>
@@ -2884,6 +2966,51 @@ export const AdminPage = () => {
                   <p className="text-[11px] text-brand-navy/65">
                     Collez votre lien de paiement international (FedaPay, Paystack, Stripe, PayPal, Chariow, Moneroo...) pour permettre aux clients hors du Togo de payer en ligne.
                   </p>
+                </div>
+
+                <div className="sm:col-span-2 p-4 rounded-2xl bg-brand-grey/40 border border-brand-grey space-y-2.5">
+                  <label className="font-black uppercase tracking-wider text-brand-navy flex items-center gap-2">
+                    <PlayCircle size={15} className="text-brand-green" />
+                    Extrait audio ou vidéo à écouter / visionner avant achat (facultatif)
+                  </label>
+                  <input
+                    type="url"
+                    value={productForm.previewMediaUrl}
+                    onChange={(e) =>
+                      setProductForm({ ...productForm, previewMediaUrl: e.target.value })
+                    }
+                    placeholder="https://.../extrait.mp3 ou https://.../apercu.mp4"
+                    className="w-full px-4 py-3 rounded-2xl bg-white border border-brand-grey text-brand-navy focus:border-brand-green focus:outline-none"
+                  />
+                  <p className="text-[11px] text-brand-navy/55">
+                    Lien direct vers un fichier MP3/WAV/M4A ou MP4/WEBM qui s&apos;affichera dans le lecteur intégré sur la fiche produit.
+                  </p>
+                </div>
+
+                <div className="sm:col-span-2 p-4 rounded-2xl bg-brand-grey/40 border border-brand-grey space-y-2.5">
+                  <label className="inline-flex items-center gap-2 font-black uppercase tracking-wider text-brand-navy cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={productForm.certificateEnabled}
+                      onChange={(e) =>
+                        setProductForm({ ...productForm, certificateEnabled: e.target.checked })
+                      }
+                      className="rounded"
+                    />
+                    <Award size={15} className="text-brand-green" />
+                    Délivrer une attestation PDF après paiement validé
+                  </label>
+                  {productForm.certificateEnabled && (
+                    <input
+                      type="text"
+                      value={productForm.certificateTitle}
+                      onChange={(e) =>
+                        setProductForm({ ...productForm, certificateTitle: e.target.value })
+                      }
+                      placeholder="Intitulé sur l'attestation (par défaut : titre du produit)"
+                      className="w-full px-4 py-2.5 rounded-xl bg-white border border-brand-grey text-brand-navy focus:border-brand-green focus:outline-none"
+                    />
+                  )}
                 </div>
 
                 <div className="sm:col-span-2 p-4 rounded-2xl bg-brand-grey/40 border border-brand-grey space-y-4">

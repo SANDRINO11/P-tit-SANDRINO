@@ -2,22 +2,28 @@ import React, { useState, useEffect } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  Award,
+  Check,
   CheckCircle2,
   Clock,
+  Heart,
   Loader2,
   ShieldCheck,
   Briefcase,
   MessageCircle,
   ExternalLink,
   Globe,
+  ShoppingBag,
 } from 'lucide-react';
 import { Service, sanitizeExternalPaymentUrl } from '../types/sandrino';
 import { serviceService } from '../lib/serviceService';
 import { deliveryService } from '../lib/deliveryService';
 import { useAuth } from '../context/AuthContext';
+import { useShopCart } from '../context/ShopCartContext';
 import { resolveMediaUrl } from '../lib/mediaAssets';
 import { Button } from '../components/ui/Button';
 import { PageBanner } from '../components/ui/PageBanner';
+import { ReviewsSection } from '../components/shop/ReviewsSection';
 
 function sanitizeExternalHttpUrl(url?: string): string | null {
   const clean = String(url || '').trim();
@@ -29,6 +35,7 @@ function sanitizeExternalHttpUrl(url?: string): string | null {
 export const ServiceDetail = () => {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
+  const { isFavorite, toggleFavorite, isInCart, addToCart, openDrawer } = useShopCart();
   const [service, setService] = useState<Service | null>(null);
   const [hasPaidOrder, setHasPaidOrder] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -163,7 +170,7 @@ export const ServiceDetail = () => {
             </div>
           </div>
 
-          <div className="lg:col-span-5 lg:sticky lg:top-24">
+          <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-6">
             <div className="bg-white p-8 rounded-3xl border border-brand-grey shadow-sm space-y-6">
               <div>
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-brand-navy/55 mb-2">
@@ -233,6 +240,15 @@ export const ServiceDetail = () => {
                 </div>
               )}
 
+              {service.certificateEnabled && (
+                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex items-center gap-2.5 text-xs font-bold text-amber-900">
+                  <Award size={18} className="text-amber-600 shrink-0" />
+                  <span>
+                    Attestation PDF nominative incluse après validation de votre accompagnement.
+                  </span>
+                </div>
+              )}
+
               <div className="space-y-3">
                 <Link to={`/checkout?type=service&id=${encodeURIComponent(service.id)}`} className="block">
                   <Button variant="secondary" size="lg" className="w-full h-14 rounded-2xl text-sm font-black uppercase tracking-wider">
@@ -240,6 +256,63 @@ export const ServiceDetail = () => {
                     Réserver cette prestation
                   </Button>
                 </Link>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isInCart('service', service.id)) {
+                        addToCart({
+                          type: 'service',
+                          id: service.id,
+                          title: service.title,
+                          price: service.price,
+                          originalPrice: service.originalPrice,
+                          image: service.image,
+                          format: service.duration,
+                        });
+                      }
+                      openDrawer('cart');
+                    }}
+                    className="h-11 rounded-xl border border-brand-grey bg-white hover:border-brand-green text-xs font-bold text-brand-navy inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {isInCart('service', service.id) ? (
+                      <>
+                        <Check size={14} className="text-brand-green" />
+                        Dans le panier
+                      </>
+                    ) : (
+                      <>
+                        <ShoppingBag size={14} className="text-brand-green" />
+                        Ajouter au panier
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      toggleFavorite({
+                        type: 'service',
+                        id: service.id,
+                        title: service.title,
+                        price: service.price,
+                        image: service.image,
+                        category: service.category,
+                      })
+                    }
+                    className="h-11 rounded-xl border border-brand-grey bg-white hover:border-red-300 text-xs font-bold text-brand-navy inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Heart
+                      size={14}
+                      className={
+                        isFavorite('service', service.id)
+                          ? 'fill-red-500 text-red-500'
+                          : 'text-brand-navy/60'
+                      }
+                    />
+                    {isFavorite('service', service.id) ? 'En favori' : 'Favori'}
+                  </button>
+                </div>
 
                 {safeExternalPayUrl && (
                   <a
@@ -269,6 +342,10 @@ export const ServiceDetail = () => {
               </div>
             </div>
           </div>
+        </div>
+
+        <div className="mt-10 max-w-4xl">
+          <ReviewsSection targetType="service" targetId={service.id} />
         </div>
       </div>
     </section>

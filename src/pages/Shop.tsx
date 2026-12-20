@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { ArrowRight, Handshake, Loader2, Search, ShieldCheck, ShoppingBag } from 'lucide-react';
-import { Product } from '../types/sandrino';
+import { ArrowRight, Handshake, Loader2, Package, Search, ShieldCheck, ShoppingBag } from 'lucide-react';
+import { Product, ProductBundle } from '../types/sandrino';
 import { productService } from '../lib/productService';
+import { growthFeaturesService } from '../lib/growthFeaturesService';
+import { resolveMediaUrl } from '../lib/mediaAssets';
 import { ProductCard } from '../components/shop/ProductCard';
 import { Button } from '../components/ui/Button';
 import { PageBanner } from '../components/ui/PageBanner';
@@ -13,6 +15,7 @@ export const Shop = () => {
     productService.getLocalProductsSync()
   );
   const [loading, setLoading] = useState(false);
+  const [bundles, setBundles] = useState<ProductBundle[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Tous');
 
@@ -24,6 +27,9 @@ export const Shop = () => {
           setProducts(list);
           setLoading(false);
         }
+      });
+      growthFeaturesService.listBundles(false).then((list) => {
+        if (active) setBundles(list);
       });
     };
     const handleSync = () => {
@@ -90,6 +96,77 @@ export const Shop = () => {
       {/* Catalog Filter & Grid */}
       <section className="py-16 sm:py-20 bg-brand-grey min-h-[60vh]">
         <div className="mx-auto max-w-7xl px-6">
+          {bundles.length > 0 && (
+            <div className="mb-10 space-y-4">
+              <div className="flex items-center gap-2">
+                <Package size={18} className="text-brand-green" />
+                <h2 className="text-lg font-black text-brand-navy uppercase tracking-tight">
+                  Packs &amp; Offres Groupées
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {bundles.map((pack) => {
+                  const pct =
+                    pack.originalPrice > pack.price
+                      ? Math.round(((pack.originalPrice - pack.price) / pack.originalPrice) * 100)
+                      : 0;
+                  return (
+                    <article
+                      key={pack.id}
+                      className="rounded-3xl bg-white border-2 border-brand-green/40 overflow-hidden flex flex-col sm:flex-row shadow-sm"
+                    >
+                      <img
+                        src={resolveMediaUrl(pack.image)}
+                        alt={pack.title}
+                        loading="lazy"
+                        className="w-full sm:w-44 h-44 sm:h-auto object-cover bg-brand-grey/30 shrink-0"
+                      />
+                      <div className="p-5 flex flex-col justify-between gap-3 flex-1">
+                        <div>
+                          <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-wider text-brand-green mb-1">
+                            <span>Pack {pack.items.length} offres incluses</span>
+                            {pct > 0 && (
+                              <span className="text-red-600">-{pct}%</span>
+                            )}
+                          </div>
+                          <h3 className="text-base font-extrabold text-brand-navy">{pack.title}</h3>
+                          {pack.description && (
+                            <p className="text-xs text-brand-navy/70 mt-1 whitespace-pre-wrap">
+                              {pack.description}
+                            </p>
+                          )}
+                          <ul className="mt-2 space-y-0.5 text-[11px] text-brand-navy/70">
+                            {pack.items.map((it) => (
+                              <li key={`${it.type}-${it.id}`}>• {it.title}</li>
+                            ))}
+                          </ul>
+                        </div>
+                        <div className="flex items-center justify-between gap-3 pt-2 border-t border-brand-grey">
+                          <div>
+                            {pack.originalPrice > pack.price && (
+                              <span className="text-xs text-brand-navy/45 line-through tabular-nums block leading-none">
+                                {pack.originalPrice.toLocaleString('fr-FR')} FCFA
+                              </span>
+                            )}
+                            <span className="text-lg font-black text-brand-navy tabular-nums">
+                              {pack.price.toLocaleString('fr-FR')} FCFA
+                            </span>
+                          </div>
+                          <Link to={`/checkout?type=bundle&id=${encodeURIComponent(pack.id)}`}>
+                            <Button variant="secondary" size="sm" className="rounded-xl text-xs whitespace-nowrap">
+                              Prendre ce pack
+                              <ArrowRight size={13} className="ml-1" />
+                            </Button>
+                          </Link>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="bg-white p-5 sm:p-6 rounded-3xl border border-brand-grey shadow-sm mb-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             {/* Segmented Category Filter */}
             <div className="flex flex-wrap items-center gap-2">

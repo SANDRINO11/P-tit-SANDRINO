@@ -27,6 +27,9 @@ interface ProductMediaBundle {
   additionalImages?: string[];
   files?: ProductDigitalFile[];
   originalPrice?: number;
+  previewMediaUrl?: string;
+  certificateEnabled?: boolean;
+  certificateTitle?: string;
 }
 
 function normalizeOptionalOriginalPrice(raw: unknown): number | undefined {
@@ -126,9 +129,15 @@ function normalizeProductMediaFields(product: Product): Product {
 
   const primaryFile = files?.[0];
   const originalPrice = normalizeOptionalOriginalPrice(product.originalPrice);
+  const previewMediaUrl = sanitizeExternalPaymentUrl(product.previewMediaUrl);
+  const certificateEnabled = Boolean(product.certificateEnabled);
+  const certificateTitle = product.certificateTitle?.trim() || undefined;
   return {
     ...product,
     originalPrice,
+    previewMediaUrl,
+    certificateEnabled,
+    certificateTitle,
     additionalImages,
     files,
     filePath: primaryFile?.filePath || product.filePath,
@@ -201,6 +210,9 @@ async function saveProductMediaBundle(
     ...(additionalImages.length > 0 ? { additionalImages } : {}),
     ...(files.length > 0 ? { files } : {}),
     ...(originalPrice ? { originalPrice } : {}),
+    ...(normalized.previewMediaUrl ? { previewMediaUrl: normalized.previewMediaUrl } : {}),
+    ...(normalized.certificateEnabled ? { certificateEnabled: true } : {}),
+    ...(normalized.certificateTitle ? { certificateTitle: normalized.certificateTitle } : {}),
   };
   const hasBundle = Object.keys(bundleEntry).length > 0;
 
@@ -478,6 +490,9 @@ function mapProductRow(
     fileSize: p.file_size ? Number(p.file_size) : undefined,
     files: rowFiles || bundle?.files,
     explanationVideoUrl: p.explanation_video_url || undefined,
+    previewMediaUrl: sanitizeExternalPaymentUrl(bundle?.previewMediaUrl),
+    certificateEnabled: Boolean(bundle?.certificateEnabled),
+    certificateTitle: bundle?.certificateTitle || undefined,
     externalPaymentUrl: sanitizeExternalPaymentUrl(
       p.external_payment_url || externalLinks[p.id]
     ),

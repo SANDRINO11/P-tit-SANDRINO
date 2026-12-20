@@ -11,9 +11,12 @@ import { docActivityService } from '../lib/docActivityService';
 import { docsAiService } from '../lib/docsAiService';
 import { subscriptionService } from '../lib/subscriptionService';
 import { serviceService } from '../lib/serviceService';
+import { productService } from '../lib/productService';
+import { growthFeaturesService } from '../lib/growthFeaturesService';
 import {
   AiRequestHistoryEntry,
   Order,
+  OrderItem,
   PurchasedProduct,
   MemberNotification,
   DocDraft,
@@ -23,6 +26,7 @@ import {
   GeneratedDocument,
   MemberCreditSummary,
   DocsPaymentRequest,
+  Product,
   Service,
   SubscriptionPlan,
   SUBSCRIPTION_PLANS,
@@ -61,6 +65,7 @@ import {
   MessageCircle,
   ExternalLink,
   Trash2,
+  Award,
 } from 'lucide-react';
 function lazyDashTab<T extends Record<string, React.ComponentType<any>>, K extends keyof T>(
   loader: () => Promise<T>,
@@ -145,6 +150,8 @@ export const Dashboard = () => {
   const [docsPayments, setDocsPayments] = useState<DocsPaymentRequest[]>([]);
   const [receiptPreviewPayment, setReceiptPreviewPayment] = useState<DocsPaymentRequest | null>(null);
   const [servicesCatalog, setServicesCatalog] = useState<Service[]>([]);
+  const [productsCatalog, setProductsCatalog] = useState<Product[]>([]);
+  const [downloadingCertKey, setDownloadingCertKey] = useState<string | null>(null);
   const [downloadingReceiptId, setDownloadingReceiptId] = useState<string | null>(null);
   const [receiptDownloadError, setReceiptDownloadError] = useState<string | null>(null);
   const [confirmDeleteOrderId, setConfirmDeleteOrderId] = useState<string | null>(null);
@@ -191,6 +198,9 @@ export const Dashboard = () => {
       }),
       serviceService.getAllServices().then((allServices) => {
         if (allServices.length > 0) setServicesCatalog(allServices);
+      }),
+      productService.getAllProducts().then((allProducts) => {
+        if (allProducts.length > 0) setProductsCatalog(allProducts);
       }),
     ]);
 
@@ -373,6 +383,28 @@ export const Dashboard = () => {
       });
     } finally {
       setDeletingOrderId(null);
+    }
+  };
+
+  const handleDownloadCertificate = async (ord: Order, item: OrderItem, certTitle: string) => {
+    const key = `${ord.id}:${item.id}`;
+    setDownloadingCertKey(key);
+    setOrderActionMsg(null);
+    try {
+      await growthFeaturesService.downloadCertificatePdf({
+        memberName: profile?.full_name || ord.userName || user?.email?.split('@')[0] || 'Membre SANDRINO',
+        title: certTitle,
+        categoryLabel: item.type === 'service' ? 'Prestation & Accompagnement' : 'Ressource & Formation Numérique',
+        orderNumber: ord.orderNumber,
+        completedDate: new Date(ord.createdAt).toLocaleDateString('fr-FR'),
+      });
+    } catch (err: any) {
+      setOrderActionMsg({
+        type: 'error',
+        text: err?.message || "Impossible de générer l'attestation PDF pour le moment.",
+      });
+    } finally {
+      setDownloadingCertKey(null);
     }
   };
 
@@ -604,6 +636,74 @@ export const Dashboard = () => {
               <>
                 {activeTab === 'dashboard' && (
                   <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+                    {(() => {
+                      const pendingOrders = orders.filter((o) => o.paymentStatus === 'pending_payment');
+                      const isExpiringSoon =
+                        daysUntilExpiry !== null &&
+                        daysUntilExpiry > 0 &&
+                        daysUntilExpiry <= 7 &&
+                        creditSummary?.effectiveStatus === 'active';
+                      const isLowCredits =
+                        Boolean(creditSummary) && (creditSummary?.account.creditsAvailable ?? 0) <= 1;
+                      if (pendingOrders.length === 0 && !isExpiringSoon && !isLowCredits) return null;
+
+                      return (
+                        <div className="p-5 rounded-3xl bg-amber-50 border border-amber-200 space-y-3">
+                          <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-amber-900">
+                            <AlertTriangle size={16} className="text-amber-600 shrink-0" />
+                            Rappels importants
+                          </div>
+                          <div className="space-y-2.5 text-xs text-amber-950">
+                            {pendingOrders.slice(0, 2).map((po) => (
+                              <div
+                                key={po.id}
+                                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white/80 rounded-2xl px-4 py-3 border border-amber-200/80"
+                              >
+                                <span>
+                                  Commande <strong className="font-mono">{po.orderNumber}</strong> en attente de paiement ({po.totalAmount.toLocaleString('fr-FR')} FCFA).
+                                </span>
+                                <Link
+                                  to={`/checkout?order=${encodeURIComponent(po.orderNumber)}`}
+                                  className="inline-flex items-center gap-1 font-extrabold text-brand-green hover:underline shrink-0"
+                                >
+                                  Finaliser le paiement <ArrowRight size={13} />
+                                </Link>
+                              </div>
+                            ))}
+                            {isExpiringSoon && creditSummary?.account.expiresAt && (
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white/80 rounded-2xl px-4 py-3 border border-amber-200/80">
+                                <span>
+                                  Votre abonnement <strong>{creditSummary.account.planName}</strong> expire dans{' '}
+                                  <strong>{daysUntilExpiry} jour{daysUntilExpiry && daysUntilExpiry > 1 ? 's' : ''}</strong>{' '}
+                                  ({new Date(creditSummary.account.expiresAt).toLocaleDateString('fr-FR')}).
+                                </span>
+                                <Link
+                                  to="/subscriptions"
+                                  className="inline-flex items-center gap-1 font-extrabold text-brand-green hover:underline shrink-0"
+                                >
+                                  Renouveler <ArrowRight size={13} />
+                                </Link>
+                              </div>
+                            )}
+                            {isLowCredits && !isExpiringSoon && creditSummary && (
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white/80 rounded-2xl px-4 py-3 border border-amber-200/80">
+                                <span>
+                                  Solde SANDRINO DOCS faible :{' '}
+                                  <strong>{creditSummary.account.creditsAvailable} crédit(s)</strong> restant(s).
+                                </span>
+                                <Link
+                                  to="/subscriptions"
+                                  className="inline-flex items-center gap-1 font-extrabold text-brand-green hover:underline shrink-0"
+                                >
+                                  Recharger mes crédits <ArrowRight size={13} />
+                                </Link>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
+
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
                       <div className="bg-white p-6 rounded-3xl border border-brand-grey shadow-sm">
                         <span className="text-[11px] font-bold uppercase tracking-wider text-brand-navy/50 block mb-1">
@@ -1329,6 +1429,31 @@ export const Dashboard = () => {
                               })
                               .filter((x) => Boolean(x.safeLink));
 
+                            const certificateItems =
+                              ord.paymentStatus === 'paid'
+                                ? ord.items
+                                    .map((item) => {
+                                      if (item.type === 'service') {
+                                        const matched = servicesCatalog.find((s) => s.id === item.id);
+                                        if (!matched?.certificateEnabled) return null;
+                                        return {
+                                          item,
+                                          certTitle: matched.certificateTitle || item.title,
+                                        };
+                                      }
+                                      if (item.type === 'product') {
+                                        const matched = productsCatalog.find((p) => p.id === item.id);
+                                        if (!matched?.certificateEnabled) return null;
+                                        return {
+                                          item,
+                                          certTitle: matched.certificateTitle || item.title,
+                                        };
+                                      }
+                                      return null;
+                                    })
+                                    .filter((x): x is { item: OrderItem; certTitle: string } => Boolean(x))
+                                : [];
+
                             return (
                               <div
                                 key={ord.id}
@@ -1368,6 +1493,30 @@ export const Dashboard = () => {
                                   {serviceLinks.length > 0 && ord.paymentStatus !== 'paid' && (
                                     <div className="text-[11px] text-amber-700 font-semibold pt-1">
                                       Lien du groupe WhatsApp d&apos;accompagnement débloqué dès validation du paiement.
+                                    </div>
+                                  )}
+                                  {certificateItems.length > 0 && (
+                                    <div className="flex flex-wrap gap-2 pt-1.5">
+                                      {certificateItems.map(({ item, certTitle }) => {
+                                        const certKey = `${ord.id}:${item.id}`;
+                                        const isBusy = downloadingCertKey === certKey;
+                                        return (
+                                          <button
+                                            key={certKey}
+                                            type="button"
+                                            disabled={isBusy}
+                                            onClick={() => handleDownloadCertificate(ord, item, certTitle)}
+                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-navy hover:bg-brand-navy/90 text-white text-[11px] font-extrabold transition-colors disabled:opacity-60"
+                                          >
+                                            {isBusy ? (
+                                              <Loader2 size={13} className="animate-spin text-emerald-400" />
+                                            ) : (
+                                              <Award size={13} className="text-emerald-400" />
+                                            )}
+                                            Attestation PDF ({certTitle})
+                                          </button>
+                                        );
+                                      })}
                                     </div>
                                   )}
                                 </div>

@@ -44,6 +44,9 @@ export interface Product {
   fileSize?: number;
   files?: ProductDigitalFile[];
   explanationVideoUrl?: string;
+  previewMediaUrl?: string;
+  certificateEnabled?: boolean;
+  certificateTitle?: string;
   externalPaymentUrl?: string;
   previewPages?: ProductPreviewPage[];
 }
@@ -62,7 +65,93 @@ export interface Service {
   includedFeatures: string[];
   idealFor: string;
   whatsappGroupLink?: string;
+  certificateEnabled?: boolean;
+  certificateTitle?: string;
   externalPaymentUrl?: string;
+}
+
+export interface ReviewItem {
+  id: string;
+  targetType: 'product' | 'service';
+  targetId: string;
+  userId: string;
+  userName: string;
+  rating: number;
+  comment: string;
+  verifiedPurchase: boolean;
+  status: 'approved' | 'hidden';
+  createdAt: string;
+}
+
+export interface PromoCodeItem {
+  id: string;
+  code: string;
+  label: string;
+  discountType: 'percent' | 'fixed';
+  discountValue: number;
+  minAmount?: number;
+  maxUses?: number;
+  usedCount: number;
+  expiresAt?: string;
+  isFlashSale?: boolean;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface ProductBundleItem {
+  type: 'product' | 'service';
+  id: string;
+  title: string;
+  price: number;
+}
+
+export interface ProductBundle {
+  id: string;
+  title: string;
+  description: string;
+  image: string;
+  price: number;
+  originalPrice: number;
+  items: ProductBundleItem[];
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface BlogArticle {
+  id: string;
+  slug: string;
+  title: string;
+  excerpt: string;
+  content: string;
+  category: string;
+  coverImage?: string;
+  authorName: string;
+  readTimeMinutes: number;
+  ctaLabel?: string;
+  ctaHref?: string;
+  isPublished: boolean;
+  publishedAt: string;
+  updatedAt: string;
+}
+
+export interface CartItem {
+  type: 'product' | 'service';
+  id: string;
+  title: string;
+  price: number;
+  originalPrice?: number;
+  image?: string;
+  format?: string;
+  quantity: number;
+}
+
+export interface FavoriteItem {
+  type: 'product' | 'service';
+  id: string;
+  title: string;
+  price: number;
+  image?: string;
+  category?: string;
 }
 
 export interface PaymentSettings {

@@ -117,16 +117,63 @@ export const ProductPreOrderPreview: React.FC<ProductPreOrderPreviewProps> = ({
     () => (safeVideoUrl ? getVideoEmbedInfo(safeVideoUrl) : null),
     [safeVideoUrl]
   );
+  const safePreviewMediaUrl = useMemo(
+    () => sanitizeExternalVideoUrl(product.previewMediaUrl),
+    [product.previewMediaUrl]
+  );
+  const isAudioPreview = Boolean(
+    safePreviewMediaUrl && /\.(mp3|wav|ogg|m4a|aac|flac)(\?.*)?$/i.test(safePreviewMediaUrl)
+  );
   const pages = useMemo(() => buildThreePreviewPages(product), [product]);
   const safeIndex = pages.length > 0 ? Math.min(activeIndex, pages.length - 1) : 0;
   const currentPage = pages[safeIndex] || null;
 
-  if (!safeVideoUrl && !currentPage) {
+  if (!safeVideoUrl && !safePreviewMediaUrl && !currentPage) {
     return null;
   }
 
   return (
     <div className={compact ? 'space-y-5' : 'space-y-8'}>
+      {/* 0. EXTRAIT AUDIO / VIDÉO AVANT ACHAT */}
+      {safePreviewMediaUrl && (
+        <div
+          id="extrait-media"
+          className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm space-y-4"
+        >
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-brand-green inline-flex items-center gap-1.5 mb-1">
+              <PlayCircle size={14} />
+              Extrait gratuit avant commande
+            </span>
+            <h2 className="text-lg font-extrabold text-brand-navy uppercase tracking-tight">
+              {isAudioPreview ? 'Écouter un extrait audio' : 'Regarder un extrait vidéo'}
+            </h2>
+          </div>
+
+          {isAudioPreview ? (
+            <div className="p-4 rounded-2xl bg-brand-grey/45 border border-brand-grey">
+              <audio
+                controls
+                preload="metadata"
+                src={safePreviewMediaUrl}
+                className="w-full"
+              >
+                Votre navigateur ne supporte pas le lecteur audio.
+              </audio>
+            </div>
+          ) : (
+            <div className="rounded-2xl overflow-hidden border border-brand-grey bg-brand-navy aspect-video">
+              <video
+                src={safePreviewMediaUrl}
+                controls
+                preload="metadata"
+                className="w-full h-full object-contain"
+              />
+            </div>
+          )}
+        </div>
+      )}
+
       {/* 1. VIDÉO EXPLICATIVE */}
       {safeVideoUrl && videoEmbed && (
         <div

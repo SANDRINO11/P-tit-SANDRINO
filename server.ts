@@ -66,6 +66,24 @@ import {
   generateDocumentPdfBufferWithMeta,
 } from './server/pdfExportEngine.js';
 import {
+  addReview,
+  deleteBlogArticle,
+  deleteBundle,
+  deletePromoCode,
+  deleteReview,
+  generateCertificatePdfBuffer,
+  incrementPromoUsage,
+  listBlogArticles,
+  listBundles,
+  listPromoCodes,
+  listReviews,
+  setReviewStatus,
+  upsertBlogArticle,
+  upsertBundle,
+  upsertPromoCode,
+  validatePromoCode,
+} from './server/growthFeaturesEngine.js';
+import {
   acquireUserGenerationLock,
   activateMemberPlanByAdmin,
   activateSubscriptionFromOrder,
@@ -1043,12 +1061,16 @@ export async function createServerApp(): Promise<express.Express> {
       const rawOriginal = Number(item.originalPrice);
       const safeOriginalPrice =
         Number.isFinite(rawOriginal) && rawOriginal > 0 ? Math.round(rawOriginal) : undefined;
+      const safePreviewMediaUrl = sanitizeHttpUrlServer(item.previewMediaUrl);
       return {
         ...item,
         originalPrice: safeOriginalPrice,
         additionalImages: safeAdditionalImages && safeAdditionalImages.length > 0 ? safeAdditionalImages : undefined,
         files: safeFiles && safeFiles.length > 0 ? safeFiles : undefined,
         explanationVideoUrl: safeVideoUrl,
+        previewMediaUrl: safePreviewMediaUrl,
+        certificateEnabled: Boolean(item.certificateEnabled),
+        certificateTitle: item.certificateTitle ? String(item.certificateTitle).trim().slice(0, 140) : undefined,
         externalPaymentUrl: safeExternalPaymentUrl,
         previewPages: safePreviewPages.length > 0 ? safePreviewPages : undefined,
       };
@@ -1086,12 +1108,205 @@ export async function createServerApp(): Promise<express.Express> {
         ...item,
         originalPrice: safeOriginalPrice,
         whatsappGroupLink: safeWa,
+        certificateEnabled: Boolean(item.certificateEnabled),
+        certificateTitle: item.certificateTitle ? String(item.certificateTitle).trim().slice(0, 140) : undefined,
         externalPaymentUrl: safeExternalPaymentUrl,
       };
     });
     catalogStore = { ...catalogStore, services: sanitizedServices };
     writeCatalogStore(catalogStore);
     res.json({ ok: true, items: catalogStore.services });
+  });
+
+  // ── Avis vérifiés ──────────────────────────────────────────────────────────
+  app.get('/api/reviews', (req, res) => {
+    const adminEmail = String(req.query?.adminEmail || '').trim().toLowerCase();
+    const includeHidden = req.query?.includeHidden === '1' && adminEmail === 'petitsandrino1@gmail.com';
+    const targetType =
+      req.query?.targetType === 'product' || req.query?.targetType === 'service'
+        ? req.query.targetType
+        : undefined;
+    const targetId = req.query?.targetId ? String(req.query.targetId) : undefined;
+    res.set('Cache-Control', 'no-store');
+    res.json({ ok: true, items: listReviews({ targetType, targetId, includeHidden }) });
+  });
+
+  app.post('/api/reviews', (req, res) => {
+    const { targetType, targetId, userId, userName, rating, comment, verifiedPurchase } = req.body || {};
+    if ((targetType !== 'product' && targetType !== 'service') || !targetId || !userId || !String(comment || '').trim()) {
+      res.status(400).json({ ok: false, error: 'Champs de l’avis incomplets.' });
+      return;
+    }
+    const item = addReview({
+      targetType,
+      targetId: String(targetId),
+      userId: String(userId),
+      userName: String(userName || 'Client vérifié'),
+      rating: Number(rating) || 5,
+      comment: String(comment),
+      verifiedPurchase: Boolean(verifiedPurchase),
+    });
+    res.json({ ok: true, item });
+  });
+
+  app.patch('/api/reviews/:id', (req, res) => {
+    const adminEmail = String(req.body?.adminEmail || '').trim().toLowerCase();
+    if (adminEmail !== 'petitsandrino1@gmail.com') {
+      res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+      return;
+    }
+    const status = req.body?.status === 'hidden' ? 'hidden' : 'approved';
+    const updated = setReviewStatus(req.params.id, status);
+    if (!updated) {
+      res.status(404).json({ ok: false, error: 'Avis introuvable.' });
+      return;
+    }
+    res.json({ ok: true, item: updated });
+  });
+
+  app.delete('/api/reviews/:id', (req, res) => {
+    const adminEmail = String(req.query?.adminEmail || '').trim().toLowerCase();
+    if (adminEmail !== 'petitsandrino1@gmail.com') {
+      res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+      return;
+    }
+    deleteReview(req.params.id);
+    res.json({ ok: true });
+  });
+
+  // ── Codes promo & ventes flash ─────────────────────────────────────────────
+  app.get('/api/promo-codes', (req, res) => {
+    const adminEmail = String(req.query?.adminEmail || '').trim().toLowerCase();
+    const includeInactive = req.query?.includeInactive === '1' && adminEmail === 'petitsandrino1@gmail.com';
+    res.set('Cache-Control', 'no-store');
+    res.json({ ok: true, items: listPromoCodes(includeInactive) });
+  });
+
+  app.post('/api/promo-codes/validate', (req, res) => {
+    const result = validatePromoCode(String(req.body?.code || ''), Number(req.body?.amount) || 0);
+    res.json(result);
+  });
+
+  app.post('/api/promo-codes', (req, res) => {
+    const adminEmail = String(req.body?.adminEmail || '').trim().toLowerCase();
+    if (adminEmail !== 'petitsandrino1@gmail.com') {
+      res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+      return;
+    }
+    try {
+      const item = upsertPromoCode(req.body || {});
+      res.json({ ok: true, item, allItems: listPromoCodes(true) });
+    } catch (err: any) {
+      res.status(400).json({ ok: false, error: err?.message || 'Code promo invalide.' });
+    }
+  });
+
+  app.post('/api/promo-codes/consume', (req, res) => {
+    incrementPromoUsage(String(req.body?.code || ''));
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/promo-codes/:id', (req, res) => {
+    const adminEmail = String(req.query?.adminEmail || '').trim().toLowerCase();
+    if (adminEmail !== 'petitsandrino1@gmail.com') {
+      res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+      return;
+    }
+    deletePromoCode(req.params.id);
+    res.json({ ok: true, allItems: listPromoCodes(true) });
+  });
+
+  // ── Packs / Offres groupées ────────────────────────────────────────────────
+  app.get('/api/bundles', (req, res) => {
+    const includeInactive = req.query?.includeInactive === '1';
+    res.set('Cache-Control', 'no-store');
+    res.json({ ok: true, items: listBundles(includeInactive) });
+  });
+
+  app.post('/api/bundles', (req, res) => {
+    const adminEmail = String(req.body?.adminEmail || '').trim().toLowerCase();
+    if (adminEmail !== 'petitsandrino1@gmail.com') {
+      res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+      return;
+    }
+    try {
+      const item = upsertBundle(req.body || {});
+      res.json({ ok: true, item, allItems: listBundles(true) });
+    } catch (err: any) {
+      res.status(400).json({ ok: false, error: err?.message || 'Pack invalide.' });
+    }
+  });
+
+  app.delete('/api/bundles/:id', (req, res) => {
+    const adminEmail = String(req.query?.adminEmail || '').trim().toLowerCase();
+    if (adminEmail !== 'petitsandrino1@gmail.com') {
+      res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+      return;
+    }
+    deleteBundle(req.params.id);
+    res.json({ ok: true, allItems: listBundles(true) });
+  });
+
+  // ── Blog / Conseils gratuits ───────────────────────────────────────────────
+  app.get('/api/blog', (req, res) => {
+    const includeDrafts = req.query?.includeDrafts === '1';
+    res.set('Cache-Control', 'no-store');
+    res.json({ ok: true, items: listBlogArticles(includeDrafts) });
+  });
+
+  app.post('/api/blog', (req, res) => {
+    const adminEmail = String(req.body?.adminEmail || '').trim().toLowerCase();
+    if (adminEmail !== 'petitsandrino1@gmail.com') {
+      res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+      return;
+    }
+    try {
+      const item = upsertBlogArticle(req.body || {});
+      res.json({ ok: true, item, allItems: listBlogArticles(true) });
+    } catch (err: any) {
+      res.status(400).json({ ok: false, error: err?.message || 'Article invalide.' });
+    }
+  });
+
+  app.delete('/api/blog/:id', (req, res) => {
+    const adminEmail = String(req.query?.adminEmail || '').trim().toLowerCase();
+    if (adminEmail !== 'petitsandrino1@gmail.com') {
+      res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+      return;
+    }
+    deleteBlogArticle(req.params.id);
+    res.json({ ok: true, allItems: listBlogArticles(true) });
+  });
+
+  // ── Certificats / Attestations PDF ─────────────────────────────────────────
+  app.post('/api/certificates/pdf', async (req, res) => {
+    try {
+      const { memberName, title, categoryLabel, orderNumber, completedDate } = req.body || {};
+      const cleanTitle = String(title || '').trim();
+      const cleanOrder = String(orderNumber || '').trim();
+      if (!cleanTitle || !cleanOrder) {
+        res.status(400).json({ ok: false, error: 'Informations d’attestation incomplètes.' });
+        return;
+      }
+      const dateStr =
+        completedDate && String(completedDate).trim()
+          ? String(completedDate).trim()
+          : new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
+      const code = `SND-${cleanOrder.replace(/[^A-Z0-9]/gi, '').slice(-8).toUpperCase()}-${new Date().getFullYear()}`;
+      const pdfBuf = await generateCertificatePdfBuffer({
+        memberName: String(memberName || 'Membre SANDRINO').trim(),
+        title: cleanTitle,
+        categoryLabel: String(categoryLabel || 'Formation & Accompagnement SANDRINO').trim(),
+        orderNumber: cleanOrder,
+        completedDate: dateStr,
+        verificationCode: code,
+      });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="attestation-sandrino-${code}.pdf"`);
+      res.send(pdfBuf);
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Erreur génération PDF.' });
+    }
   });
 
   // SANDRINO DOCS Catalog endpoints

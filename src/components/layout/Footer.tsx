@@ -58,6 +58,7 @@ export const Footer = () => {
               <li><Link to="/" className="hover:text-brand-green transition-colors">Accueil</Link></li>
               <li><Link to="/about" className="hover:text-brand-green transition-colors">À propos</Link></li>
               <li><Link to="/domains" className="hover:text-brand-green transition-colors">Domaines</Link></li>
+              <li><Link to="/blog" className="hover:text-brand-green transition-colors">Blog &amp; Conseils</Link></li>
               <li><Link to="/contact" className="hover:text-brand-green transition-colors">Contact</Link></li>
             </ul>
           </div>

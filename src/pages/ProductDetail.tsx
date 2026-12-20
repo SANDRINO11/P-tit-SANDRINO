@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, BookOpen, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, FileText, Globe, Loader2, PlayCircle, ShieldCheck, ShoppingBag } from 'lucide-react';
+import { ArrowLeft, Award, BookOpen, Check, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, FileText, Globe, Heart, Loader2, PlayCircle, ShieldCheck, ShoppingBag } from 'lucide-react';
 import { Product, sanitizeExternalPaymentUrl } from '../types/sandrino';
 import { productService } from '../lib/productService';
+import { useShopCart } from '../context/ShopCartContext';
 import { resolveMediaUrl } from '../lib/mediaAssets';
 import { Button } from '../components/ui/Button';
 import { PageBanner } from '../components/ui/PageBanner';
@@ -11,12 +12,14 @@ import {
   buildThreePreviewPages,
   sanitizeExternalVideoUrl,
 } from '../components/shop/ProductPreOrderPreview';
+import { ReviewsSection } from '../components/shop/ReviewsSection';
 
 export const ProductDetail = () => {
   const { id } = useParams<{ id: string }>();
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const { isFavorite, toggleFavorite, isInCart, addToCart, openDrawer } = useShopCart();
 
   useEffect(() => {
     const load = async () => {
@@ -196,8 +199,11 @@ export const ProductDetail = () => {
               )}
             </div>
 
-            {/* Vidéo explicative & Aperçu des 3 premières pages avant commande */}
+            {/* Vidéo explicative, extrait audio/vidéo & Aperçu des 3 premières pages */}
             <ProductPreOrderPreview product={product} />
+
+            {/* Avis clients vérifiés */}
+            <ReviewsSection targetType="product" targetId={product.id} />
           </div>
 
           {/* Right: Contiguous Purchase Module */}
@@ -280,6 +286,15 @@ export const ProductDetail = () => {
                 </div>
               )}
 
+              {product.certificateEnabled && (
+                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex items-center gap-2.5 text-xs font-bold text-amber-900">
+                  <Award size={18} className="text-amber-600 shrink-0" />
+                  <span>
+                    Attestation PDF nominative incluse après validation de votre commande.
+                  </span>
+                </div>
+              )}
+
               <div className="space-y-3 pt-2">
                 <Link to={`/checkout?type=product&id=${encodeURIComponent(product.id)}`} className="block">
                   <Button variant="secondary" size="lg" className="w-full h-14 rounded-2xl text-sm font-black uppercase tracking-wider">
@@ -287,6 +302,63 @@ export const ProductDetail = () => {
                     Commander maintenant
                   </Button>
                 </Link>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isInCart('product', product.id)) {
+                        addToCart({
+                          type: 'product',
+                          id: product.id,
+                          title: product.name,
+                          price: product.price,
+                          originalPrice: product.originalPrice,
+                          image: product.image,
+                          format: product.format,
+                        });
+                      }
+                      openDrawer('cart');
+                    }}
+                    className="h-11 rounded-xl border border-brand-grey bg-white hover:border-brand-green text-xs font-bold text-brand-navy inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {isInCart('product', product.id) ? (
+                      <>
+                        <Check size={14} className="text-brand-green" />
+                        Dans le panier
+                      </>
+                    ) : (
+                      <>
+                        <ShoppingBag size={14} className="text-brand-green" />
+                        Ajouter au panier
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      toggleFavorite({
+                        type: 'product',
+                        id: product.id,
+                        title: product.name,
+                        price: product.price,
+                        image: product.image,
+                        category: product.category,
+                      })
+                    }
+                    className="h-11 rounded-xl border border-brand-grey bg-white hover:border-red-300 text-xs font-bold text-brand-navy inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Heart
+                      size={14}
+                      className={
+                        isFavorite('product', product.id)
+                          ? 'fill-red-500 text-red-500'
+                          : 'text-brand-navy/60'
+                      }
+                    />
+                    {isFavorite('product', product.id) ? 'En favori' : 'Favori'}
+                  </button>
+                </div>
 
                 {safeExternalPayUrl && (
                   <a
