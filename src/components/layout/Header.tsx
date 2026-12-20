@@ -5,6 +5,7 @@ import { Logo } from '../common/Logo';
 import { Button } from '../ui/Button';
 import { useAuth } from '../../context/AuthContext';
 import { useShopCart } from '../../context/ShopCartContext';
+import { PWAInstallButton } from '../common/PWAInstallButton';
 
 const navLinks = [
   { name: 'Accueil', mobileName: 'Accueil', href: '/' },
@@ -223,6 +224,10 @@ export const Header = () => {
               >
                 Facebook
               </a>
+            </div>
+
+            <div className="pb-2 border-b border-brand-grey">
+              <PWAInstallButton variant="mobile" />
             </div>
 
             {user ? (

@@ -780,6 +780,103 @@ export const Checkout = () => {
       />
       <section className="py-10 sm:py-14 bg-brand-grey min-h-screen">
         <div className="mx-auto max-w-6xl px-6">
+          {/* Prominent Togo vs International Payment Guidance Banner */}
+          <div
+            role="region"
+            aria-label="Instructions de paiement selon votre pays"
+            className="mb-8 rounded-3xl bg-brand-navy text-white border border-emerald-500/30 shadow-md overflow-hidden"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-white/10">
+              {/* Hors du Togo */}
+              <div className="p-6 sm:p-7 space-y-3">
+                <div className="flex items-center gap-2 text-emerald-400 text-xs font-black uppercase tracking-wider">
+                  <Globe size={16} className="shrink-0" />
+                  <span>Vous êtes hors du Togo ?</span>
+                </div>
+                <p className="text-xs sm:text-sm text-slate-100 leading-relaxed">
+                  Si vous habitez <strong className="text-white">hors du Togo</strong>, utilisez directement le{' '}
+                  <strong className="text-emerald-300">lien de paiement en ligne</strong> pour effectuer votre achat de{' '}
+                  <strong className="text-white tabular-nums">
+                    {finalTotal.toLocaleString('fr-FR')} FCFA
+                  </strong>
+                  .
+                </p>
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  {safeExternalPayUrl ? (
+                    <a
+                      href={safeExternalPayUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-brand-green hover:bg-emerald-600 text-white text-xs font-black uppercase tracking-wider transition-colors whitespace-nowrap"
+                    >
+                      <Globe size={15} className="shrink-0" />
+                      <span>Ouvrir le lien de paiement</span>
+                      <ExternalLink size={13} className="shrink-0" />
+                    </a>
+                  ) : cleanSupportWa ? (
+                    <a
+                      href={`https://wa.me/${cleanSupportWa}?text=${encodeURIComponent(
+                        `Bonjour SANDRINO, je suis hors du Togo et je souhaite obtenir le lien de paiement pour : ${
+                          orderItem?.title || existingOrder?.items[0]?.title || 'ma commande'
+                        } (${finalTotal.toLocaleString('fr-FR')} FCFA).`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-brand-green hover:bg-emerald-600 text-white text-xs font-black uppercase tracking-wider transition-colors whitespace-nowrap"
+                    >
+                      <Phone size={14} className="shrink-0" />
+                      <span>Demander le lien sur WhatsApp</span>
+                    </a>
+                  ) : (
+                    <Link
+                      to="/contact"
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-brand-green hover:bg-emerald-600 text-white text-xs font-black uppercase tracking-wider transition-colors whitespace-nowrap"
+                    >
+                      <Globe size={14} className="shrink-0" />
+                      <span>Demander le lien de paiement</span>
+                    </Link>
+                  )}
+
+                  {safeExternalPayUrl && cleanSupportWa && (
+                    <a
+                      href={`https://wa.me/${cleanSupportWa}?text=${encodeURIComponent(
+                        `Bonjour SANDRINO, je suis hors du Togo et je viens de payer en ligne pour : ${
+                          orderItem?.title || existingOrder?.items[0]?.title || 'ma commande'
+                        } (${finalTotal.toLocaleString('fr-FR')} FCFA).`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-bold transition-colors whitespace-nowrap"
+                    >
+                      <Phone size={14} className="text-emerald-400 shrink-0" />
+                      <span>Confirmer sur WhatsApp</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+
+              {/* Au Togo */}
+              <div className="p-6 sm:p-7 space-y-3 bg-white/5">
+                <div className="flex items-center gap-2 text-emerald-400 text-xs font-black uppercase tracking-wider">
+                  <CreditCard size={16} className="shrink-0" />
+                  <span>Vous êtes au Togo ?</span>
+                </div>
+                <p className="text-xs sm:text-sm text-slate-100 leading-relaxed">
+                  Si vous êtes <strong className="text-white">au Togo</strong>, suivez simplement les{' '}
+                  <strong className="text-emerald-300">instructions Mobile Money ci-dessous</strong>{' '}
+                  (Mixx by Yas Togo ou Flooz Togo) puis soumettez votre formulaire de confirmation.
+                </p>
+                <a
+                  href="#instructions-paiement-togo"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-bold transition-colors whitespace-nowrap"
+                >
+                  <ShieldCheck size={14} className="text-emerald-400 shrink-0" />
+                  <span>Voir les instructions ci-dessous</span>
+                </a>
+              </div>
+            </div>
+          </div>
+
           {!user && (
             <div className="mb-8 p-6 rounded-3xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="text-xs sm:text-sm text-amber-950">
@@ -801,65 +898,15 @@ export const Checkout = () => {
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Left: International Payment (if configured) & Mobile Money Declaration Form */}
+            {/* Left: Mobile Money Declaration Form */}
             <div className="lg:col-span-7 space-y-6">
-              {safeExternalPayUrl && (
-                <div className="bg-brand-navy text-white p-6 sm:p-8 rounded-3xl border border-emerald-500/30 shadow-sm space-y-4">
-                  <div className="flex items-center gap-2.5 text-emerald-400 text-xs font-bold uppercase tracking-wider">
-                    <Globe size={16} />
-                    Vous êtes hors du Togo ?
-                  </div>
-                  <div className="space-y-1.5">
-                    <h2 className="text-lg sm:text-xl font-black uppercase tracking-tight">
-                      Paiement international en ligne
-                    </h2>
-                    <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
-                      Si vous résidez à l&apos;étranger (hors du Togo), utilisez directement notre lien de paiement sécurisé ci-dessous pour régler{' '}
-                      <strong className="text-white tabular-nums">
-                        {finalTotal.toLocaleString('fr-FR')} FCFA
-                      </strong>{' '}
-                      ({orderItem?.title || existingOrder?.items[0]?.title}).
-                    </p>
-                  </div>
-                  <div className="flex flex-col sm:flex-row flex-wrap gap-3 pt-1">
-                    <a
-                      href={safeExternalPayUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-brand-green hover:bg-emerald-600 text-white text-xs sm:text-sm font-black uppercase tracking-wider transition-colors whitespace-nowrap"
-                    >
-                      <Globe size={16} className="shrink-0" />
-                      Payer en ligne (Hors du Togo)
-                      <ExternalLink size={14} className="shrink-0" />
-                    </a>
-                    {cleanSupportWa && (
-                      <a
-                        href={`https://wa.me/${cleanSupportWa}?text=${encodeURIComponent(
-                          `Bonjour SANDRINO, je suis hors du Togo et je viens de payer en ligne pour : ${
-                            orderItem?.title || existingOrder?.items[0]?.title || 'ma commande'
-                          } (${finalTotal.toLocaleString('fr-FR')} FCFA).`
-                        )}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-bold transition-colors whitespace-nowrap"
-                      >
-                        <Phone size={15} className="text-emerald-400 shrink-0" />
-                        Confirmer sur WhatsApp
-                      </a>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-slate-300 leading-relaxed">
-                    Après votre règlement international, confirmez via WhatsApp ou utilisez le bouton &laquo;&nbsp;Enregistrer la commande&nbsp;&raquo; ci-dessous pour activer rapidement votre accès.
-                  </p>
-                </div>
-              )}
-
-              <div className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm">
+              <div
+                id="instructions-paiement-togo"
+                className="scroll-mt-24 bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm"
+              >
                 <div className="flex items-center gap-2.5 text-brand-green text-xs font-bold uppercase tracking-wider mb-2">
                   <CreditCard size={16} />
-                  {safeExternalPayUrl
-                    ? 'Clients au Togo · Paiement Mobile Money'
-                    : 'Déclaration de paiement sécurisée'}
+                  Clients au Togo · Paiement Mobile Money
                 </div>
                 <h2 className="text-xl sm:text-2xl font-black text-brand-navy uppercase tracking-tight mb-6">
                   Confirmation du transfert Mobile Money

@@ -14,6 +14,8 @@ import { ScrollToTop } from './components/common/ScrollToTop';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ShopCartProvider } from './context/ShopCartContext';
 import { CartFavoritesDrawer } from './components/shop/CartFavoritesDrawer';
+import { OfflineIndicator } from './components/common/OfflineIndicator';
+import { PWAInstallBanner } from './components/common/PWAInstallBanner';
 
 function lazyNamed<T extends Record<string, React.ComponentType<any>>, K extends keyof T>(
   loader: () => Promise<T>,
@@ -195,6 +197,8 @@ export default function App() {
           <PrivacyRobotsMeta />
           <ReferralUrlCapture />
           <CartFavoritesDrawer />
+          <PWAInstallBanner />
+          <OfflineIndicator />
           <MainLayout>
           <RouteErrorBoundary>
             <Suspense fallback={<PageLoader />}>
