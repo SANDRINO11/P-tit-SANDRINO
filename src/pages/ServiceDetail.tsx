@@ -183,6 +183,16 @@ export const ServiceDetail = () => {
                 <span className="text-[11px] font-bold uppercase tracking-wider text-brand-navy/50 block">
                   Tarif de la prestation
                 </span>
+                {service.originalPrice && service.originalPrice > service.price && (
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <span className="text-sm font-bold text-brand-navy/45 line-through tabular-nums">
+                      {service.originalPrice.toLocaleString('fr-FR')} FCFA
+                    </span>
+                    <span className="text-xs font-black text-red-600 tabular-nums">
+                      -{Math.round(((service.originalPrice - service.price) / service.originalPrice) * 100)}%
+                    </span>
+                  </div>
+                )}
                 <div className="text-3xl font-black text-brand-navy tabular-nums mt-1">
                   {service.price.toLocaleString('fr-FR')} FCFA
                 </div>

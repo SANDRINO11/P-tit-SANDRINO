@@ -1040,8 +1040,12 @@ export async function createServerApp(): Promise<express.Express> {
         .sort((a: any, b: any) => a.pageNumber - b.pageNumber)
         .slice(0, 3);
 
+      const rawOriginal = Number(item.originalPrice);
+      const safeOriginalPrice =
+        Number.isFinite(rawOriginal) && rawOriginal > 0 ? Math.round(rawOriginal) : undefined;
       return {
         ...item,
+        originalPrice: safeOriginalPrice,
         additionalImages: safeAdditionalImages && safeAdditionalImages.length > 0 ? safeAdditionalImages : undefined,
         files: safeFiles && safeFiles.length > 0 ? safeFiles : undefined,
         explanationVideoUrl: safeVideoUrl,
@@ -1075,8 +1079,12 @@ export async function createServerApp(): Promise<express.Express> {
       if (!item || typeof item !== 'object') return item;
       const safeWa = sanitizeHttpUrlServer(item.whatsappGroupLink);
       const safeExternalPaymentUrl = sanitizeHttpUrlServer(item.externalPaymentUrl);
+      const rawOriginal = Number(item.originalPrice);
+      const safeOriginalPrice =
+        Number.isFinite(rawOriginal) && rawOriginal > 0 ? Math.round(rawOriginal) : undefined;
       return {
         ...item,
+        originalPrice: safeOriginalPrice,
         whatsappGroupLink: safeWa,
         externalPaymentUrl: safeExternalPaymentUrl,
       };
@@ -1752,12 +1760,16 @@ export async function createServerApp(): Promise<express.Express> {
         emitMemberNotification: addServerMemberNotification,
       });
 
-      evaluateMemberLoyaltyProgress({
+      const loyaltyEval = evaluateMemberLoyaltyProgress({
         userId,
         userEmail,
         userName,
         reason: 'document_generated',
       });
+      const finalCreditSummary =
+        loyaltyEval.newlyGrantedRules.length > 0 || loyaltyEval.tierUpgraded
+          ? buildMemberCreditSummary(userId, userEmail, userName)
+          : updatedCreditSummary;
 
       res.json({
         ok: true,
@@ -1765,7 +1777,8 @@ export async function createServerApp(): Promise<express.Express> {
         deduplicated: false,
         pageCount,
         creditsDeducted: amountDeducted,
-        creditSummary: updatedCreditSummary,
+        creditSummary: finalCreditSummary,
+        loyaltyRewardsGranted: loyaltyEval.newlyGrantedRules,
       });
     } catch (err: any) {
       const errorCode = err?.code || 'AI_GENERATION_FAILED';
@@ -2339,19 +2352,24 @@ export async function createServerApp(): Promise<express.Express> {
         });
       }
 
-      evaluateMemberLoyaltyProgress({
+      const loyaltyEval = evaluateMemberLoyaltyProgress({
         userId: cleanUserId,
         userEmail,
         userName,
         reason: 'prompt_document_generated',
       });
+      const finalCreditSummary =
+        loyaltyEval.newlyGrantedRules.length > 0 || loyaltyEval.tierUpgraded
+          ? buildMemberCreditSummary(cleanUserId, userEmail, userName)
+          : updatedCreditSummary;
 
       res.json({
         ok: true,
         document: doc,
         pageCount,
         creditsDeducted: amountDeducted,
-        creditSummary: updatedCreditSummary,
+        creditSummary: finalCreditSummary,
+        loyaltyRewardsGranted: loyaltyEval.newlyGrantedRules,
       });
     } catch (err: any) {
       const errorCode = err?.code || 'AI_GENERATION_FAILED';

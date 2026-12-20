@@ -109,6 +109,20 @@ function defaultLoyaltyConfig(): LoyaltyProgramConfig {
     ],
     rules: [
       {
+        id: 'rule-form-completed-reward',
+        title: 'Premier formulaire terminé — Bonus & réduction',
+        description: 'Accorde automatiquement un crédit bonus et une réduction fidélité dès que vous terminez un formulaire de document.',
+        triggerType: 'active_member',
+        thresholdValue: 1,
+        rewardType: 'subscription_discount',
+        rewardCredits: 1,
+        discountPercent: 10,
+        eligibleDiscountPlanIds: [],
+        perkDurationDays: 60,
+        bonusValidityDays: 60,
+        isActive: true,
+      },
+      {
         id: 'rule-active-3-docs',
         title: 'Membre actif — 3 documents générés',
         description: 'Récompense les membres qui utilisent activement SANDRINO DOCS pour leurs documents.',
@@ -251,9 +265,17 @@ async function fetchProgramConfigsFromSupabase(): Promise<{
       supabase.from('payment_settings').select('settings').eq('id', 'referral_program_config').maybeSingle(),
       supabase.from('payment_settings').select('settings').eq('id', 'loyalty_program_config').maybeSingle(),
     ]);
+    const mergedLoyalty: LoyaltyProgramConfig = lRow?.settings
+      ? { ...loyCfg, ...lRow.settings }
+      : loyCfg;
+    const loadedRules = Array.isArray(mergedLoyalty.rules) ? mergedLoyalty.rules : [];
+    const formRule = loyCfg.rules.find((r) => r.id === 'rule-form-completed-reward');
+    if (formRule && !loadedRules.some((r) => r.id === 'rule-form-completed-reward')) {
+      mergedLoyalty.rules = [formRule, ...loadedRules];
+    }
     return {
       referralConfig: rRow?.settings ? { ...refCfg, ...rRow.settings } : refCfg,
-      loyaltyConfig: lRow?.settings ? { ...loyCfg, ...lRow.settings } : loyCfg,
+      loyaltyConfig: mergedLoyalty,
     };
   } catch {
     return { referralConfig: refCfg, loyaltyConfig: loyCfg };
@@ -635,21 +657,68 @@ export const referralLoyaltyService = {
             cfgs.loyaltyConfig.tiers
           );
           const communityList = Array.isArray(loyRow?.community_actions) ? loyRow.community_actions : [];
+          const formRule = cfgs.loyaltyConfig.rules.find(
+            (r) => r.id === 'rule-form-completed-reward' && r.isActive
+          );
+          const histRows = Array.isArray(histRes.data) ? histRes.data : [];
+          const alreadyHasFormReward = histRows.some(
+            (h: any) =>
+              String(h.title || '').includes('Premier formulaire terminé') ||
+              String(h.description || '').includes('Premier formulaire terminé')
+          );
+
+          const achievedRuleIds: string[] = [];
+          const activeDiscounts: MemberLoyaltyDiscount[] = [];
+
+          if (formRule && docsCreatedCount >= formRule.thresholdValue) {
+            achievedRuleIds.push(formRule.id);
+            const discPct = Number(formRule.discountPercent || 0);
+            if (discPct > 0) {
+              const expiresAt = formRule.perkDurationDays
+                ? new Date(Date.now() + formRule.perkDurationDays * 86400000).toISOString()
+                : null;
+              activeDiscounts.push({
+                id: `ldisc-${formRule.id}`,
+                label: `${formRule.title} (-${discPct}%)`,
+                discountPercent: discPct,
+                eligiblePlanIds: formRule.eligibleDiscountPlanIds || [],
+                expiresAt,
+                grantedAt: new Date().toISOString(),
+                isUsed: false,
+              });
+            }
+            if (!alreadyHasFormReward) {
+              void supabase.from('rewards_history').insert({
+                user_id: userId,
+                type: 'loyalty_rule',
+                title: formRule.title,
+                description: `Récompense automatique après formulaire terminé (+${formRule.rewardCredits || 1} crédit bonus · -${discPct}% réduction).`,
+                credits_delta: Number(formRule.rewardCredits || 1),
+                discount_percent: discPct,
+                actor_email: 'system',
+                created_at: new Date().toISOString(),
+              });
+              if (discPct > Number(loyRow?.discount_percent || 0)) {
+                void supabase
+                  .from('loyalty_states')
+                  .update({ discount_percent: discPct, updated_at: new Date().toISOString() })
+                  .eq('user_id', userId);
+              }
+            }
+          }
+
           const tierDiscountPct = Number(loyRow?.discount_percent || currentTier.discountPercent || 0);
-          const activeDiscounts: MemberLoyaltyDiscount[] =
-            tierDiscountPct > 0
-              ? [
-                  {
-                    id: `tier-disc-${currentTier.id}`,
-                    label: `Avantage palier ${currentTier.name} (-${tierDiscountPct}%)`,
-                    discountPercent: tierDiscountPct,
-                    eligiblePlanIds: [],
-                    expiresAt: null,
-                    grantedAt: loyRow?.updated_at || new Date().toISOString(),
-                    isUsed: false,
-                  },
-                ]
-              : [];
+          if (tierDiscountPct > 0) {
+            activeDiscounts.push({
+              id: `tier-disc-${currentTier.id}`,
+              label: `Avantage palier ${currentTier.name} (-${tierDiscountPct}%)`,
+              discountPercent: tierDiscountPct,
+              eligiblePlanIds: [],
+              expiresAt: null,
+              grantedAt: loyRow?.updated_at || new Date().toISOString(),
+              isUsed: false,
+            });
+          }
 
           const createdMs = profRes.data?.created_at
             ? new Date(profRes.data.created_at).getTime()
@@ -709,7 +778,7 @@ export const referralLoyaltyService = {
               points,
               currentTierId: currentTier.id,
               currentTierName: currentTier.name,
-              achievedRuleIds: [],
+              achievedRuleIds,
               communityActionsCount: communityList.length,
               lastCommunityActionAt:
                 communityList.length > 0 ? communityList[communityList.length - 1]?.createdAt : undefined,

@@ -219,6 +219,16 @@ export const ProductDetail = () => {
                   <span className="text-[11px] font-bold uppercase tracking-wider text-brand-navy/50 block">
                     Prix unique
                   </span>
+                  {product.originalPrice && product.originalPrice > product.price && (
+                    <div className="flex items-center gap-2 mt-0.5">
+                      <span className="text-sm font-bold text-brand-navy/45 line-through tabular-nums">
+                        {product.originalPrice.toLocaleString('fr-FR')} FCFA
+                      </span>
+                      <span className="text-xs font-black text-red-600 tabular-nums">
+                        -{Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}%
+                      </span>
+                    </div>
+                  )}
                   <span className="text-3xl font-black text-brand-navy tabular-nums">
                     {product.price.toLocaleString('fr-FR')} FCFA
                   </span>

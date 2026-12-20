@@ -52,6 +52,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
             <span className="text-[10px] font-bold uppercase tracking-wider text-brand-navy/45 block">
               Tarif unique
             </span>
+            {product.originalPrice && product.originalPrice > product.price && (
+              <div className="flex items-center gap-1.5 leading-none mt-0.5 mb-0.5">
+                <span className="text-xs font-semibold text-brand-navy/45 line-through tabular-nums">
+                  {product.originalPrice.toLocaleString('fr-FR')} FCFA
+                </span>
+                <span className="text-[10px] font-black text-red-600 tabular-nums">
+                  -{Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}%
+                </span>
+              </div>
+            )}
             <span className="text-lg font-black text-brand-navy tabular-nums">
               {product.price.toLocaleString('fr-FR')} FCFA
             </span>

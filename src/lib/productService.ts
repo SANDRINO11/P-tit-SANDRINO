@@ -26,6 +26,13 @@ const MAX_DIGITAL_FILE_BYTES = 50 * 1024 * 1024; // 50 Mo (limite standard Supab
 interface ProductMediaBundle {
   additionalImages?: string[];
   files?: ProductDigitalFile[];
+  originalPrice?: number;
+}
+
+function normalizeOptionalOriginalPrice(raw: unknown): number | undefined {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return undefined;
+  return Math.round(num);
 }
 
 function emitCatalogUpdate(): void {
@@ -118,8 +125,10 @@ function normalizeProductMediaFields(product: Product): Product {
   }
 
   const primaryFile = files?.[0];
+  const originalPrice = normalizeOptionalOriginalPrice(product.originalPrice);
   return {
     ...product,
+    originalPrice,
     additionalImages,
     files,
     filePath: primaryFile?.filePath || product.filePath,
@@ -187,12 +196,17 @@ async function saveProductMediaBundle(
     ...(f.mimeType ? { mimeType: f.mimeType } : {}),
   }));
 
+  const originalPrice = normalized.originalPrice;
+  const bundleEntry: ProductMediaBundle = {
+    ...(additionalImages.length > 0 ? { additionalImages } : {}),
+    ...(files.length > 0 ? { files } : {}),
+    ...(originalPrice ? { originalPrice } : {}),
+  };
+  const hasBundle = Object.keys(bundleEntry).length > 0;
+
   const currentLocal = readLocalMediaBundles();
-  if (additionalImages.length > 0 || files.length > 0) {
-    currentLocal[product.id] = {
-      ...(additionalImages.length > 0 ? { additionalImages } : {}),
-      ...(files.length > 0 ? { files } : {}),
-    };
+  if (hasBundle) {
+    currentLocal[product.id] = bundleEntry;
   } else {
     delete currentLocal[product.id];
   }
@@ -212,11 +226,8 @@ async function saveProductMediaBundle(
         ? { ...(data.settings as Record<string, ProductMediaBundle>) }
         : {};
 
-    if (additionalImages.length > 0 || files.length > 0) {
-      remoteCurrent[product.id] = {
-        ...(additionalImages.length > 0 ? { additionalImages } : {}),
-        ...(files.length > 0 ? { files } : {}),
-      };
+    if (hasBundle) {
+      remoteCurrent[product.id] = bundleEntry;
     } else {
       delete remoteCurrent[product.id];
     }
@@ -455,6 +466,7 @@ function mapProductRow(
     shortDescription: p.short_description || '',
     fullDescription: p.full_description || '',
     price: Number(p.price) || 0,
+    originalPrice: normalizeOptionalOriginalPrice(p.original_price ?? bundle?.originalPrice),
     image: p.image || 'shop_banner',
     additionalImages: rowAdditionalImages || bundle?.additionalImages,
     format: p.format || 'PDF',
@@ -500,6 +512,7 @@ function buildProductDbPayloads(product: Product) {
   };
   const fullPayload = {
     ...midPayload,
+    original_price: normalized.originalPrice || null,
     additional_images: normalized.additionalImages || [],
     digital_files: normalized.files || [],
   };
@@ -516,7 +529,8 @@ async function upsertProductRowsToSupabase(items: Product[]): Promise<void> {
       error.code === '42703' ||
       error.code === 'PGRST204' ||
       msg.includes('additional_images') ||
-      msg.includes('digital_files');
+      msg.includes('digital_files') ||
+      msg.includes('original_price');
 
     if (isMissingNewCols) {
       const retryMid = await supabase

@@ -1188,7 +1188,7 @@ export const MemberDocsLibrary = ({
                 Historique réel des activités ({filteredActivities.length})
               </h3>
               <p className="text-xs text-brand-navy/60 mt-0.5">
-                Journal chronologique authentique de vos créations, générations IA, modifications, exports et téléchargements PDF.
+                Journal des 24 dernières heures : les entrées d’historique disparaissent automatiquement après 24 h (vos documents restent sauvegardés).
               </p>
             </div>
 

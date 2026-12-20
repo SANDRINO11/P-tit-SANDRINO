@@ -117,6 +117,20 @@ function createInitialLoyaltyConfig(): LoyaltyProgramConfig {
     ],
     rules: [
       {
+        id: 'rule-form-completed-reward',
+        title: 'Premier formulaire terminé — Bonus & réduction',
+        description: 'Accorde automatiquement un crédit bonus et une réduction fidélité dès que vous terminez un formulaire de document.',
+        triggerType: 'active_member',
+        thresholdValue: 1,
+        rewardType: 'subscription_discount',
+        rewardCredits: 1,
+        discountPercent: 10,
+        eligibleDiscountPlanIds: [],
+        perkDurationDays: 60,
+        bonusValidityDays: 60,
+        isActive: true,
+      },
+      {
         id: 'rule-active-3-docs',
         title: 'Membre actif — 3 documents générés',
         description: 'Récompense les membres qui utilisent activement SANDRINO DOCS pour leurs documents.',
@@ -212,10 +226,23 @@ let referralConfigStore: ReferralProgramConfig = readJsonFile<ReferralProgramCon
   REFERRAL_CONFIG_FILE,
   createInitialReferralConfig
 );
-let loyaltyConfigStore: LoyaltyProgramConfig = readJsonFile<LoyaltyProgramConfig>(
-  LOYALTY_CONFIG_FILE,
-  createInitialLoyaltyConfig
-);
+let loyaltyConfigStore: LoyaltyProgramConfig = (() => {
+  const loaded = readJsonFile<LoyaltyProgramConfig>(
+    LOYALTY_CONFIG_FILE,
+    createInitialLoyaltyConfig
+  );
+  const rules = Array.isArray(loaded.rules) ? loaded.rules : [];
+  if (!rules.some((r) => r.id === 'rule-form-completed-reward')) {
+    const formRule = createInitialLoyaltyConfig().rules.find(
+      (r) => r.id === 'rule-form-completed-reward'
+    );
+    if (formRule) {
+      loaded.rules = [formRule, ...rules];
+      writeJsonFile(LOYALTY_CONFIG_FILE, loaded);
+    }
+  }
+  return loaded;
+})();
 let referralCodesStore: Record<string, ReferralCodeRecord> = readJsonFile<
   Record<string, ReferralCodeRecord>
 >(REFERRAL_CODES_FILE, () => ({}));

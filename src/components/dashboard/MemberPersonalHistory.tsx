@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Bell,
@@ -95,6 +95,12 @@ export const MemberPersonalHistory: React.FC<MemberPersonalHistoryProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const items = useMemo<HistoryItem[]>(() => {
     const rows: HistoryItem[] = [];
@@ -250,8 +256,14 @@ export const MemberPersonalHistory: React.FC<MemberPersonalHistoryProps> = ({
       });
     });
 
-    return rows.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-  }, [generatedDocs, pdfExports, extraExports, aiHistory, docActivities, docsPayments, creditSummary, notifications]);
+    const cutoff = nowMs - 24 * 60 * 60 * 1000;
+    return rows
+      .filter((r) => {
+        const ts = Date.parse(r.timestamp);
+        return Number.isFinite(ts) && ts >= cutoff;
+      })
+      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  }, [generatedDocs, pdfExports, extraExports, aiHistory, docActivities, docsPayments, creditSummary, notifications, nowMs]);
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -266,18 +278,6 @@ export const MemberPersonalHistory: React.FC<MemberPersonalHistoryProps> = ({
       return true;
     });
   }, [items, category, dateFrom, dateTo, searchQuery]);
-
-  const applyQuickDays = (days: number | null) => {
-    if (days === null) {
-      setDateFrom('');
-      setDateTo('');
-      return;
-    }
-    const now = new Date();
-    const from = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-    setDateFrom(from.toISOString().slice(0, 10));
-    setDateTo(now.toISOString().slice(0, 10));
-  };
 
   const handleAction = async (item: HistoryItem) => {
     setActionError(null);
@@ -334,32 +334,13 @@ export const MemberPersonalHistory: React.FC<MemberPersonalHistoryProps> = ({
             Mon Historique ({filteredItems.length})
           </h2>
           <p className="text-xs text-brand-navy/60 mt-1">
-            Documents générés, exports PDF, paiements, abonnements, crédits et notifications filtrables par date et catégorie.
+            Affichage des 24 dernières heures uniquement. Les historiques disparaissent automatiquement après 24 h (vos documents, crédits et abonnements restent conservés).
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => applyQuickDays(7)}
-            className="px-2.5 py-1.5 rounded-xl bg-brand-grey/60 text-[11px] font-bold text-brand-navy hover:bg-brand-grey"
-          >
-            7 jours
-          </button>
-          <button
-            type="button"
-            onClick={() => applyQuickDays(30)}
-            className="px-2.5 py-1.5 rounded-xl bg-brand-grey/60 text-[11px] font-bold text-brand-navy hover:bg-brand-grey"
-          >
-            30 jours
-          </button>
-          <button
-            type="button"
-            onClick={() => applyQuickDays(null)}
-            className="px-2.5 py-1.5 rounded-xl bg-brand-grey/60 text-[11px] font-bold text-brand-navy hover:bg-brand-grey"
-          >
-            Tout
-          </button>
+        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800 shrink-0">
+          <Clock size={13} />
+          Effacement auto : 24 h
         </div>
       </div>
 

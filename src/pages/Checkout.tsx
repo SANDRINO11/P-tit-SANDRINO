@@ -1061,8 +1061,19 @@ export const Checkout = () => {
               <div className="space-y-2 text-xs">
                 <div className="flex justify-between text-brand-navy/70">
                   <span>Montant de l&apos;offre</span>
-                  <span className="tabular-nums font-bold">
-                    {basePrice.toLocaleString('fr-FR')} FCFA
+                  <span className="tabular-nums font-bold flex items-center gap-2">
+                    {((selectedProduct?.originalPrice ?? selectedService?.originalPrice) || 0) >
+                      basePrice && (
+                      <span className="line-through text-brand-navy/40 font-semibold">
+                        {(
+                          selectedProduct?.originalPrice ??
+                          selectedService?.originalPrice ??
+                          0
+                        ).toLocaleString('fr-FR')}{' '}
+                        FCFA
+                      </span>
+                    )}
+                    <span>{basePrice.toLocaleString('fr-FR')} FCFA</span>
                   </span>
                 </div>
                 {loyaltyDiscount && loyaltyDiscountAmount > 0 && (

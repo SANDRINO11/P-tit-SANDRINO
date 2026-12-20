@@ -9,6 +9,7 @@ import { supportService } from '../lib/supportService';
 import { deliveryService } from '../lib/deliveryService';
 import { subscriptionService } from '../lib/subscriptionService';
 import {
+  PRODUCT_CATEGORIES,
   Product,
   ProductDigitalFile,
   ProductPreviewPage,
@@ -117,6 +118,7 @@ const EMPTY_PRODUCT_FORM = {
   name: '',
   category: 'Développement Web',
   price: 10000,
+  originalPrice: '' as string | number,
   format: 'Guide PDF + Templates',
   shortDescription: '',
   fullDescription: '',
@@ -192,6 +194,7 @@ export const AdminPage = () => {
     title: '',
     category: 'Développement Web',
     price: 50000,
+    originalPrice: '' as string | number,
     duration: '7 jours',
     deliveryMode: 'Prestation directe & suivi',
     shortDescription: '',
@@ -470,6 +473,7 @@ export const AdminPage = () => {
       name: prod.name,
       category: prod.category,
       price: prod.price,
+      originalPrice: prod.originalPrice && prod.originalPrice > 0 ? prod.originalPrice : '',
       format: prod.format,
       shortDescription: prod.shortDescription,
       fullDescription: prod.fullDescription,
@@ -728,6 +732,10 @@ export const AdminPage = () => {
           productForm.shortDescription.trim() ||
           'Ressource pratique complète proposée par SANDRINO.',
         price: Math.max(0, Number(productForm.price) || 0),
+        originalPrice:
+          Number(productForm.originalPrice) > 0
+            ? Math.round(Number(productForm.originalPrice))
+            : undefined,
         image: productForm.image || 'shop_banner',
         additionalImages:
           productForm.additionalImages.length > 0 ? productForm.additionalImages : undefined,
@@ -780,6 +788,7 @@ export const AdminPage = () => {
       title: '',
       category: 'Développement Web',
       price: 50000,
+      originalPrice: '' as string | number,
       duration: '7 jours',
       deliveryMode: 'Prestation directe & suivi',
       shortDescription: '',
@@ -798,6 +807,7 @@ export const AdminPage = () => {
       title: serv.title,
       category: serv.category,
       price: serv.price,
+      originalPrice: serv.originalPrice && serv.originalPrice > 0 ? serv.originalPrice : '',
       duration: serv.duration,
       deliveryMode: serv.deliveryMode || 'Prestation directe & suivi',
       shortDescription: serv.shortDescription,
@@ -859,6 +869,10 @@ export const AdminPage = () => {
           serviceForm.shortDescription.trim() ||
           'Accompagnement professionnel sur mesure par SANDRINO.',
         price: Math.max(0, Number(serviceForm.price) || 0),
+        originalPrice:
+          Number(serviceForm.originalPrice) > 0
+            ? Math.round(Number(serviceForm.originalPrice))
+            : undefined,
         duration: serviceForm.duration.trim() || '7 jours',
         deliveryMode: serviceForm.deliveryMode.trim() || 'Prestation directe & suivi',
         image: serviceForm.image || 'service_web_consulting',
@@ -1660,6 +1674,11 @@ export const AdminPage = () => {
                             </div>
                             <div className="text-brand-navy/60 mt-0.5">
                               {prod.category} · {prod.format} ·{' '}
+                              {prod.originalPrice && prod.originalPrice > prod.price && (
+                                <span className="line-through text-brand-navy/45 tabular-nums mr-1.5">
+                                  {prod.originalPrice.toLocaleString('fr-FR')} FCFA
+                                </span>
+                              )}
                               <strong className="tabular-nums text-brand-green">
                                 {prod.price.toLocaleString('fr-FR')} FCFA
                               </strong>
@@ -1817,6 +1836,21 @@ export const AdminPage = () => {
                         />
                       </div>
                       <div>
+                        <label className="font-bold text-brand-navy/70 block mb-1">
+                          Prix barré (FCFA, facultatif)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={serviceForm.originalPrice}
+                          onChange={(e) =>
+                            setServiceForm({ ...serviceForm, originalPrice: e.target.value })
+                          }
+                          placeholder="Ex: 75000"
+                          className="w-full px-4 py-3 rounded-2xl bg-brand-grey font-medium text-brand-navy font-mono"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
                         <label className="font-bold text-brand-navy/70 block mb-1">Délai / Durée</label>
                         <input
                           type="text"
@@ -1928,6 +1962,11 @@ export const AdminPage = () => {
                           <div className="font-extrabold text-brand-navy text-sm truncate">{serv.title}</div>
                           <div className="text-brand-navy/60 mt-0.5">
                             {serv.category} · {serv.duration} ·{' '}
+                            {serv.originalPrice && serv.originalPrice > serv.price && (
+                              <span className="line-through text-brand-navy/45 tabular-nums mr-1.5">
+                                {serv.originalPrice.toLocaleString('fr-FR')} FCFA
+                              </span>
+                            )}
                             <strong className="tabular-nums text-brand-green">
                               {serv.price.toLocaleString('fr-FR')} FCFA
                             </strong>
@@ -2645,13 +2684,13 @@ export const AdminPage = () => {
                     {uploadingFile && uploadStatusText
                       ? uploadStatusText
                       : productForm.files.length > 0
-                      ? 'Ajouter d’autres fichiers (PDF, ZIP, EPUB, DOCX...)'
-                      : 'Téléverser un ou plusieurs fichiers (PDF, ZIP, EPUB, DOCX...)'}
+                      ? 'Ajouter d’autres fichiers (Vidéo, Audio, PDF, ZIP...)'
+                      : 'Téléverser des fichiers (Vidéo, Audio, PDF, ZIP, autres...)'}
                   </span>
                   <input
                     type="file"
                     multiple
-                    accept=".pdf,.zip,.rar,.7z,.epub,.docx,.doc,.xlsx,.xls,.pptx,.ppt,.txt,.csv,.mp3,.mp4"
+                    accept="video/*,audio/*,image/*,.pdf,.zip,.rar,.7z,.epub,.docx,.doc,.xlsx,.xls,.pptx,.ppt,.txt,.csv,.mp4,.mov,.avi,.mkv,.webm,.m4v,.mp3,.wav,.ogg,.m4a,.aac,.flac"
                     className="sr-only"
                     onChange={handleDigitalFileChange}
                   />
@@ -2697,7 +2736,7 @@ export const AdminPage = () => {
                 )}
 
                 <p className="text-[11px] text-brand-navy/55">
-                  Vous pouvez ajouter plusieurs fichiers (max 50 Mo par fichier). Tous seront accessibles au client après paiement.
+                  Vendez des vidéos (MP4, MOV, WEBM...), audios (MP3, WAV, M4A...), PDF, archives ZIP ou tout autre fichier (max 50 Mo par fichier).
                 </p>
               </div>
 
@@ -2720,12 +2759,26 @@ export const AdminPage = () => {
                     onChange={(e) => setProductForm({ ...productForm, category: e.target.value })}
                     className="w-full px-4 py-3 rounded-2xl bg-brand-grey text-brand-navy"
                   >
-                    <option value="Développement Web">Développement Web</option>
-                    <option value="Entrepreneuriat">Entrepreneuriat</option>
-                    <option value="Développement Personnel">Développement Personnel</option>
-                    <option value="Bien-être">Bien-être</option>
-                    <option value="Formation et Apprentissage">Formation et Apprentissage</option>
+                    {PRODUCT_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                    {!PRODUCT_CATEGORIES.includes(productForm.category as any) &&
+                      productForm.category && (
+                        <option value={productForm.category}>{productForm.category}</option>
+                      )}
                   </select>
+                </div>
+                <div>
+                  <label className="font-bold text-brand-navy/70 block mb-1">Format affiché</label>
+                  <input
+                    type="text"
+                    value={productForm.format}
+                    onChange={(e) => setProductForm({ ...productForm, format: e.target.value })}
+                    placeholder="Ex: Vidéo MP4, Audio MP3, PDF + Templates..."
+                    className="w-full px-4 py-3 rounded-2xl bg-brand-grey text-brand-navy"
+                  />
                 </div>
                 <div>
                   <label className="font-bold text-brand-navy/70 block mb-1">Prix (FCFA) *</label>
@@ -2738,14 +2791,19 @@ export const AdminPage = () => {
                     className="w-full px-4 py-3 rounded-2xl bg-brand-grey text-brand-navy font-mono"
                   />
                 </div>
-                <div className="sm:col-span-2">
-                  <label className="font-bold text-brand-navy/70 block mb-1">Format affiché</label>
+                <div>
+                  <label className="font-bold text-brand-navy/70 block mb-1">
+                    Prix barré (FCFA, facultatif)
+                  </label>
                   <input
-                    type="text"
-                    value={productForm.format}
-                    onChange={(e) => setProductForm({ ...productForm, format: e.target.value })}
-                    placeholder="Ex: PDF + Templates (95 pages)"
-                    className="w-full px-4 py-3 rounded-2xl bg-brand-grey text-brand-navy"
+                    type="number"
+                    min={0}
+                    value={productForm.originalPrice}
+                    onChange={(e) =>
+                      setProductForm({ ...productForm, originalPrice: e.target.value })
+                    }
+                    placeholder="Ex: 15000"
+                    className="w-full px-4 py-3 rounded-2xl bg-brand-grey text-brand-navy font-mono"
                   />
                 </div>
                 <div className="sm:col-span-2">

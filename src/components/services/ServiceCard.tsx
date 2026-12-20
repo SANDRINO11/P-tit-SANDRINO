@@ -55,6 +55,16 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({ service }) => {
             <span className="text-[10px] font-bold uppercase tracking-wider text-brand-navy/45 block">
               À partir de
             </span>
+            {service.originalPrice && service.originalPrice > service.price && (
+              <div className="flex items-center gap-1.5 leading-none mt-0.5 mb-0.5">
+                <span className="text-xs font-semibold text-brand-navy/45 line-through tabular-nums">
+                  {service.originalPrice.toLocaleString('fr-FR')} FCFA
+                </span>
+                <span className="text-[10px] font-black text-red-600 tabular-nums">
+                  -{Math.round(((service.originalPrice - service.price) / service.originalPrice) * 100)}%
+                </span>
+              </div>
+            )}
             <span className="text-lg font-black text-brand-navy tabular-nums">
               {service.price.toLocaleString('fr-FR')} FCFA
             </span>

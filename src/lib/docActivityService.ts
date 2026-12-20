@@ -9,9 +9,18 @@ import {
 } from '../types/sandrino';
 
 const ACTIVITY_PREFIX = 'sandrino_doc_activities_';
+const HISTORY_TTL_MS = 24 * 60 * 60 * 1000;
 
 const isValidUuid = (id?: string | null): boolean =>
   Boolean(id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
+
+function filterRecent24h(events: DocActivityEvent[]): DocActivityEvent[] {
+  const cutoff = Date.now() - HISTORY_TTL_MS;
+  return events.filter((e) => {
+    const t = Date.parse(e.createdAt);
+    return Number.isFinite(t) && t >= cutoff;
+  });
+}
 
 function readLocalActivities(userId: string): DocActivityEvent[] {
   if (!userId) return [];
@@ -20,9 +29,14 @@ function readLocalActivities(userId: string): DocActivityEvent[] {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        return (parsed as DocActivityEvent[])
-          .filter((e) => e.userId === userId)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        const userEvents = (parsed as DocActivityEvent[]).filter((e) => e.userId === userId);
+        const recent = filterRecent24h(userEvents).sort((a, b) =>
+          b.createdAt.localeCompare(a.createdAt)
+        );
+        if (recent.length !== userEvents.length) {
+          localStorage.setItem(`${ACTIVITY_PREFIX}${userId}`, JSON.stringify(recent));
+        }
+        return recent;
       }
     }
   } catch {
@@ -34,8 +48,7 @@ function readLocalActivities(userId: string): DocActivityEvent[] {
 function writeLocalActivities(userId: string, events: DocActivityEvent[]): void {
   if (!userId) return;
   try {
-    const sanitized = events
-      .filter((e) => e.userId === userId)
+    const sanitized = filterRecent24h(events.filter((e) => e.userId === userId))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, 300);
     localStorage.setItem(`${ACTIVITY_PREFIX}${userId}`, JSON.stringify(sanitized));
@@ -63,8 +76,8 @@ export const docActivityService = {
       if (res.ok) {
         const json = await res.json();
         if (Array.isArray(json?.items)) {
-          const serverItems = (json.items as DocActivityEvent[]).filter(
-            (e) => e.userId === userId
+          const serverItems = filterRecent24h(
+            (json.items as DocActivityEvent[]).filter((e) => e.userId === userId)
           );
           writeLocalActivities(userId, serverItems);
           return serverItems;
@@ -76,29 +89,33 @@ export const docActivityService = {
 
     if (isSupabaseAvailable() && isValidUuid(userId)) {
       try {
+        const cutoffIso = new Date(Date.now() - HISTORY_TTL_MS).toISOString();
         const { data, error } = await supabase
           .from('doc_activity_logs')
           .select('*')
           .eq('user_id', userId)
+          .gte('created_at', cutoffIso)
           .order('created_at', { ascending: false })
           .limit(200);
 
         if (!error && Array.isArray(data)) {
-          const mapped: DocActivityEvent[] = data.map((row: any) => ({
-            id: row.id,
-            userId: row.user_id,
-            userEmail: row.user_email || undefined,
-            userName: row.user_name || undefined,
-            action: row.action as DocActivityAction,
-            targetType: row.target_type,
-            targetId: row.target_id,
-            documentName: row.document_name,
-            templateId: row.template_id || undefined,
-            templateName: row.template_name || undefined,
-            categoryName: row.category_name || undefined,
-            details: row.details || undefined,
-            createdAt: row.created_at,
-          }));
+          const mapped: DocActivityEvent[] = filterRecent24h(
+            data.map((row: any) => ({
+              id: row.id,
+              userId: row.user_id,
+              userEmail: row.user_email || undefined,
+              userName: row.user_name || undefined,
+              action: row.action as DocActivityAction,
+              targetType: row.target_type,
+              targetId: row.target_id,
+              documentName: row.document_name,
+              templateId: row.template_id || undefined,
+              templateName: row.template_name || undefined,
+              categoryName: row.category_name || undefined,
+              details: row.details || undefined,
+              createdAt: row.created_at,
+            }))
+          );
           if (mapped.length > 0) {
             writeLocalActivities(userId, mapped);
             return mapped;

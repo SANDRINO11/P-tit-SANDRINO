@@ -285,8 +285,14 @@ export const serviceService = {
   },
 
   async saveService(service: Service, adminEmail = 'petitsandrino1@gmail.com'): Promise<Service> {
+    const rawOriginalPrice = Number(service.originalPrice);
+    const cleanOriginalPrice =
+      Number.isFinite(rawOriginalPrice) && rawOriginalPrice > 0
+        ? Math.round(rawOriginalPrice)
+        : undefined;
     const cleanService: Service = {
       ...service,
+      originalPrice: cleanOriginalPrice,
       externalPaymentUrl: sanitizeExternalPaymentUrl(service.externalPaymentUrl),
     };
     const ready = await ensureSupabaseReady(true);

@@ -14,6 +14,17 @@ export interface ProductDigitalFile {
   mimeType?: string;
 }
 
+export const PRODUCT_CATEGORIES = [
+  'Développement Web',
+  'Entrepreneuriat',
+  'Développement Personnel',
+  'Bien-être',
+  'Formation et Apprentissage',
+  'Vidéos',
+  'Audio',
+  'Autres',
+] as const;
+
 export interface Product {
   id: string;
   name: string;
@@ -21,6 +32,7 @@ export interface Product {
   shortDescription: string;
   fullDescription: string;
   price: number;
+  originalPrice?: number;
   image: string;
   additionalImages?: string[];
   format: string;
@@ -43,6 +55,7 @@ export interface Service {
   shortDescription: string;
   fullDescription: string;
   price: number;
+  originalPrice?: number;
   duration: string;
   deliveryMode: string;
   image: string;

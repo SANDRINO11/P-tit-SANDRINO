@@ -13,12 +13,27 @@ const ADMIN_CONSULT_FILE = resolveDataFilePath('.sandrino-docs-admin-consultatio
 const LEGACY_ADMIN_CONSULT_FILE = resolveDataFilePath('.sandrino-docs-admin-audit.json');
 const ADMIN_ACTIONS_FILE = resolveDataFilePath('.sandrino-docs-admin-actions.json');
 
+const ACTIVITY_TTL_MS = 24 * 60 * 60 * 1000;
+
+function pruneExpiredActivities(events: DocActivityEvent[]): DocActivityEvent[] {
+  const cutoff = Date.now() - ACTIVITY_TTL_MS;
+  return events.filter((e) => {
+    const t = Date.parse(e.createdAt);
+    return Number.isFinite(t) && t >= cutoff;
+  });
+}
+
 function readActivitiesStore(): DocActivityEvent[] {
   try {
     if (fs.existsSync(ACTIVITIES_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(ACTIVITIES_FILE, 'utf-8'));
       if (Array.isArray(parsed)) {
-        return parsed as DocActivityEvent[];
+        const raw = parsed as DocActivityEvent[];
+        const pruned = pruneExpiredActivities(raw);
+        if (pruned.length !== raw.length) {
+          writeActivitiesStore(pruned);
+        }
+        return pruned;
       }
     }
   } catch {
@@ -123,7 +138,7 @@ export function recordDocActivity(params: {
     createdAt: now,
   };
 
-  activitiesStore = [event, ...activitiesStore].slice(0, 5000);
+  activitiesStore = pruneExpiredActivities([event, ...activitiesStore]).slice(0, 5000);
   writeActivitiesStore(activitiesStore);
   return event;
 }
@@ -131,6 +146,11 @@ export function recordDocActivity(params: {
 export function listUserDocActivities(userId: string): DocActivityEvent[] {
   const cleanUserId = String(userId || '').trim();
   if (!cleanUserId) return [];
+  const pruned = pruneExpiredActivities(activitiesStore);
+  if (pruned.length !== activitiesStore.length) {
+    activitiesStore = pruned;
+    writeActivitiesStore(activitiesStore);
+  }
   return activitiesStore
     .filter((a) => a.userId === cleanUserId)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
