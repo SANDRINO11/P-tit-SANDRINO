@@ -11,9 +11,12 @@ import {
   Star,
   Tag,
   Trash2,
+  Upload,
   Zap,
 } from 'lucide-react';
 import { growthFeaturesService } from '../../lib/growthFeaturesService';
+import { productService } from '../../lib/productService';
+import { resolveMediaUrl } from '../../lib/mediaAssets';
 import type {
   BlogArticle,
   Product,
@@ -91,6 +94,8 @@ export const AdminGrowthTab: React.FC<AdminGrowthTabProps> = ({
   });
 
   const [saving, setSaving] = useState(false);
+  const [uploadingBundleCover, setUploadingBundleCover] = useState(false);
+  const [uploadingBlogCover, setUploadingBlogCover] = useState(false);
 
   const loadAll = async () => {
     setLoading(true);
@@ -282,6 +287,40 @@ export const AdminGrowthTab: React.FC<AdminGrowthTabProps> = ({
     }
   };
 
+  const handleBundleCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingBundleCover(true);
+    try {
+      const targetId = bundleForm.id || `pack-${Date.now()}`;
+      const uploadedUrl = await productService.uploadProductCover(file, targetId);
+      setBundleForm((prev) => ({ ...prev, coverImage: uploadedUrl }));
+      notifyOk('Couverture du pack importée avec succès.');
+    } catch (err: any) {
+      notifyErr(err?.message || "Impossible d'importer la couverture du pack.");
+    } finally {
+      setUploadingBundleCover(false);
+    }
+  };
+
+  const handleBlogCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingBlogCover(true);
+    try {
+      const targetId = blogForm.id || `blog-${Date.now()}`;
+      const uploadedUrl = await productService.uploadProductCover(file, targetId);
+      setBlogForm((prev) => ({ ...prev, coverImage: uploadedUrl }));
+      notifyOk("Image de couverture de l'article importée avec succès.");
+    } catch (err: any) {
+      notifyErr(err?.message || "Impossible d'importer l'image de l'article.");
+    } finally {
+      setUploadingBlogCover(false);
+    }
+  };
+
   const handleDeleteBundle = async (id: string) => {
     try {
       await growthFeaturesService.deleteBundle(id, adminEmail);
@@ -307,7 +346,7 @@ export const AdminGrowthTab: React.FC<AdminGrowthTabProps> = ({
           title: blogForm.title.trim(),
           slug: blogForm.slug.trim() || undefined,
           category: blogForm.category.trim() || 'Conseils',
-          excerpt: blogForm.excerpt.trim() || blogForm.content.trim().slice(0, 150),
+          excerpt: blogForm.excerpt.trim(),
           content: blogForm.content.trim(),
           coverImage: blogForm.coverImage.trim() || 'shop_banner',
           ctaLabel: blogForm.ctaLabel.trim() || undefined,
@@ -453,7 +492,7 @@ export const AdminGrowthTab: React.FC<AdminGrowthTabProps> = ({
                         {rev.status === 'approved' ? 'Visible' : 'Masqué'}
                       </span>
                     </div>
-                    <p className="text-brand-navy/85">{rev.comment}</p>
+                    <p className="text-brand-navy/85 whitespace-pre-wrap break-words">{rev.comment}</p>
                     <p className="text-[11px] text-brand-navy/50">
                       {rev.targetType === 'product' ? 'Produit' : 'Service'} : {rev.targetId} ·{' '}
                       {new Date(rev.createdAt).toLocaleDateString('fr-FR')}
@@ -750,14 +789,39 @@ export const AdminGrowthTab: React.FC<AdminGrowthTabProps> = ({
                   className="w-full px-3.5 py-2.5 rounded-xl bg-brand-grey/70 text-brand-navy"
                 />
               </div>
-              <div className="sm:col-span-2 space-y-1">
-                <label className="font-bold text-brand-navy/70">URL de couverture (ou clé média)</label>
-                <input
-                  value={bundleForm.coverImage}
-                  onChange={(e) => setBundleForm({ ...bundleForm, coverImage: e.target.value })}
-                  placeholder="shop_banner ou https://..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-brand-grey/70 text-brand-navy"
-                />
+              <div className="sm:col-span-2 space-y-2">
+                <label className="font-bold text-brand-navy/70">Image de couverture du pack (import direct ou URL)</label>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-2xl bg-brand-grey/40 border border-brand-grey">
+                  <div className="w-28 min-h-[4rem] rounded-xl overflow-hidden bg-white border border-brand-grey shrink-0 flex items-center justify-center">
+                    <img
+                      src={resolveMediaUrl(bundleForm.coverImage || 'shop_banner')}
+                      alt="Aperçu couverture pack"
+                      className="w-full h-auto max-h-28 object-contain block"
+                    />
+                  </div>
+                  <div className="flex-1 space-y-2 min-w-0">
+                    <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-brand-grey hover:border-brand-green text-xs font-bold text-brand-navy cursor-pointer transition-colors">
+                      {uploadingBundleCover ? (
+                        <Loader2 size={14} className="animate-spin text-brand-green" />
+                      ) : (
+                        <Upload size={14} className="text-brand-green" />
+                      )}
+                      <span>{uploadingBundleCover ? 'Importation...' : 'Importer une image'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="sr-only"
+                        onChange={handleBundleCoverUpload}
+                      />
+                    </label>
+                    <input
+                      value={bundleForm.coverImage}
+                      onChange={(e) => setBundleForm({ ...bundleForm, coverImage: e.target.value })}
+                      placeholder="shop_banner ou https://..."
+                      className="w-full px-3.5 py-2 rounded-xl bg-white border border-brand-grey text-brand-navy"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -802,11 +866,32 @@ export const AdminGrowthTab: React.FC<AdminGrowthTabProps> = ({
               Pack visible en boutique
             </label>
 
-            <div>
-              <Button type="submit" disabled={saving} variant="secondary" size="sm" className="rounded-xl text-xs font-bold">
+            <div className="flex items-center gap-2">
+              <Button type="submit" disabled={saving || uploadingBundleCover} variant="secondary" size="sm" className="rounded-xl text-xs font-bold">
                 <Plus size={14} className="mr-1.5" />
                 {bundleForm.id ? 'Mettre à jour le pack' : 'Publier le pack'}
               </Button>
+              {bundleForm.id && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setBundleForm({
+                      id: '',
+                      title: '',
+                      description: '',
+                      price: 0,
+                      coverImage: 'shop_banner',
+                      isActive: true,
+                      items: [],
+                    })
+                  }
+                  className="rounded-xl text-xs"
+                >
+                  Annuler
+                </Button>
+              )}
             </div>
           </form>
 
@@ -820,22 +905,32 @@ export const AdminGrowthTab: React.FC<AdminGrowthTabProps> = ({
                   key={b.id}
                   className="p-4 rounded-2xl bg-brand-grey/40 border border-brand-grey flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-black text-brand-navy text-sm">{b.title}</span>
-                      <span className="font-black text-brand-green">{b.price.toLocaleString('fr-FR')} FCFA</span>
-                      {b.originalPrice > b.price && (
-                        <span className="line-through text-brand-navy/45">
-                          {b.originalPrice.toLocaleString('fr-FR')} FCFA
-                        </span>
+                  <div className="flex items-start gap-3 min-w-0">
+                    <img
+                      src={resolveMediaUrl(b.image || 'shop_banner')}
+                      alt={b.title}
+                      className="w-16 h-auto max-h-20 rounded-xl object-contain bg-white border border-brand-grey shrink-0"
+                    />
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-black text-brand-navy text-sm break-words">{b.title}</span>
+                        <span className="font-black text-brand-green">{b.price.toLocaleString('fr-FR')} FCFA</span>
+                        {b.originalPrice > b.price && (
+                          <span className="line-through text-brand-navy/45">
+                            {b.originalPrice.toLocaleString('fr-FR')} FCFA
+                          </span>
+                        )}
+                        {!b.isActive && (
+                          <span className="px-2 py-0.5 rounded-lg bg-slate-200 text-slate-700 font-bold">Masqué</span>
+                        )}
+                      </div>
+                      {b.description && (
+                        <p className="text-brand-navy/70 whitespace-pre-wrap break-words">{b.description}</p>
                       )}
-                      {!b.isActive && (
-                        <span className="px-2 py-0.5 rounded-lg bg-slate-200 text-slate-700 font-bold">Masqué</span>
-                      )}
+                      <p className="text-brand-navy/60 break-words">
+                        {b.items.map((it) => it.title).join(' + ')}
+                      </p>
                     </div>
-                    <p className="text-brand-navy/65">
-                      {b.items.map((it) => it.title).join(' + ')}
-                    </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <Button
@@ -942,14 +1037,39 @@ export const AdminGrowthTab: React.FC<AdminGrowthTabProps> = ({
                   className="w-full px-3.5 py-2.5 rounded-xl bg-brand-grey/70 text-brand-navy"
                 />
               </div>
-              <div className="sm:col-span-2 space-y-1">
-                <label className="font-bold text-brand-navy/70">Image de couverture (URL ou clé média)</label>
-                <input
-                  value={blogForm.coverImage}
-                  onChange={(e) => setBlogForm({ ...blogForm, coverImage: e.target.value })}
-                  placeholder="shop_banner ou https://..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-brand-grey/70 text-brand-navy"
-                />
+              <div className="sm:col-span-2 space-y-2">
+                <label className="font-bold text-brand-navy/70">Image de couverture de l&apos;article (import direct ou URL)</label>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-2xl bg-brand-grey/40 border border-brand-grey">
+                  <div className="w-28 min-h-[4rem] rounded-xl overflow-hidden bg-white border border-brand-grey shrink-0 flex items-center justify-center">
+                    <img
+                      src={resolveMediaUrl(blogForm.coverImage || 'shop_banner')}
+                      alt="Aperçu couverture article"
+                      className="w-full h-auto max-h-28 object-contain block"
+                    />
+                  </div>
+                  <div className="flex-1 space-y-2 min-w-0">
+                    <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-brand-grey hover:border-brand-green text-xs font-bold text-brand-navy cursor-pointer transition-colors">
+                      {uploadingBlogCover ? (
+                        <Loader2 size={14} className="animate-spin text-brand-green" />
+                      ) : (
+                        <Upload size={14} className="text-brand-green" />
+                      )}
+                      <span>{uploadingBlogCover ? 'Importation...' : 'Importer une image'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="sr-only"
+                        onChange={handleBlogCoverUpload}
+                      />
+                    </label>
+                    <input
+                      value={blogForm.coverImage}
+                      onChange={(e) => setBlogForm({ ...blogForm, coverImage: e.target.value })}
+                      placeholder="shop_banner ou https://..."
+                      className="w-full px-3.5 py-2 rounded-xl bg-white border border-brand-grey text-brand-navy"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -963,11 +1083,35 @@ export const AdminGrowthTab: React.FC<AdminGrowthTabProps> = ({
               Publié sur /blog
             </label>
 
-            <div>
-              <Button type="submit" disabled={saving} variant="secondary" size="sm" className="rounded-xl text-xs font-bold">
+            <div className="flex items-center gap-2">
+              <Button type="submit" disabled={saving || uploadingBlogCover} variant="secondary" size="sm" className="rounded-xl text-xs font-bold">
                 <Plus size={14} className="mr-1.5" />
                 {blogForm.id ? "Mettre à jour l'article" : "Publier l'article"}
               </Button>
+              {blogForm.id && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setBlogForm({
+                      id: '',
+                      title: '',
+                      slug: '',
+                      category: 'Business & Vente',
+                      excerpt: '',
+                      content: '',
+                      coverImage: 'shop_banner',
+                      ctaLabel: 'Découvrir la boutique',
+                      ctaHref: '/shop',
+                      isPublished: true,
+                    })
+                  }
+                  className="rounded-xl text-xs"
+                >
+                  Annuler
+                </Button>
+              )}
             </div>
           </form>
 
@@ -981,17 +1125,26 @@ export const AdminGrowthTab: React.FC<AdminGrowthTabProps> = ({
                   key={art.id}
                   className="p-4 rounded-2xl bg-brand-grey/40 border border-brand-grey flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-black text-brand-navy text-sm">{art.title}</span>
-                      <span className="px-2 py-0.5 rounded-lg bg-brand-navy/10 text-brand-navy font-bold">
-                        {art.category}
-                      </span>
-                      {!art.isPublished && (
-                        <span className="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 font-bold">Brouillon</span>
-                      )}
+                  <div className="flex items-start gap-3 min-w-0">
+                    {art.coverImage && (
+                      <img
+                        src={resolveMediaUrl(art.coverImage)}
+                        alt={art.title}
+                        className="w-16 h-auto max-h-20 rounded-xl object-contain bg-white border border-brand-grey shrink-0"
+                      />
+                    )}
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-black text-brand-navy text-sm break-words">{art.title}</span>
+                        <span className="px-2 py-0.5 rounded-lg bg-brand-navy/10 text-brand-navy font-bold">
+                          {art.category}
+                        </span>
+                        {!art.isPublished && (
+                          <span className="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 font-bold">Brouillon</span>
+                        )}
+                      </div>
+                      <p className="text-brand-navy/65 whitespace-pre-wrap break-words">{art.excerpt}</p>
                     </div>
-                    <p className="text-brand-navy/60 truncate">{art.excerpt}</p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <Button

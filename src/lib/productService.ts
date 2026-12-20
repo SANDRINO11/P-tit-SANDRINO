@@ -245,14 +245,19 @@ async function saveProductMediaBundle(
     }
 
     writeLocalMediaBundles(remoteCurrent);
-    await supabase.from('payment_settings').upsert({
+    const { error: upsertError } = await supabase.from('payment_settings').upsert({
       id: PRODUCTS_MEDIA_BUNDLES_ID,
       settings: remoteCurrent,
       updated_at: new Date().toISOString(),
       updated_by: adminEmail,
     });
-  } catch {
-    // non-fatal fallback store
+    if (upsertError) {
+      throw new Error(formatSupabaseWriteError(upsertError, 'les médias et options du produit'));
+    }
+  } catch (err) {
+    if (hasBundle && err instanceof Error) {
+      throw err;
+    }
   }
 }
 

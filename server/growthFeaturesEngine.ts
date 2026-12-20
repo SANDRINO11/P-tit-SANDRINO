@@ -170,9 +170,9 @@ export function addReview(input: {
     targetType: input.targetType,
     targetId: String(input.targetId).trim(),
     userId: String(input.userId).trim(),
-    userName: String(input.userName || 'Client vérifié').trim().slice(0, 80),
+    userName: String(input.userName || 'Client vérifié').trim().slice(0, 120),
     rating: safeRating,
-    comment: String(input.comment || '').trim().slice(0, 1200),
+    comment: String(input.comment || '').trim().slice(0, 5000),
     verifiedPurchase: Boolean(input.verifiedPurchase),
     status: 'approved',
     createdAt: now,
@@ -320,7 +320,7 @@ export function listBundles(includeInactive = false): ProductBundle[] {
 }
 
 export function upsertBundle(input: Partial<ProductBundle>): ProductBundle {
-  const title = String(input.title || '').trim().slice(0, 140);
+  const title = String(input.title || '').trim().slice(0, 500);
   if (!title) throw new Error('Le titre du pack est requis.');
   const items = Array.isArray(input.items) ? input.items.filter((i) => i?.id && i?.title) : [];
   if (items.length < 2) throw new Error('Ajoutez au moins 2 produits ou services dans un pack.');
@@ -334,7 +334,7 @@ export function upsertBundle(input: Partial<ProductBundle>): ProductBundle {
   const entry: ProductBundle = {
     id: existingIdx >= 0 ? bundlesStore[existingIdx].id : `pack-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     title,
-    description: String(input.description || '').trim().slice(0, 1500),
+    description: String(input.description || '').trim().slice(0, 20000),
     image: String(input.image || 'shop_banner').trim(),
     price,
     originalPrice,
@@ -384,7 +384,7 @@ export function listBlogArticles(includeDrafts = false): BlogArticle[] {
 }
 
 export function upsertBlogArticle(input: Partial<BlogArticle>): BlogArticle {
-  const title = String(input.title || '').trim().slice(0, 180);
+  const title = String(input.title || '').trim().slice(0, 500);
   if (!title) throw new Error("Le titre de l'article est requis.");
   const content = String(input.content || '').trim();
   if (!content) throw new Error("Le contenu de l'article est requis.");
@@ -396,14 +396,14 @@ export function upsertBlogArticle(input: Partial<BlogArticle>): BlogArticle {
     id: existingIdx >= 0 ? blogStore[existingIdx].id : `blog-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     slug,
     title,
-    excerpt: String(input.excerpt || content.slice(0, 180)).trim().slice(0, 400),
+    excerpt: String(input.excerpt || content.slice(0, 260)).trim().slice(0, 2000),
     content,
-    category: String(input.category || 'Conseils').trim().slice(0, 60),
+    category: String(input.category || 'Conseils').trim().slice(0, 120),
     coverImage: input.coverImage ? String(input.coverImage).trim() : undefined,
-    authorName: String(input.authorName || 'Pétit SANDRINO').trim().slice(0, 80),
+    authorName: String(input.authorName || 'Pétit SANDRINO').trim().slice(0, 120),
     readTimeMinutes: Math.max(1, Math.round(words / 200)),
-    ctaLabel: input.ctaLabel ? String(input.ctaLabel).trim().slice(0, 60) : undefined,
-    ctaHref: input.ctaHref ? String(input.ctaHref).trim().slice(0, 160) : undefined,
+    ctaLabel: input.ctaLabel ? String(input.ctaLabel).trim().slice(0, 120) : undefined,
+    ctaHref: input.ctaHref ? String(input.ctaHref).trim().slice(0, 500) : undefined,
     isPublished: input.isPublished !== false,
     publishedAt: existingIdx >= 0 ? blogStore[existingIdx].publishedAt : now,
     updatedAt: now,

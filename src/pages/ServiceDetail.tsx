@@ -129,6 +129,7 @@ export const ServiceDetail = () => {
         }
         title={service.title}
         subtitle={service.shortDescription}
+        preserveTitleCase
       />
 
       <section className="py-12 sm:py-14 bg-brand-grey min-h-screen">
@@ -163,7 +164,7 @@ export const ServiceDetail = () => {
                   {service.includedFeatures.map((feat, idx) => (
                     <li key={idx} className="flex items-start gap-2.5 text-sm text-brand-navy/80">
                       <CheckCircle2 size={17} className="text-brand-green shrink-0 mt-0.5" />
-                      <span>{feat}</span>
+                      <span className="whitespace-pre-wrap break-words">{feat}</span>
                     </li>
                   ))}
                 </ul>

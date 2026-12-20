@@ -13,6 +13,7 @@ interface PageBannerProps {
   footerMeta?: React.ReactNode;
   rightSlot?: React.ReactNode;
   children?: React.ReactNode;
+  preserveTitleCase?: boolean;
 }
 
 export const PageBanner: React.FC<PageBannerProps> = ({
@@ -27,6 +28,7 @@ export const PageBanner: React.FC<PageBannerProps> = ({
   footerMeta,
   rightSlot,
   children,
+  preserveTitleCase = false,
 }) => {
   const isCentered = align === 'center' && !rightSlot;
 
@@ -62,7 +64,11 @@ export const PageBanner: React.FC<PageBannerProps> = ({
                   {kicker}
                 </div>
               )}
-              <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black uppercase tracking-tight leading-[1.12] text-white text-balance">
+              <h1
+                className={`text-2xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-[1.12] text-white text-balance break-words ${
+                  preserveTitleCase ? '' : 'uppercase'
+                }`}
+              >
                 {title}
               </h1>
               {subtitle && (
@@ -90,7 +96,11 @@ export const PageBanner: React.FC<PageBannerProps> = ({
               </div>
             )}
 
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black uppercase tracking-tight leading-[1.12] text-white text-balance">
+            <h1
+              className={`text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-[1.12] text-white text-balance break-words ${
+                preserveTitleCase ? '' : 'uppercase'
+              }`}
+            >
               {title}
             </h1>
 

@@ -292,14 +292,14 @@ export const Subscriptions = () => {
                     <div className="space-y-4">
                       <div>
                         <h2
-                          className={`text-lg font-black uppercase tracking-tight ${
+                          className={`text-lg font-black tracking-tight break-words ${
                             isHighlighted ? 'text-white' : 'text-brand-navy'
                           }`}
                         >
                           {plan.name}
                         </h2>
                         <p
-                          className={`text-xs mt-1.5 leading-relaxed ${
+                          className={`text-xs mt-1.5 leading-relaxed whitespace-pre-wrap break-words ${
                             isHighlighted ? 'text-slate-300' : 'text-brand-navy/65'
                           }`}
                         >
@@ -381,9 +381,9 @@ export const Subscriptions = () => {
                               className="text-brand-green shrink-0 mt-0.5"
                             />
                             <span
-                              className={
+                              className={`whitespace-pre-wrap break-words ${
                                 isHighlighted ? 'text-slate-200' : 'text-brand-navy/80'
-                              }
+                              }`}
                             >
                               {feat}
                             </span>

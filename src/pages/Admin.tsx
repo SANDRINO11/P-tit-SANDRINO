@@ -1712,7 +1712,7 @@ export const AdminPage = () => {
                             className="w-16 h-auto max-h-20 rounded-xl object-contain bg-white shrink-0 border border-brand-grey"
                           />
                           <div className="min-w-0">
-                            <div className="font-extrabold text-brand-navy text-sm truncate">
+                            <div className="font-extrabold text-brand-navy text-sm break-words">
                               {prod.name}
                             </div>
                             <div className="text-brand-navy/60 mt-0.5">
@@ -2027,7 +2027,7 @@ export const AdminPage = () => {
                           className="w-20 h-auto max-h-20 rounded-xl object-contain bg-white shrink-0 border border-brand-grey"
                         />
                         <div className="min-w-0">
-                          <div className="font-extrabold text-brand-navy text-sm truncate">{serv.title}</div>
+                          <div className="font-extrabold text-brand-navy text-sm break-words">{serv.title}</div>
                           <div className="text-brand-navy/60 mt-0.5">
                             {serv.category} · {serv.duration} ·{' '}
                             {serv.originalPrice && serv.originalPrice > serv.price && (

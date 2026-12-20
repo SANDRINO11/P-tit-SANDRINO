@@ -1,7 +1,9 @@
 import {
   supabase,
+  isSupabaseConfigured,
   isSupabaseAvailable,
   ensureSupabaseReady,
+  formatSupabaseWriteError,
 } from './supabase';
 import type {
   BlogArticle,
@@ -54,18 +56,29 @@ function writeCache<T>(key: string, value: T, emit = false): void {
   if (emit) emitGrowthUpdate();
 }
 
-async function mirrorToSupabase(id: string, items: any[], adminEmail: string): Promise<void> {
+async function mirrorToSupabase(
+  id: string,
+  items: any[],
+  adminEmail: string,
+  options?: { strict?: boolean; label?: string }
+): Promise<void> {
   const ready = await ensureSupabaseReady(true);
-  if (!ready || !isSupabaseAvailable()) return;
-  try {
-    await supabase.from('payment_settings').upsert({
-      id,
-      settings: { items, initialized: true },
-      updated_at: new Date().toISOString(),
-      updated_by: adminEmail,
-    });
-  } catch {
-    // non-fatal
+  if (!ready || !isSupabaseAvailable()) {
+    if (options?.strict && isSupabaseConfigured) {
+      throw new Error(
+        formatSupabaseWriteError(new Error('Failed to fetch'), options.label || 'ces données')
+      );
+    }
+    return;
+  }
+  const { error } = await supabase.from('payment_settings').upsert({
+    id,
+    settings: { items, initialized: true },
+    updated_at: new Date().toISOString(),
+    updated_by: adminEmail,
+  });
+  if (error && options?.strict) {
+    throw new Error(formatSupabaseWriteError(error, options.label || 'ces données'));
   }
 }
 
@@ -197,8 +210,11 @@ export const growthFeaturesService = {
     }
     const updatedItem: ReviewItem = (json?.item as ReviewItem) || { ...(found as ReviewItem), status };
     const nextAll = base.map((r) => (r.id === id ? updatedItem : r));
+    await mirrorToSupabase(SUPABASE_IDS.reviews, nextAll, adminEmail, {
+      strict: true,
+      label: 'la mise à jour de cet avis',
+    });
     writeCache(LOCAL_KEYS.reviews, nextAll, true);
-    await mirrorToSupabase(SUPABASE_IDS.reviews, nextAll, adminEmail);
     return updatedItem;
   },
 
@@ -215,8 +231,11 @@ export const growthFeaturesService = {
       (await loadFromSupabase<ReviewItem>(SUPABASE_IDS.reviews)) ??
       readCache<ReviewItem[]>(LOCAL_KEYS.reviews, []);
     const nextAll = base.filter((r) => r.id !== id);
+    await mirrorToSupabase(SUPABASE_IDS.reviews, nextAll, adminEmail, {
+      strict: true,
+      label: 'la suppression de cet avis',
+    });
     writeCache(LOCAL_KEYS.reviews, nextAll, true);
-    await mirrorToSupabase(SUPABASE_IDS.reviews, nextAll, adminEmail);
   },
 
   // ── PROMO CODES ──────────────────────────────────────────────────────────
@@ -278,8 +297,11 @@ export const growthFeaturesService = {
     const nextAll = exists
       ? base.map((p) => (p.id === saved.id || p.code === saved.code ? saved : p))
       : [saved, ...base];
+    await mirrorToSupabase(SUPABASE_IDS.promos, nextAll, adminEmail, {
+      strict: true,
+      label: 'ce code promo',
+    });
     writeCache(LOCAL_KEYS.promos, nextAll, true);
-    await mirrorToSupabase(SUPABASE_IDS.promos, nextAll, adminEmail);
     return saved;
   },
 
@@ -296,8 +318,11 @@ export const growthFeaturesService = {
       (await loadFromSupabase<PromoCodeItem>(SUPABASE_IDS.promos)) ??
       readCache<PromoCodeItem[]>(LOCAL_KEYS.promos, []);
     const nextAll = base.filter((p) => p.id !== id);
+    await mirrorToSupabase(SUPABASE_IDS.promos, nextAll, adminEmail, {
+      strict: true,
+      label: 'la suppression de ce code promo',
+    });
     writeCache(LOCAL_KEYS.promos, nextAll, true);
-    await mirrorToSupabase(SUPABASE_IDS.promos, nextAll, adminEmail);
   },
 
   async validatePromoCode(
@@ -394,8 +419,11 @@ export const growthFeaturesService = {
     const nextAll = exists
       ? base.map((b) => (b.id === saved.id ? saved : b))
       : [saved, ...base];
+    await mirrorToSupabase(SUPABASE_IDS.bundles, nextAll, adminEmail, {
+      strict: true,
+      label: 'ce pack',
+    });
     writeCache(LOCAL_KEYS.bundles, nextAll, true);
-    await mirrorToSupabase(SUPABASE_IDS.bundles, nextAll, adminEmail);
     return saved;
   },
 
@@ -412,8 +440,11 @@ export const growthFeaturesService = {
       (await loadFromSupabase<ProductBundle>(SUPABASE_IDS.bundles)) ??
       readCache<ProductBundle[]>(LOCAL_KEYS.bundles, []);
     const nextAll = base.filter((b) => b.id !== id);
+    await mirrorToSupabase(SUPABASE_IDS.bundles, nextAll, adminEmail, {
+      strict: true,
+      label: 'la suppression de ce pack',
+    });
     writeCache(LOCAL_KEYS.bundles, nextAll, true);
-    await mirrorToSupabase(SUPABASE_IDS.bundles, nextAll, adminEmail);
   },
 
   // ── BLOG ─────────────────────────────────────────────────────────────────
@@ -465,8 +496,11 @@ export const growthFeaturesService = {
     const nextAll = exists
       ? base.map((a) => (a.id === saved.id ? saved : a))
       : [saved, ...base];
+    await mirrorToSupabase(SUPABASE_IDS.blog, nextAll, adminEmail, {
+      strict: true,
+      label: 'cet article de blog',
+    });
     writeCache(LOCAL_KEYS.blog, nextAll, true);
-    await mirrorToSupabase(SUPABASE_IDS.blog, nextAll, adminEmail);
     return saved;
   },
 
@@ -487,8 +521,11 @@ export const growthFeaturesService = {
       serverRemaining ??
       readCache<BlogArticle[]>(LOCAL_KEYS.blog, []);
     const nextAll = base.filter((a) => a.id !== id);
+    await mirrorToSupabase(SUPABASE_IDS.blog, nextAll, adminEmail, {
+      strict: true,
+      label: "la suppression de cet article de blog",
+    });
     writeCache(LOCAL_KEYS.blog, nextAll, true);
-    await mirrorToSupabase(SUPABASE_IDS.blog, nextAll, adminEmail);
   },
 
   // ── CERTIFICATES PDF ─────────────────────────────────────────────────────

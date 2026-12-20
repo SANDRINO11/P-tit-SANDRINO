@@ -69,18 +69,20 @@ export const BlogArticlePage = () => {
 
         <div className="bg-white rounded-3xl border border-brand-grey shadow-sm overflow-hidden">
           {article.coverImage && (
-            <img
-              src={resolveMediaUrl(article.coverImage)}
-              alt={article.title}
-              className="w-full h-64 sm:h-80 object-cover"
-            />
+            <div className="bg-white border-b border-brand-grey">
+              <img
+                src={resolveMediaUrl(article.coverImage)}
+                alt={article.title}
+                className="w-full h-auto max-h-[680px] object-contain mx-auto block bg-white"
+              />
+            </div>
           )}
           <div className="p-6 sm:p-10 space-y-6">
             <div className="space-y-3">
               <span className="text-[11px] font-black uppercase tracking-wider text-brand-green">
                 {article.category}
               </span>
-              <h1 className="text-2xl sm:text-4xl font-black text-brand-navy leading-tight">
+              <h1 className="text-2xl sm:text-4xl font-black text-brand-navy leading-tight break-words">
                 {article.title}
               </h1>
               <div className="flex flex-wrap items-center gap-4 text-xs text-brand-navy/55 pt-1">
@@ -103,7 +105,7 @@ export const BlogArticlePage = () => {
               </div>
             </div>
 
-            <div className="text-sm sm:text-base text-brand-navy/85 leading-relaxed whitespace-pre-wrap border-t border-brand-grey pt-6">
+            <div className="text-sm sm:text-base text-brand-navy/85 leading-relaxed whitespace-pre-wrap break-words border-t border-brand-grey pt-6">
               {article.content}
             </div>
 

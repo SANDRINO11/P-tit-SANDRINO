@@ -106,17 +106,17 @@ export const Blog = () => {
                   className="bg-white rounded-3xl border border-brand-grey overflow-hidden flex flex-col hover:border-brand-green/50 hover:shadow-lg transition-all"
                 >
                   {art.coverImage && (
-                    <Link to={`/blog/${encodeURIComponent(art.slug)}`} className="block bg-brand-grey/30">
+                    <Link to={`/blog/${encodeURIComponent(art.slug)}`} className="block bg-white border-b border-brand-grey/60">
                       <img
                         src={resolveMediaUrl(art.coverImage)}
                         alt={art.title}
                         loading="lazy"
-                        className="w-full h-48 object-cover"
+                        className="w-full h-auto max-h-[360px] object-contain mx-auto block bg-white"
                       />
                     </Link>
                   )}
-                  <div className="p-6 flex flex-col flex-1 justify-between gap-4">
-                    <div className="space-y-2.5">
+                  <div className="p-6 flex flex-col flex-1 justify-between gap-4 min-w-0">
+                    <div className="space-y-2.5 min-w-0">
                       <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-brand-navy/50">
                         <span className="text-brand-green">{art.category}</span>
                         <span>·</span>
@@ -126,11 +126,11 @@ export const Blog = () => {
                         </span>
                       </div>
                       <Link to={`/blog/${encodeURIComponent(art.slug)}`}>
-                        <h2 className="text-lg font-extrabold text-brand-navy leading-snug hover:text-brand-green transition-colors">
+                        <h2 className="text-lg font-extrabold text-brand-navy leading-snug hover:text-brand-green transition-colors break-words">
                           {art.title}
                         </h2>
                       </Link>
-                      <p className="text-xs sm:text-sm text-brand-navy/70 leading-relaxed">
+                      <p className="text-xs sm:text-sm text-brand-navy/70 leading-relaxed whitespace-pre-wrap break-words">
                         {art.excerpt}
                       </p>
                     </div>

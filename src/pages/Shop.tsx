@@ -124,29 +124,31 @@ export const Shop = () => {
                       key={pack.id}
                       className="rounded-3xl bg-white border-2 border-brand-green/40 overflow-hidden flex flex-col sm:flex-row shadow-sm"
                     >
-                      <img
-                        src={resolveMediaUrl(pack.image)}
-                        alt={pack.title}
-                        loading="lazy"
-                        className="w-full sm:w-44 h-44 sm:h-auto object-cover bg-brand-grey/30 shrink-0"
-                      />
-                      <div className="p-5 flex flex-col justify-between gap-3 flex-1">
-                        <div>
+                      <div className="w-full sm:w-52 bg-white border-b sm:border-b-0 sm:border-r border-brand-grey shrink-0 flex items-center justify-center">
+                        <img
+                          src={resolveMediaUrl(pack.image)}
+                          alt={pack.title}
+                          loading="lazy"
+                          className="w-full h-auto max-h-[320px] object-contain bg-white block"
+                        />
+                      </div>
+                      <div className="p-5 flex flex-col justify-between gap-3 flex-1 min-w-0">
+                        <div className="min-w-0">
                           <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-wider text-brand-green mb-1">
                             <span>Pack {pack.items.length} offres incluses</span>
                             {pct > 0 && (
                               <span className="text-red-600">-{pct}%</span>
                             )}
                           </div>
-                          <h3 className="text-base font-extrabold text-brand-navy">{pack.title}</h3>
+                          <h3 className="text-base font-extrabold text-brand-navy break-words">{pack.title}</h3>
                           {pack.description && (
-                            <p className="text-xs text-brand-navy/70 mt-1 whitespace-pre-wrap">
+                            <p className="text-xs text-brand-navy/70 mt-1 whitespace-pre-wrap break-words">
                               {pack.description}
                             </p>
                           )}
                           <ul className="mt-2 space-y-0.5 text-[11px] text-brand-navy/70">
                             {pack.items.map((it) => (
-                              <li key={`${it.type}-${it.id}`}>• {it.title}</li>
+                              <li key={`${it.type}-${it.id}`} className="break-words">• {it.title}</li>
                             ))}
                           </ul>
                         </div>
