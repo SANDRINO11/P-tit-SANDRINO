@@ -7821,7 +7821,7 @@ export async function createServerApp(): Promise<express.Express> {
     const vitePkg = ['vi', 'te'].join('');
     const { createServer: createViteServer } = await import(vitePkg);
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
     });
     app.use(vite.middlewares);
