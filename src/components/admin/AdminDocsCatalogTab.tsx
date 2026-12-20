@@ -68,6 +68,9 @@ import {
   Order,
   PaymentDeclaration,
   SubscriptionPlan,
+  formatCreditsCount,
+  formatDaysCount,
+  normalizeSubscriptionPlan,
 } from '../../types/sandrino';
 import {
   DOC_ICON_OPTIONS,
@@ -877,7 +880,10 @@ export const AdminDocsCatalogTab = ({
     if (!draft) return;
     setSavingPlanId(planId);
     try {
-      const saved = await subscriptionService.savePlan(draft, effectiveAdmin.email);
+      const saved = await subscriptionService.savePlan(
+        normalizeSubscriptionPlan(draft),
+        effectiveAdmin.email
+      );
       setDashboard((prev) =>
         prev
           ? {
@@ -886,6 +892,10 @@ export const AdminDocsCatalogTab = ({
             }
           : prev
       );
+      setDraftPlans((prev) => ({ ...prev, [saved.id]: { ...saved } }));
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('sandrino:credits-updated'));
+      }
       onNotifySuccess(`Formule « ${saved.name} » enregistrée.`);
       void loadAllDocsAdminData(true);
     } catch (err: any) {
@@ -908,25 +918,27 @@ export const AdminDocsCatalogTab = ({
       Date.now().toString(36).slice(-4);
     setSavingPlanId(slug);
     try {
+      const safeCredits = Math.max(1, Math.floor(Number(newPlan.credits) || 1));
+      const safeValidity = Math.max(1, Math.floor(Number(newPlan.validityDays) || 30));
       const created = await subscriptionService.savePlan(
-        {
+        normalizeSubscriptionPlan({
           id: slug,
           name: newPlan.name.trim(),
           price: Math.max(0, Number(newPlan.price) || 0),
-          credits: Math.max(1, Number(newPlan.credits) || 1),
-          validityDays: Math.max(1, Number(newPlan.validityDays) || 30),
+          credits: safeCredits,
+          validityDays: safeValidity,
           isSingleUse: false,
           isActive: true,
-          billingCycle: `${Math.max(1, Number(newPlan.validityDays) || 30)} jours`,
+          billingCycle: formatDaysCount(safeValidity),
           description: newPlan.description.trim() || 'Formule SANDRINO DOCS.',
           features: [
-            `${Math.max(1, Number(newPlan.credits) || 1)} créations de documents par IA`,
-            `Valable ${Math.max(1, Number(newPlan.validityDays) || 30)} jours`,
+            `${formatCreditsCount(safeCredits)} de ${safeCredits > 1 ? 'documents' : 'document'} par IA`,
+            `Valable ${formatDaysCount(safeValidity)} après activation`,
             'Édition et export PDF illimités',
           ],
           isHighlighted: newPlan.isHighlighted,
           sortOrder: (dashboard?.plans.length || 4) + 1,
-        },
+        }),
         effectiveAdmin.email
       );
       setDashboard((prev) =>
@@ -2226,30 +2238,88 @@ export const AdminDocsCatalogTab = ({
                         </label>
                       </div>
                       <div className="grid grid-cols-3 gap-2">
-                        <input
-                          type="number"
-                          min={0}
-                          value={draft.price}
-                          onChange={(e) =>
-                            setDraftPlans((prev) => ({
-                              ...prev,
-                              [plan.id]: { ...draft, price: Math.max(0, Number(e.target.value)) },
-                            }))
-                          }
-                          className="px-2.5 py-2 rounded-xl bg-white border border-brand-grey font-mono"
-                        />
-                        <input
-                          type="number"
-                          min={0}
-                          value={draft.credits}
-                          onChange={(e) =>
-                            setDraftPlans((prev) => ({
-                              ...prev,
-                              [plan.id]: { ...draft, credits: Math.max(0, Number(e.target.value)) },
-                            }))
-                          }
-                          className="px-2.5 py-2 rounded-xl bg-white border border-brand-grey font-mono"
-                        />
+                        <div>
+                          <label className="block font-bold text-brand-navy/60 mb-1">Prix (FCFA)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={draft.price}
+                            onChange={(e) =>
+                              setDraftPlans((prev) => ({
+                                ...prev,
+                                [plan.id]: { ...draft, price: Math.max(0, Number(e.target.value)) },
+                              }))
+                            }
+                            className="w-full px-2.5 py-2 rounded-xl bg-white border border-brand-grey font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-brand-navy/60 mb-1">Crédits</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={draft.credits}
+                            onChange={(e) =>
+                              setDraftPlans((prev) => ({
+                                ...prev,
+                                [plan.id]: { ...draft, credits: Math.max(0, Math.floor(Number(e.target.value))) },
+                              }))
+                            }
+                            className="w-full px-2.5 py-2 rounded-xl bg-white border border-brand-grey font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-brand-navy/60 mb-1">Validité (j)</label>
+                          <input
+                            type="number"
+                            min={1}
+                            disabled={Boolean(draft.isSingleUse)}
+                            value={draft.isSingleUse ? '' : draft.validityDays ?? 30}
+                            placeholder={draft.isSingleUse ? 'Unique' : '30'}
+                            onChange={(e) =>
+                              setDraftPlans((prev) => ({
+                                ...prev,
+                                [plan.id]: {
+                                  ...draft,
+                                  validityDays: Math.max(1, Math.floor(Number(e.target.value))),
+                                },
+                              }))
+                            }
+                            className="w-full px-2.5 py-2 rounded-xl bg-white border border-brand-grey font-mono disabled:bg-slate-100"
+                          />
+                        </div>
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={draft.description || ''}
+                        onChange={(e) =>
+                          setDraftPlans((prev) => ({
+                            ...prev,
+                            [plan.id]: { ...draft, description: e.target.value },
+                          }))
+                        }
+                        placeholder="Description affichée..."
+                        className="w-full px-2.5 py-2 rounded-xl bg-white border border-brand-grey text-brand-navy"
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="inline-flex items-center gap-1.5 text-brand-navy/70 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(draft.isSingleUse)}
+                            onChange={(e) =>
+                              setDraftPlans((prev) => ({
+                                ...prev,
+                                [plan.id]: {
+                                  ...draft,
+                                  isSingleUse: e.target.checked,
+                                  validityDays: e.target.checked ? null : draft.validityDays || 30,
+                                },
+                              }))
+                            }
+                            className="rounded text-brand-green"
+                          />
+                          Utilisation unique
+                        </label>
                         <Button
                           type="button"
                           variant="secondary"

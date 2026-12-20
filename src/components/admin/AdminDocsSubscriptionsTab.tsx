@@ -20,6 +20,9 @@ import {
   AdminDocsSubscriptionsOverview,
   MemberCreditAccount,
   SubscriptionPlan,
+  formatCreditsCount,
+  formatDaysCount,
+  normalizeSubscriptionPlan,
   sanitizeExternalPaymentUrl,
 } from '../../types/sandrino';
 import { subscriptionService } from '../../lib/subscriptionService';
@@ -112,7 +115,7 @@ export const AdminDocsSubscriptionsTab = ({
     setSavingPlanId(planId);
     try {
       const saved = await subscriptionService.savePlan(
-        { ...draft, externalPaymentUrl: safePayUrl },
+        normalizeSubscriptionPlan({ ...draft, externalPaymentUrl: safePayUrl }),
         adminUser.email
       );
       setOverview((prev) =>
@@ -123,9 +126,13 @@ export const AdminDocsSubscriptionsTab = ({
             }
           : prev
       );
+      setDraftPlans((prev) => ({ ...prev, [saved.id]: { ...saved } }));
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('sandrino:credits-updated'));
+      }
       void adminService
         .logAudit({
-          action: `Formule SANDRINO DOCS mise à jour : ${saved.name} (${saved.price} FCFA, ${saved.credits} crédits)`,
+          action: `Formule SANDRINO DOCS mise à jour : ${saved.name} (${saved.price} FCFA, ${saved.credits} crédit${saved.credits > 1 ? 's' : ''})`,
           target_type: 'subscription',
           target_id: saved.id,
           admin_id: adminUser.id,
@@ -194,28 +201,30 @@ export const AdminDocsSubscriptionsTab = ({
 
     setSavingPlanId(slug);
     try {
+      const safeCredits = Math.max(1, Math.floor(Number(newPlan.credits) || 1));
+      const safeValidity = Math.max(1, Math.floor(Number(newPlan.validityDays) || 30));
       const created = await subscriptionService.savePlan(
-        {
+        normalizeSubscriptionPlan({
           id: slug,
           name: newPlan.name.trim(),
           price: Math.max(0, Number(newPlan.price) || 0),
-          credits: Math.max(1, Number(newPlan.credits) || 1),
-          validityDays: Math.max(1, Number(newPlan.validityDays) || 30),
+          credits: safeCredits,
+          validityDays: safeValidity,
           isSingleUse: false,
           isActive: true,
-          billingCycle: `${Math.max(1, Number(newPlan.validityDays) || 30)} jours`,
+          billingCycle: formatDaysCount(safeValidity),
           description:
             newPlan.description.trim() ||
             'Formule de crédits personnalisée SANDRINO DOCS.',
           features: [
-            `${Math.max(1, Number(newPlan.credits) || 1)} créations de documents par IA`,
-            `Valable ${Math.max(1, Number(newPlan.validityDays) || 30)} jours après activation`,
+            `${formatCreditsCount(safeCredits)} de ${safeCredits > 1 ? 'documents' : 'document'} par IA`,
+            `Valable ${formatDaysCount(safeValidity)} après activation`,
             'Édition, personnalisation et export PDF illimités',
           ],
           isHighlighted: newPlan.isHighlighted,
           sortOrder: (overview?.plans.length || 4) + 1,
           externalPaymentUrl: safeNewPayUrl,
-        },
+        }),
         adminUser.email
       );
       setOverview((prev) =>
@@ -662,6 +671,37 @@ export const AdminDocsSubscriptionsTab = ({
                     </div>
                   </div>
 
+                  <div className="space-y-3">
+                    <div>
+                      <label className="font-bold text-brand-navy/65 block mb-1">Description affichée</label>
+                      <textarea
+                        rows={2}
+                        value={draft.description || ''}
+                        onChange={(e) =>
+                          handlePlanFieldChange(plan.id, { description: e.target.value })
+                        }
+                        placeholder="Décrivez brièvement cette formule..."
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-brand-grey text-brand-navy"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="font-bold text-brand-navy/65 block mb-1">
+                        Points inclus (1 ligne = 1 point — les lignes crédits/validité sont accordées automatiquement)
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={(draft.features || []).join('\n')}
+                        onChange={(e) =>
+                          handlePlanFieldChange(plan.id, {
+                            features: e.target.value.split('\n'),
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-brand-grey text-brand-navy"
+                      />
+                    </div>
+                  </div>
+
                   {(draft.id !== 'free' || draft.price > 0 || draft.externalPaymentUrl) && (
                     <div>
                       <label className="font-bold text-brand-navy/70 flex items-center gap-1.5 mb-1">
@@ -683,17 +723,33 @@ export const AdminDocsSubscriptionsTab = ({
                   )}
 
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <label className="inline-flex items-center gap-2 text-brand-navy/75 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(draft.isHighlighted)}
-                        onChange={(e) =>
-                          handlePlanFieldChange(plan.id, { isHighlighted: e.target.checked })
-                        }
-                        className="rounded text-brand-green"
-                      />
-                      Mettre en avant
-                    </label>
+                    <div className="flex flex-wrap items-center gap-4">
+                      <label className="inline-flex items-center gap-2 text-brand-navy/75 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(draft.isSingleUse)}
+                          onChange={(e) =>
+                            handlePlanFieldChange(plan.id, {
+                              isSingleUse: e.target.checked,
+                              validityDays: e.target.checked ? null : draft.validityDays || 30,
+                            })
+                          }
+                          className="rounded text-brand-green"
+                        />
+                        Utilisation unique
+                      </label>
+                      <label className="inline-flex items-center gap-2 text-brand-navy/75 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(draft.isHighlighted)}
+                          onChange={(e) =>
+                            handlePlanFieldChange(plan.id, { isHighlighted: e.target.checked })
+                          }
+                          className="rounded text-brand-green"
+                        />
+                        Mettre en avant
+                      </label>
+                    </div>
 
                     <div className="flex items-center gap-2">
                       {plan.id !== 'free' && (

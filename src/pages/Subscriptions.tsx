@@ -25,6 +25,9 @@ import {
   MemberCreditSummary,
   MemberLoyaltyDiscount,
   SubscriptionPlan,
+  formatCreditsCount,
+  formatPlanValidityLabel,
+  normalizeSubscriptionPlanFeatures,
   sanitizeExternalPaymentUrl,
 } from '../types/sandrino';
 import { Button } from '../components/ui/Button';
@@ -68,6 +71,9 @@ export const Subscriptions = () => {
     load();
 
     const onUpdated = () => {
+      subscriptionService
+        .getAllPlans(false)
+        .then((plansList) => active && setPlans(plansList.filter((p) => p.isActive !== false)));
       if (user) {
         subscriptionService
           .getMemberCreditSummary(
@@ -91,12 +97,7 @@ export const Subscriptions = () => {
     };
   }, [user?.id, profile?.full_name]);
 
-  const formatValidity = (plan: SubscriptionPlan) => {
-    if (plan.isSingleUse || !plan.validityDays) {
-      return 'Une seule utilisation';
-    }
-    return `Valable ${plan.validityDays} jours après activation`;
-  };
+  const formatValidity = (plan: SubscriptionPlan) => formatPlanValidityLabel(plan);
 
   return (
     <>
@@ -359,8 +360,7 @@ export const Subscriptions = () => {
                             }`}
                           >
                             <Coins size={14} />
-                            {plan.credits} création{plan.credits > 1 ? 's' : ''} incluse
-                            {plan.credits > 1 ? 's' : ''}
+                            {formatCreditsCount(plan.credits)} incluse{plan.credits > 1 ? 's' : ''}
                           </span>
                           <span
                             className={`inline-flex items-center gap-1.5 ${
@@ -374,8 +374,8 @@ export const Subscriptions = () => {
                       </div>
 
                       <ul className="space-y-2.5 text-xs">
-                        {plan.features.map((feat) => (
-                          <li key={feat} className="flex items-start gap-2">
+                        {normalizeSubscriptionPlanFeatures(plan).map((feat, featIdx) => (
+                          <li key={`${plan.id}-feat-${featIdx}`} className="flex items-start gap-2">
                             <CheckCircle2
                               size={15}
                               className="text-brand-green shrink-0 mt-0.5"

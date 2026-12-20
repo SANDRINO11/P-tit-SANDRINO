@@ -452,6 +452,91 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   supportEmail: 'contact@sandrino.tg',
 };
 
+export function formatCreditsCount(credits: number): string {
+  const n = Math.max(0, Math.floor(Number(credits) || 0));
+  return `${n} création${n > 1 ? 's' : ''}`;
+}
+
+export function formatDaysCount(days: number): string {
+  const n = Math.max(1, Math.floor(Number(days) || 1));
+  return `${n} jour${n > 1 ? 's' : ''}`;
+}
+
+export function formatPlanValidityLabel(
+  plan: Pick<SubscriptionPlan, 'validityDays' | 'isSingleUse'>
+): string {
+  if (plan.isSingleUse || !plan.validityDays || plan.validityDays <= 0) {
+    return 'Une seule utilisation';
+  }
+  return `Valable ${formatDaysCount(plan.validityDays)} après activation`;
+}
+
+export function normalizeSubscriptionPlanFeatures(
+  plan: Pick<SubscriptionPlan, 'credits' | 'validityDays' | 'isSingleUse' | 'features'>
+): string[] {
+  const credits = Math.max(0, Math.floor(Number(plan.credits) || 0));
+  const rawFeatures = Array.isArray(plan.features) ? plan.features : [];
+  const docWord = credits > 1 ? 'documents' : 'document';
+
+  return rawFeatures.map((line) => {
+    const trimmed = String(line || '').trim();
+    if (!trimmed) return trimmed;
+
+    // Auto-sync generated credit bullet lines to match plan.credits with proper French grammar
+    if (/^\d+\s+cr[ée]ations?(?:\s+de\s+documents?)?\s+par\s+IA$/i.test(trimmed)) {
+      return `${formatCreditsCount(credits)} de ${docWord} par IA`;
+    }
+    if (/^\d+\s+cr[ée]ations?\s+de\s+documents?\s+inclus(?:e|es)?$/i.test(trimmed)) {
+      return `${formatCreditsCount(credits)} de ${docWord} incluse${credits > 1 ? 's' : ''}`;
+    }
+    if (/^\d+\s+cr[ée]ations?\s+inclus(?:e|es)?$/i.test(trimmed)) {
+      return `${formatCreditsCount(credits)} incluse${credits > 1 ? 's' : ''}`;
+    }
+    if (/^\d+\s+cr[ée]dits?(?:\s+inclus)?$/i.test(trimmed)) {
+      return `${credits} crédit${credits > 1 ? 's' : ''} inclus`;
+    }
+
+    // Auto-sync generated validity bullet lines to match plan.validityDays / isSingleUse
+    if (/^Valable\s+\d+\s+jours?(?:\s+apr[èe]s\s+activation)?$/i.test(trimmed)) {
+      return formatPlanValidityLabel(plan);
+    }
+
+    // Fix any stray singular/plural mistakes inside custom lines
+    return trimmed
+      .replace(/\b1\s+cr[ée]ations\b/gi, '1 création')
+      .replace(/\b1\s+cr[ée]dits\b/gi, '1 crédit')
+      .replace(/\b1\s+jours\b/gi, '1 jour')
+      .replace(/\b1\s+documents\b/gi, '1 document');
+  }).filter(Boolean);
+}
+
+export function normalizeSubscriptionPlan(plan: SubscriptionPlan): SubscriptionPlan {
+  const isSingleUse = Boolean(plan.isSingleUse);
+  const validityDays =
+    isSingleUse || plan.validityDays === null || plan.validityDays === undefined
+      ? null
+      : Math.max(1, Math.floor(Number(plan.validityDays) || 1));
+  const credits = Math.max(0, Math.floor(Number(plan.credits) || 0));
+  const billingCycle = isSingleUse || !validityDays
+    ? 'Une seule utilisation'
+    : formatDaysCount(validityDays);
+
+  return {
+    ...plan,
+    price: Math.max(0, Number(plan.price) || 0),
+    credits,
+    validityDays,
+    isSingleUse: isSingleUse || validityDays === null,
+    billingCycle,
+    features: normalizeSubscriptionPlanFeatures({
+      credits,
+      validityDays,
+      isSingleUse: isSingleUse || validityDays === null,
+      features: plan.features,
+    }),
+  };
+}
+
 export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
   {
     id: 'free',

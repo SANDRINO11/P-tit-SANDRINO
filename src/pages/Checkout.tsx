@@ -37,6 +37,8 @@ import {
   PromoCodeItem,
   Service,
   SubscriptionPlan,
+  formatCreditsCount,
+  formatDaysCount,
   sanitizeExternalPaymentUrl,
 } from '../types/sandrino';
 import { resolveMediaUrl } from '../lib/mediaAssets';
@@ -193,8 +195,10 @@ export const Checkout = () => {
                 type: 'subscription',
                 price: foundPlan.price,
                 quantity: 1,
-                format: `${foundPlan.credits} créations · ${
-                  foundPlan.validityDays ? `${foundPlan.validityDays} jours` : 'Une seule utilisation'
+                format: `${formatCreditsCount(foundPlan.credits)} · ${
+                  foundPlan.isSingleUse || !foundPlan.validityDays
+                    ? 'Une seule utilisation'
+                    : formatDaysCount(foundPlan.validityDays)
                 }`,
               });
               setAmountPaid(String(discountedPrice));

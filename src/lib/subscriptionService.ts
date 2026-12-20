@@ -19,6 +19,7 @@ import {
   SUBSCRIPTION_PLANS,
   SubscriptionPlan,
   UserSubscription,
+  normalizeSubscriptionPlan,
   sanitizeExternalPaymentUrl,
 } from '../types/sandrino';
 import {
@@ -62,7 +63,7 @@ function dispatchCreditsUpdated(): void {
 }
 
 function mapPlanRow(row: any, extraPlanLinks?: Record<string, string>): SubscriptionPlan {
-  return {
+  return normalizeSubscriptionPlan({
     id: row.id,
     name: row.name,
     price: Number(row.price) || 0,
@@ -81,7 +82,7 @@ function mapPlanRow(row: any, extraPlanLinks?: Record<string, string>): Subscrip
     externalPaymentUrl: sanitizeExternalPaymentUrl(
       row.external_payment_url || extraPlanLinks?.[row.id]
     ),
-  };
+  });
 }
 
 function mapAccountRow(row: any): MemberCreditAccount {
@@ -490,10 +491,10 @@ export const subscriptionService = {
   },
 
   async savePlan(plan: SubscriptionPlan, adminEmail: string): Promise<SubscriptionPlan> {
-    const cleanPlan: SubscriptionPlan = {
+    const cleanPlan: SubscriptionPlan = normalizeSubscriptionPlan({
       ...plan,
       externalPaymentUrl: sanitizeExternalPaymentUrl(plan.externalPaymentUrl),
-    };
+    });
     const ready = await ensureSupabaseReady(true);
 
     if (isSupabaseConfigured) {

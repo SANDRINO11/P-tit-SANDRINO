@@ -11,6 +11,7 @@ import {
   PendingSubscriptionOrder,
   SUBSCRIPTION_PLANS,
   SubscriptionPlan,
+  normalizeSubscriptionPlan,
   sanitizeExternalPaymentUrl,
 } from '../src/types/sandrino.js';
 
@@ -34,17 +35,20 @@ function mergeDefaultPlans(existing: SubscriptionPlan[]): SubscriptionPlan[] {
   for (const saved of existing) {
     if (!saved || !saved.id) continue;
     const def = byId.get(saved.id);
-    byId.set(saved.id, {
-      ...(def || {}),
-      ...saved,
-      credits: typeof saved.credits === 'number' ? saved.credits : def?.credits ?? 1,
-      validityDays:
-        saved.validityDays === null || typeof saved.validityDays === 'number'
-          ? saved.validityDays
-          : def?.validityDays ?? 30,
-      isActive: typeof saved.isActive === 'boolean' ? saved.isActive : true,
-      features: Array.isArray(saved.features) ? saved.features : def?.features || [],
-    });
+    byId.set(
+      saved.id,
+      normalizeSubscriptionPlan({
+        ...(def || {}),
+        ...saved,
+        credits: typeof saved.credits === 'number' ? saved.credits : def?.credits ?? 1,
+        validityDays:
+          saved.validityDays === null || typeof saved.validityDays === 'number'
+            ? saved.validityDays
+            : def?.validityDays ?? 30,
+        isActive: typeof saved.isActive === 'boolean' ? saved.isActive : true,
+        features: Array.isArray(saved.features) ? saved.features : def?.features || [],
+      })
+    );
   }
   return Array.from(byId.values()).sort(
     (a, b) => (a.sortOrder || 99) - (b.sortOrder || 99)
@@ -429,7 +433,7 @@ export function upsertPlan(planInput: Partial<SubscriptionPlan> & { id: string; 
       ? null
       : Math.max(1, Number(planInput.validityDays ?? existing?.validityDays ?? 30));
 
-  const nextPlan: SubscriptionPlan = {
+  const nextPlan: SubscriptionPlan = normalizeSubscriptionPlan({
     id: planInput.id.trim(),
     name: planInput.name.trim(),
     price: Math.max(0, Number(planInput.price ?? existing?.price ?? 0)),
@@ -437,9 +441,7 @@ export function upsertPlan(planInput: Partial<SubscriptionPlan> & { id: string; 
     validityDays,
     isSingleUse: Boolean(planInput.isSingleUse ?? (validityDays === null)),
     isActive: typeof planInput.isActive === 'boolean' ? planInput.isActive : existing?.isActive ?? true,
-    billingCycle:
-      planInput.billingCycle?.trim() ||
-      (validityDays === null ? 'Une seule utilisation' : `${validityDays} jours`),
+    billingCycle: planInput.billingCycle?.trim() || '',
     description:
       planInput.description !== undefined
         ? planInput.description.trim()
@@ -456,7 +458,7 @@ export function upsertPlan(planInput: Partial<SubscriptionPlan> & { id: string; 
       planInput.externalPaymentUrl !== undefined
         ? sanitizeExternalPaymentUrl(planInput.externalPaymentUrl)
         : sanitizeExternalPaymentUrl(existing?.externalPaymentUrl),
-  };
+  });
 
   store.plans = existing
     ? store.plans.map((p) => (p.id === nextPlan.id ? nextPlan : p))
