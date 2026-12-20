@@ -1,6 +1,5 @@
 import { Link } from 'react-router-dom';
 import { Logo } from '../common/Logo';
-import { PWAInstallButton } from '../common/PWAInstallButton';
 
 export const Footer = () => {
   const currentYear = new Date().getFullYear();
@@ -49,8 +48,6 @@ export const Footer = () => {
                 </svg>
                 <span>Suivre sur Facebook</span>
               </a>
-
-              <PWAInstallButton variant="footer" />
             </div>
           </div>
 
