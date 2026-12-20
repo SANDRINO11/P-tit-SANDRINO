@@ -22,6 +22,10 @@ import { Button } from '../components/ui/Button';
 import heroStudioBg from '../assets/images/hero_sandrino_studio_1795209856367.jpg';
 import webDevDomainImg from '../assets/images/domain_web_dev_workspace_1795209856598.jpg';
 import sandrinoDocsImg from '../assets/images/sandrino_docs_illustration_1795339220389.jpg';
+import avatarEmile from '../assets/images/testimonial_emile_1797755655115.jpg';
+import avatarNadine from '../assets/images/testimonial_nadine_1797755653026.jpg';
+import avatarYoussef from '../assets/images/testimonial_youssef_1797755654668.jpg';
+import avatarMireille from '../assets/images/testimonial_mireille_1797755654155.jpg';
 
 const methodSteps = [
   {
@@ -100,40 +104,44 @@ const otherDomains = [
 
 const testimonials = [
   {
-    name: 'Kodjo Agbessi',
-    role: 'Fondateur de TogoFresh Market · Lomé',
+    name: 'Émile Kossi Akpovi',
+    role: 'Gérant d’atelier e-commerce · Lomé',
     category: 'Développement Web',
-    initials: 'KA',
+    photo: avatarEmile,
+    initials: 'EA',
     avatarBg: 'bg-brand-navy text-white',
     quote:
-      'Pétit SANDRINO a conçu notre boutique en ligne de A à Z avec paiement Mobile Money intégré. En moins de deux semaines, nos clients commandaient déjà directement depuis leur téléphone.',
+      'Avant de travailler avec SANDRINO, je gérais toutes mes commandes à la main sur WhatsApp et j’en perdais chaque semaine. Aujourd’hui mon site tourne avec paiement Mobile Money et mes clients reçoivent leur confirmation en quelques minutes.',
   },
   {
-    name: 'Afiwa Mensah',
-    role: 'Entrepreneure & Formatrice · Kara',
+    name: 'Nadine Houngbédji',
+    role: 'Créatrice de contenus & Formatrice · Cotonou',
     category: 'Boutique Numérique',
-    initials: 'AM',
+    photo: avatarNadine,
+    initials: 'NH',
     avatarBg: 'bg-brand-green text-white',
     quote:
-      'J’ai commandé un guide sur la stratégie entrepreneuriale via T-Money. La validation a été rapide et le contenu m’a donné une feuille de route claire que j’applique encore aujourd’hui.',
+      'J’avais besoin d’un plan clair pour structurer et vendre mon premier guide pratique. Les modèles achetés sur la boutique m’ont fait gagner des semaines de préparation et j’ai réalisé mes premières ventes dès le week-end de lancement.',
   },
   {
-    name: 'Rachid Ouro-Agoro',
-    role: 'Consultant Indépendant · Sokodé',
-    category: 'Accompagnement',
-    initials: 'RO',
+    name: 'Youssef Diallo',
+    role: 'Consultant indépendant · Abidjan',
+    category: 'SANDRINO DOCS',
+    photo: avatarYoussef,
+    initials: 'YD',
     avatarBg: 'bg-blue-600 text-white',
     quote:
-      'Un accompagnement sérieux, réactif sur WhatsApp et axé sur les résultats concrets. Chaque séance m’a aidé à structurer mon offre et à fixer des tarifs rentables.',
+      'Je perds beaucoup moins de temps sur mes devis, propositions et dossiers clients depuis que j’utilise SANDRINO DOCS. La structure reste fidèle à mes consignes et le rendu PDF est prêt à envoyer sans retouche lourde.',
   },
   {
-    name: 'Clarisse Dossou',
-    role: 'Étudiante en Gestion · Lomé',
-    category: 'Développement Personnel',
-    initials: 'CD',
+    name: 'Mireille Tchalla',
+    role: 'Étudiante en design & Freelance · Kara',
+    category: 'Accompagnement',
+    photo: avatarMireille,
+    initials: 'MT',
     avatarBg: 'bg-amber-600 text-white',
     quote:
-      'Les ressources de SANDRINO m’ont aidée à retrouver une vraie discipline au quotidien et à lancer mon premier projet digital pendant mes études sans me sentir dépassée.',
+      'Je doutais beaucoup sur la façon de fixer mes tarifs et de décrocher mes premiers clients sérieux. Le suivi étape par étape m’a permis de clarifier mes offres et d’encaisser mes deux premières missions pendant mon semestre.',
   },
 ];
 
@@ -484,8 +492,8 @@ export const Home = () => {
                         <Star key={starIdx} size={16} className="fill-amber-400 text-amber-400" />
                       ))}
                     </div>
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-brand-green bg-brand-green/10 px-3 py-1 rounded-full">
-                      <CheckCircle2 size={13} />
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-green">
+                      <CheckCircle2 size={13} aria-hidden="true" />
                       {item.category}
                     </span>
                   </div>
@@ -500,13 +508,24 @@ export const Home = () => {
 
                 <div className="pt-5 border-t border-brand-grey flex items-center gap-4">
                   <div
-                    className={`h-11 w-11 rounded-2xl flex items-center justify-center text-sm font-black shrink-0 ${item.avatarBg}`}
+                    className={`relative h-12 w-12 rounded-full overflow-hidden flex items-center justify-center text-sm font-black shrink-0 ring-2 ring-white shadow-sm ${item.avatarBg}`}
                   >
-                    {item.initials}
+                    <span aria-hidden="true">{item.initials}</span>
+                    <img
+                      src={item.photo}
+                      alt={`Photo de profil de ${item.name}`}
+                      referrerPolicy="no-referrer"
+                      loading="lazy"
+                      decoding="async"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                      className="absolute inset-0 h-full w-full object-cover object-top"
+                    />
                   </div>
-                  <div>
-                    <p className="text-sm font-extrabold text-brand-navy">{item.name}</p>
-                    <p className="text-xs text-brand-navy/60 font-medium">{item.role}</p>
+                  <div className="min-w-0">
+                    <p className="text-sm font-extrabold text-brand-navy truncate">{item.name}</p>
+                    <p className="text-xs text-brand-navy/60 font-medium truncate">{item.role}</p>
                   </div>
                 </div>
               </motion.div>
