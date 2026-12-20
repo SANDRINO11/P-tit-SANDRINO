@@ -589,12 +589,30 @@ export const subscriptionService = {
       }
 
       try {
+        await fetch(
+          `/api/admin/subscription-plans/${encodeURIComponent(planId)}?adminEmail=${encodeURIComponent(adminEmail)}`,
+          { method: 'DELETE' }
+        );
+      } catch {
+        // non-fatal
+      }
+
+      try {
         const allRemote = await this.getAllPlans(true, adminEmail);
         writeLocalPlans(allRemote.filter((p) => p.isActive !== false));
         return;
       } catch {
         // fallback below
       }
+    }
+
+    try {
+      await fetch(
+        `/api/admin/subscription-plans/${encodeURIComponent(planId)}?adminEmail=${encodeURIComponent(adminEmail)}`,
+        { method: 'DELETE' }
+      );
+    } catch {
+      // non-fatal
     }
 
     const updated = readLocalPlans().filter((p) => p.id !== planId);

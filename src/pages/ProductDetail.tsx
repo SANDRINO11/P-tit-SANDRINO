@@ -22,21 +22,31 @@ export const ProductDetail = () => {
   const { isFavorite, toggleFavorite, isInCart, addToCart, openDrawer } = useShopCart();
 
   useEffect(() => {
-    const load = async () => {
+    let active = true;
+    const load = async (silent = false) => {
       if (!id) {
-        setLoading(false);
+        if (active) setLoading(false);
         return;
       }
-      setLoading(true);
+      if (!silent) setLoading(true);
       try {
         const found = await productService.getProductById(id);
+        if (!active) return;
         setProduct(found);
-        setActiveImageIndex(0);
+        if (!silent) setActiveImageIndex(0);
       } finally {
-        setLoading(false);
+        if (active && !silent) setLoading(false);
       }
     };
-    load();
+    const onSync = () => void load(true);
+    void load(false);
+    window.addEventListener('sandrino:catalog-updated', onSync);
+    window.addEventListener('storage', onSync);
+    return () => {
+      active = false;
+      window.removeEventListener('sandrino:catalog-updated', onSync);
+      window.removeEventListener('storage', onSync);
+    };
   }, [id]);
 
   const galleryImages = useMemo(() => {

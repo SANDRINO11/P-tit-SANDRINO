@@ -14,16 +14,23 @@ export const Blog = () => {
 
   useEffect(() => {
     let active = true;
-    growthFeaturesService
-      .listBlogArticles(false)
-      .then((list) => {
-        if (active) setArticles(list);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    const load = () => {
+      growthFeaturesService
+        .listBlogArticles(false)
+        .then((list) => {
+          if (active) setArticles(list);
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    };
+    load();
+    window.addEventListener('sandrino:growth-updated', load);
+    window.addEventListener('storage', load);
     return () => {
       active = false;
+      window.removeEventListener('sandrino:growth-updated', load);
+      window.removeEventListener('storage', load);
     };
   }, []);
 

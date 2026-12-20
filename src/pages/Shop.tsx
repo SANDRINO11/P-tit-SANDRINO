@@ -35,13 +35,22 @@ export const Shop = () => {
     const handleSync = () => {
       if (active) setProducts(productService.getLocalProductsSync());
     };
+    const handleGrowthSync = () => {
+      growthFeaturesService.listBundles(false).then((list) => {
+        if (active) setBundles(list);
+      });
+    };
     refresh();
     window.addEventListener('sandrino:catalog-updated', handleSync);
+    window.addEventListener('sandrino:growth-updated', handleGrowthSync);
     window.addEventListener('storage', handleSync);
+    window.addEventListener('storage', handleGrowthSync);
     return () => {
       active = false;
       window.removeEventListener('sandrino:catalog-updated', handleSync);
+      window.removeEventListener('sandrino:growth-updated', handleGrowthSync);
       window.removeEventListener('storage', handleSync);
+      window.removeEventListener('storage', handleGrowthSync);
     };
   }, []);
 

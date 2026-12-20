@@ -208,7 +208,7 @@ export const serviceService = {
       const res = await fetch('/api/services', { cache: 'no-store' });
       if (res.ok) {
         const json = await res.json();
-        if (Array.isArray(json?.items) && json.items.length > 0) {
+        if (Array.isArray(json?.items)) {
           writeLocalServices(json.items);
           return json.items as Service[];
         }

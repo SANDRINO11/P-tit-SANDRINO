@@ -702,7 +702,7 @@ export const productService = {
       const res = await fetch('/api/products', { cache: 'no-store' });
       if (res.ok) {
         const json = await res.json();
-        if (Array.isArray(json?.items) && json.items.length > 0) {
+        if (Array.isArray(json?.items)) {
           const normalized = (json.items as Product[]).map(normalizeProductMediaFields);
           writeLocalProducts(normalized);
           return normalized;

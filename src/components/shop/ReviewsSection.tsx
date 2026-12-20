@@ -23,17 +23,24 @@ export const ReviewsSection: React.FC<ReviewsSectionProps> = ({ targetType, targ
 
   useEffect(() => {
     let active = true;
+    const load = () => {
+      growthFeaturesService
+        .listReviews({ targetType, targetId })
+        .then((list) => {
+          if (active) setReviews(list);
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    };
     setLoading(true);
-    growthFeaturesService
-      .listReviews({ targetType, targetId })
-      .then((list) => {
-        if (active) setReviews(list);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    load();
+    window.addEventListener('sandrino:growth-updated', load);
+    window.addEventListener('storage', load);
     return () => {
       active = false;
+      window.removeEventListener('sandrino:growth-updated', load);
+      window.removeEventListener('storage', load);
     };
   }, [targetType, targetId]);
 

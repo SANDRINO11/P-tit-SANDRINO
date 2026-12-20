@@ -13,21 +13,28 @@ export const BlogArticlePage = () => {
 
   useEffect(() => {
     let active = true;
-    growthFeaturesService
-      .listBlogArticles(false)
-      .then((list) => {
-        if (!active) return;
-        const found = list.find((a) => a.slug === slug || a.id === slug) || null;
-        setArticle(found);
-        if (found) {
-          document.title = `${found.title} | Blog SANDRINO`;
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    const load = () => {
+      growthFeaturesService
+        .listBlogArticles(false)
+        .then((list) => {
+          if (!active) return;
+          const found = list.find((a) => a.slug === slug || a.id === slug) || null;
+          setArticle(found);
+          if (found) {
+            document.title = `${found.title} | Blog SANDRINO`;
+          }
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    };
+    load();
+    window.addEventListener('sandrino:growth-updated', load);
+    window.addEventListener('storage', load);
     return () => {
       active = false;
+      window.removeEventListener('sandrino:growth-updated', load);
+      window.removeEventListener('storage', load);
     };
   }, [slug]);
 

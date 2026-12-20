@@ -103,6 +103,7 @@ import {
   setMemberSubscriptionStatusByAdmin,
   syncAuthoritativeSupabaseCreditAccount,
   upsertPlan,
+  deletePlan,
 } from './server/docsCreditsEngine.js';
 import {
   addServerMemberNotification,
@@ -1146,7 +1147,7 @@ export async function createServerApp(): Promise<express.Express> {
       comment: String(comment),
       verifiedPurchase: Boolean(verifiedPurchase),
     });
-    res.json({ ok: true, item });
+    res.json({ ok: true, item, allItems: listReviews({ includeHidden: true }) });
   });
 
   app.patch('/api/reviews/:id', (req, res) => {
@@ -1161,7 +1162,7 @@ export async function createServerApp(): Promise<express.Express> {
       res.status(404).json({ ok: false, error: 'Avis introuvable.' });
       return;
     }
-    res.json({ ok: true, item: updated });
+    res.json({ ok: true, item: updated, allItems: listReviews({ includeHidden: true }) });
   });
 
   app.delete('/api/reviews/:id', (req, res) => {
@@ -1171,7 +1172,7 @@ export async function createServerApp(): Promise<express.Express> {
       return;
     }
     deleteReview(req.params.id);
-    res.json({ ok: true });
+    res.json({ ok: true, allItems: listReviews({ includeHidden: true }) });
   });
 
   // ── Codes promo & ventes flash ─────────────────────────────────────────────
@@ -4242,6 +4243,28 @@ export async function createServerApp(): Promise<express.Express> {
       details: `${saved.price} FCFA · ${saved.credits} crédits · ${saved.isActive ? 'Active' : 'Désactivée'}`,
     });
     res.json({ ok: true, plan: saved, plans: getPlans(true) });
+  });
+
+  app.delete('/api/admin/subscription-plans/:id', (req, res) => {
+    const adminEmail = String(req.query?.adminEmail || '').trim().toLowerCase();
+    if (adminEmail !== 'petitsandrino1@gmail.com') {
+      res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+      return;
+    }
+    const planId = String(req.params.id || '').trim();
+    if (!planId || planId === 'free') {
+      res.status(400).json({ ok: false, error: 'La formule gratuite par défaut ne peut pas être supprimée.' });
+      return;
+    }
+    deletePlan(planId);
+    recordAdminDocsAction({
+      adminEmail,
+      category: 'subscription',
+      action: `Formule supprimée : ${planId}`,
+      targetId: planId,
+      targetLabel: planId,
+    });
+    res.json({ ok: true, plans: getPlans(true) });
   });
 
   // Admin: Vue d'ensemble abonnements & crédits

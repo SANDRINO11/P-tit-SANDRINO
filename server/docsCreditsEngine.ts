@@ -465,6 +465,18 @@ export function upsertPlan(planInput: Partial<SubscriptionPlan> & { id: string; 
   return nextPlan;
 }
 
+export function deletePlan(planId: string): boolean {
+  const cleanId = String(planId || '').trim();
+  if (!cleanId || cleanId === 'free') return false;
+  const before = store.plans.length;
+  store.plans = store.plans.filter((p) => p.id !== cleanId);
+  if (store.plans.length !== before) {
+    writeStore(store);
+    return true;
+  }
+  return false;
+}
+
 export function registerPendingSubscriptionOrder(params: {
   orderId: string;
   orderNumber: string;

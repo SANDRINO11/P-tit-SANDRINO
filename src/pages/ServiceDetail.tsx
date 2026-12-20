@@ -41,14 +41,16 @@ export const ServiceDetail = () => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const load = async () => {
+    let active = true;
+    const load = async (silent = false) => {
       if (!id) {
-        setLoading(false);
+        if (active) setLoading(false);
         return;
       }
-      setLoading(true);
+      if (!silent) setLoading(true);
       try {
         const found = await serviceService.getServiceById(id);
+        if (!active) return;
         setService(found);
         if (found && user) {
           const orders = await deliveryService.getMemberOrders(user.id);
@@ -57,15 +59,23 @@ export const ServiceDetail = () => {
               o.paymentStatus === 'paid' &&
               o.items.some((item) => item.type === 'service' && item.id === found.id)
           );
-          setHasPaidOrder(paid);
-        } else {
+          if (active) setHasPaidOrder(paid);
+        } else if (active) {
           setHasPaidOrder(false);
         }
       } finally {
-        setLoading(false);
+        if (active && !silent) setLoading(false);
       }
     };
-    load();
+    const onSync = () => void load(true);
+    void load(false);
+    window.addEventListener('sandrino:catalog-updated', onSync);
+    window.addEventListener('storage', onSync);
+    return () => {
+      active = false;
+      window.removeEventListener('sandrino:catalog-updated', onSync);
+      window.removeEventListener('storage', onSync);
+    };
   }, [id, user?.id]);
 
   if (loading) {

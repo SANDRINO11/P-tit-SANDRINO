@@ -17,30 +17,50 @@ const LOCAL_KEYS = {
   blog: 'sandrino_blog_cache',
 };
 
+const SUPABASE_IDS = {
+  reviews: 'catalog_reviews',
+  promos: 'promo_codes_config',
+  bundles: 'catalog_bundles',
+  blog: 'blog_articles_catalog',
+};
+
+function emitGrowthUpdate(): void {
+  try {
+    window.dispatchEvent(new CustomEvent('sandrino:growth-updated'));
+  } catch {
+    // ignore
+  }
+}
+
 function readCache<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
-    if (raw) return JSON.parse(raw) as T;
+    if (raw !== null) {
+      const parsed = JSON.parse(raw);
+      if (parsed !== null && parsed !== undefined) return parsed as T;
+    }
   } catch {
     // ignore
   }
   return fallback;
 }
 
-function writeCache<T>(key: string, value: T): void {
+function writeCache<T>(key: string, value: T, emit = false): void {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
     // ignore
   }
+  if (emit) emitGrowthUpdate();
 }
 
 async function mirrorToSupabase(id: string, items: any[], adminEmail: string): Promise<void> {
-  if (!isSupabaseAvailable()) return;
+  const ready = await ensureSupabaseReady(true);
+  if (!ready || !isSupabaseAvailable()) return;
   try {
     await supabase.from('payment_settings').upsert({
       id,
-      settings: { items },
+      settings: { items, initialized: true },
       updated_at: new Date().toISOString(),
       updated_by: adminEmail,
     });
@@ -67,6 +87,14 @@ async function loadFromSupabase<T>(id: string): Promise<T[] | null> {
   return null;
 }
 
+function sortByDateDesc<T extends { createdAt?: string; publishedAt?: string }>(items: T[]): T[] {
+  return [...items].sort((a, b) => {
+    const da = a.publishedAt || a.createdAt || '';
+    const db = b.publishedAt || b.createdAt || '';
+    return db.localeCompare(da);
+  });
+}
+
 export const growthFeaturesService = {
   // ── REVIEWS ──────────────────────────────────────────────────────────────
   async listReviews(params?: {
@@ -75,6 +103,23 @@ export const growthFeaturesService = {
     includeHidden?: boolean;
     adminEmail?: string;
   }): Promise<ReviewItem[]> {
+    const filterList = (source: ReviewItem[]) =>
+      sortByDateDesc(
+        source.filter((r) => {
+          if (!params?.includeHidden && r.status !== 'approved') return false;
+          if (params?.targetType && r.targetType !== params.targetType) return false;
+          if (params?.targetId && r.targetId !== params.targetId) return false;
+          return true;
+        })
+      );
+
+    // Supabase is authoritative once initialized (prevents deleted reviews from reappearing on cold start)
+    const remote = await loadFromSupabase<ReviewItem>(SUPABASE_IDS.reviews);
+    if (remote !== null) {
+      writeCache(LOCAL_KEYS.reviews, remote);
+      return filterList(remote);
+    }
+
     try {
       const qs = new URLSearchParams();
       if (params?.targetType) qs.set('targetType', params.targetType);
@@ -85,23 +130,17 @@ export const growthFeaturesService = {
       if (res.ok) {
         const json = await res.json();
         if (Array.isArray(json?.items)) {
-          if (!params?.targetId && !params?.includeHidden) {
+          if (!params?.targetId && params?.includeHidden) {
             writeCache(LOCAL_KEYS.reviews, json.items);
           }
-          return json.items as ReviewItem[];
+          return filterList(json.items as ReviewItem[]);
         }
       }
     } catch {
       // fallback below
     }
-    const remote = await loadFromSupabase<ReviewItem>('catalog_reviews');
-    const source = remote ?? readCache<ReviewItem[]>(LOCAL_KEYS.reviews, []);
-    return source.filter((r) => {
-      if (!params?.includeHidden && r.status !== 'approved') return false;
-      if (params?.targetType && r.targetType !== params.targetType) return false;
-      if (params?.targetId && r.targetId !== params.targetId) return false;
-      return true;
-    });
+
+    return filterList(readCache<ReviewItem[]>(LOCAL_KEYS.reviews, []));
   },
 
   async submitReview(payload: {
@@ -122,7 +161,20 @@ export const growthFeaturesService = {
     if (!res.ok || !json?.ok) {
       throw new Error(json?.error || "Impossible d'enregistrer votre avis.");
     }
-    return json.item as ReviewItem;
+    const item = json.item as ReviewItem;
+    const base =
+      (await loadFromSupabase<ReviewItem>(SUPABASE_IDS.reviews)) ??
+      readCache<ReviewItem[]>(LOCAL_KEYS.reviews, []);
+    const existsIdx = base.findIndex(
+      (r) => r.id === item.id || (r.targetType === item.targetType && r.targetId === item.targetId && r.userId === item.userId)
+    );
+    const nextAll =
+      existsIdx >= 0
+        ? base.map((r, i) => (i === existsIdx ? item : r))
+        : [item, ...base];
+    writeCache(LOCAL_KEYS.reviews, nextAll, true);
+    await mirrorToSupabase(SUPABASE_IDS.reviews, nextAll, 'member-review');
+    return item;
   },
 
   async updateReviewStatus(
@@ -136,20 +188,58 @@ export const growthFeaturesService = {
       body: JSON.stringify({ status, adminEmail }),
     });
     const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.ok) throw new Error(json?.error || 'Erreur mise à jour avis.');
-    return json.item as ReviewItem;
+    const base =
+      (await loadFromSupabase<ReviewItem>(SUPABASE_IDS.reviews)) ??
+      (Array.isArray(json?.allItems) ? (json.allItems as ReviewItem[]) : readCache<ReviewItem[]>(LOCAL_KEYS.reviews, []));
+    const found = base.find((r) => r.id === id);
+    if ((!res.ok || !json?.ok) && !found) {
+      throw new Error(json?.error || 'Erreur mise à jour avis.');
+    }
+    const updatedItem: ReviewItem = (json?.item as ReviewItem) || { ...(found as ReviewItem), status };
+    const nextAll = base.map((r) => (r.id === id ? updatedItem : r));
+    writeCache(LOCAL_KEYS.reviews, nextAll, true);
+    await mirrorToSupabase(SUPABASE_IDS.reviews, nextAll, adminEmail);
+    return updatedItem;
   },
 
   async deleteReview(id: string, adminEmail: string): Promise<void> {
-    const res = await fetch(
-      `/api/reviews/${encodeURIComponent(id)}?adminEmail=${encodeURIComponent(adminEmail)}`,
-      { method: 'DELETE' }
-    );
-    if (!res.ok) throw new Error('Erreur suppression avis.');
+    try {
+      await fetch(
+        `/api/reviews/${encodeURIComponent(id)}?adminEmail=${encodeURIComponent(adminEmail)}`,
+        { method: 'DELETE' }
+      );
+    } catch {
+      // still remove from authoritative Supabase + cache
+    }
+    const base =
+      (await loadFromSupabase<ReviewItem>(SUPABASE_IDS.reviews)) ??
+      readCache<ReviewItem[]>(LOCAL_KEYS.reviews, []);
+    const nextAll = base.filter((r) => r.id !== id);
+    writeCache(LOCAL_KEYS.reviews, nextAll, true);
+    await mirrorToSupabase(SUPABASE_IDS.reviews, nextAll, adminEmail);
   },
 
   // ── PROMO CODES ──────────────────────────────────────────────────────────
   async listPromoCodes(includeInactive = false, adminEmail?: string): Promise<PromoCodeItem[]> {
+    const filterList = (source: PromoCodeItem[]) => {
+      const now = Date.now();
+      return sortByDateDesc(
+        source.filter((p) => {
+          if (includeInactive) return true;
+          if (!p.isActive) return false;
+          if (p.expiresAt && Date.parse(p.expiresAt) < now) return false;
+          if (p.maxUses && p.usedCount >= p.maxUses) return false;
+          return true;
+        })
+      );
+    };
+
+    const remote = await loadFromSupabase<PromoCodeItem>(SUPABASE_IDS.promos);
+    if (remote !== null) {
+      writeCache(LOCAL_KEYS.promos, remote);
+      return filterList(remote);
+    }
+
     try {
       const qs = new URLSearchParams();
       if (includeInactive) qs.set('includeInactive', '1');
@@ -159,14 +249,14 @@ export const growthFeaturesService = {
         const json = await res.json();
         if (Array.isArray(json?.items)) {
           writeCache(LOCAL_KEYS.promos, json.items);
-          return json.items as PromoCodeItem[];
+          return filterList(json.items as PromoCodeItem[]);
         }
       }
     } catch {
       // fallback below
     }
-    const remote = await loadFromSupabase<PromoCodeItem>('promo_codes_config');
-    return remote ?? readCache<PromoCodeItem[]>(LOCAL_KEYS.promos, []);
+
+    return filterList(readCache<PromoCodeItem[]>(LOCAL_KEYS.promos, []));
   },
 
   async savePromoCode(
@@ -180,22 +270,34 @@ export const growthFeaturesService = {
     });
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.ok) throw new Error(json?.error || 'Erreur code promo.');
-    if (Array.isArray(json.allItems)) {
-      await mirrorToSupabase('promo_codes_config', json.allItems, adminEmail);
-    }
-    return json.item as PromoCodeItem;
+    const saved = json.item as PromoCodeItem;
+    const base =
+      (await loadFromSupabase<PromoCodeItem>(SUPABASE_IDS.promos)) ??
+      readCache<PromoCodeItem[]>(LOCAL_KEYS.promos, []);
+    const exists = base.some((p) => p.id === saved.id || p.code === saved.code);
+    const nextAll = exists
+      ? base.map((p) => (p.id === saved.id || p.code === saved.code ? saved : p))
+      : [saved, ...base];
+    writeCache(LOCAL_KEYS.promos, nextAll, true);
+    await mirrorToSupabase(SUPABASE_IDS.promos, nextAll, adminEmail);
+    return saved;
   },
 
   async deletePromoCode(id: string, adminEmail: string): Promise<void> {
-    const res = await fetch(
-      `/api/promo-codes/${encodeURIComponent(id)}?adminEmail=${encodeURIComponent(adminEmail)}`,
-      { method: 'DELETE' }
-    );
-    const json = await res.json().catch(() => null);
-    if (!res.ok) throw new Error(json?.error || 'Erreur suppression code promo.');
-    if (Array.isArray(json?.allItems)) {
-      await mirrorToSupabase('promo_codes_config', json.allItems, adminEmail);
+    try {
+      await fetch(
+        `/api/promo-codes/${encodeURIComponent(id)}?adminEmail=${encodeURIComponent(adminEmail)}`,
+        { method: 'DELETE' }
+      );
+    } catch {
+      // still remove from authoritative Supabase + cache
     }
+    const base =
+      (await loadFromSupabase<PromoCodeItem>(SUPABASE_IDS.promos)) ??
+      readCache<PromoCodeItem[]>(LOCAL_KEYS.promos, []);
+    const nextAll = base.filter((p) => p.id !== id);
+    writeCache(LOCAL_KEYS.promos, nextAll, true);
+    await mirrorToSupabase(SUPABASE_IDS.promos, nextAll, adminEmail);
   },
 
   async validatePromoCode(
@@ -208,22 +310,52 @@ export const growthFeaturesService = {
     discountAmount?: number;
     finalTotal?: number;
   }> {
+    const cleanCode = String(code || '').trim().toUpperCase();
+    if (!cleanCode) return { valid: false, error: 'Veuillez saisir un code promo.' };
     try {
       const res = await fetch('/api/promo-codes/validate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code, amount }),
+        body: JSON.stringify({ code: cleanCode, amount }),
       });
       const json = await res.json().catch(() => null);
-      if (json) return json;
+      if (json?.valid) return json;
     } catch {
-      // ignore
+      // fallback check against authoritative Supabase promo list
     }
-    return { valid: false, error: 'Impossible de vérifier le code promo actuellement.' };
+    const allActive = await this.listPromoCodes(false);
+    const promo = allActive.find((p) => p.code.toUpperCase() === cleanCode);
+    if (!promo) return { valid: false, error: 'Code promo invalide, expiré ou inactif.' };
+    const baseAmount = Math.max(0, Number(amount) || 0);
+    if (promo.minAmount && baseAmount < promo.minAmount) {
+      return {
+        valid: false,
+        error: `Montant minimum requis : ${promo.minAmount.toLocaleString('fr-FR')} FCFA.`,
+      };
+    }
+    const discountAmount =
+      promo.discountType === 'percent'
+        ? Math.round((baseAmount * promo.discountValue) / 100)
+        : Math.min(baseAmount, promo.discountValue);
+    return {
+      valid: true,
+      promo,
+      discountAmount,
+      finalTotal: Math.max(0, baseAmount - discountAmount),
+    };
   },
 
   // ── BUNDLES / PACKS ──────────────────────────────────────────────────────
   async listBundles(includeInactive = false): Promise<ProductBundle[]> {
+    const filterList = (source: ProductBundle[]) =>
+      sortByDateDesc(includeInactive ? source : source.filter((b) => b.isActive));
+
+    const remote = await loadFromSupabase<ProductBundle>(SUPABASE_IDS.bundles);
+    if (remote !== null) {
+      writeCache(LOCAL_KEYS.bundles, remote);
+      return filterList(remote);
+    }
+
     try {
       const res = await fetch(
         `/api/bundles${includeInactive ? '?includeInactive=1' : ''}`,
@@ -233,15 +365,14 @@ export const growthFeaturesService = {
         const json = await res.json();
         if (Array.isArray(json?.items)) {
           writeCache(LOCAL_KEYS.bundles, json.items);
-          return json.items as ProductBundle[];
+          return filterList(json.items as ProductBundle[]);
         }
       }
     } catch {
       // fallback below
     }
-    const remote = await loadFromSupabase<ProductBundle>('catalog_bundles');
-    const source = remote ?? readCache<ProductBundle[]>(LOCAL_KEYS.bundles, []);
-    return includeInactive ? source : source.filter((b) => b.isActive);
+
+    return filterList(readCache<ProductBundle[]>(LOCAL_KEYS.bundles, []));
   },
 
   async saveBundle(
@@ -255,26 +386,47 @@ export const growthFeaturesService = {
     });
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.ok) throw new Error(json?.error || 'Erreur enregistrement du pack.');
-    if (Array.isArray(json.allItems)) {
-      await mirrorToSupabase('catalog_bundles', json.allItems, adminEmail);
-    }
-    return json.item as ProductBundle;
+    const saved = json.item as ProductBundle;
+    const base =
+      (await loadFromSupabase<ProductBundle>(SUPABASE_IDS.bundles)) ??
+      readCache<ProductBundle[]>(LOCAL_KEYS.bundles, []);
+    const exists = base.some((b) => b.id === saved.id);
+    const nextAll = exists
+      ? base.map((b) => (b.id === saved.id ? saved : b))
+      : [saved, ...base];
+    writeCache(LOCAL_KEYS.bundles, nextAll, true);
+    await mirrorToSupabase(SUPABASE_IDS.bundles, nextAll, adminEmail);
+    return saved;
   },
 
   async deleteBundle(id: string, adminEmail: string): Promise<void> {
-    const res = await fetch(
-      `/api/bundles/${encodeURIComponent(id)}?adminEmail=${encodeURIComponent(adminEmail)}`,
-      { method: 'DELETE' }
-    );
-    const json = await res.json().catch(() => null);
-    if (!res.ok) throw new Error(json?.error || 'Erreur suppression pack.');
-    if (Array.isArray(json?.allItems)) {
-      await mirrorToSupabase('catalog_bundles', json.allItems, adminEmail);
+    try {
+      await fetch(
+        `/api/bundles/${encodeURIComponent(id)}?adminEmail=${encodeURIComponent(adminEmail)}`,
+        { method: 'DELETE' }
+      );
+    } catch {
+      // still remove from authoritative Supabase + cache
     }
+    const base =
+      (await loadFromSupabase<ProductBundle>(SUPABASE_IDS.bundles)) ??
+      readCache<ProductBundle[]>(LOCAL_KEYS.bundles, []);
+    const nextAll = base.filter((b) => b.id !== id);
+    writeCache(LOCAL_KEYS.bundles, nextAll, true);
+    await mirrorToSupabase(SUPABASE_IDS.bundles, nextAll, adminEmail);
   },
 
   // ── BLOG ─────────────────────────────────────────────────────────────────
   async listBlogArticles(includeDrafts = false): Promise<BlogArticle[]> {
+    const filterList = (source: BlogArticle[]) =>
+      sortByDateDesc(includeDrafts ? source : source.filter((a) => a.isPublished));
+
+    const remote = await loadFromSupabase<BlogArticle>(SUPABASE_IDS.blog);
+    if (remote !== null) {
+      writeCache(LOCAL_KEYS.blog, remote);
+      return filterList(remote);
+    }
+
     try {
       const res = await fetch(
         `/api/blog${includeDrafts ? '?includeDrafts=1' : ''}`,
@@ -284,15 +436,14 @@ export const growthFeaturesService = {
         const json = await res.json();
         if (Array.isArray(json?.items)) {
           writeCache(LOCAL_KEYS.blog, json.items);
-          return json.items as BlogArticle[];
+          return filterList(json.items as BlogArticle[]);
         }
       }
     } catch {
       // fallback below
     }
-    const remote = await loadFromSupabase<BlogArticle>('blog_articles_catalog');
-    const source = remote ?? readCache<BlogArticle[]>(LOCAL_KEYS.blog, []);
-    return includeDrafts ? source : source.filter((a) => a.isPublished);
+
+    return filterList(readCache<BlogArticle[]>(LOCAL_KEYS.blog, []));
   },
 
   async saveBlogArticle(
@@ -306,22 +457,38 @@ export const growthFeaturesService = {
     });
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.ok) throw new Error(json?.error || "Erreur enregistrement de l'article.");
-    if (Array.isArray(json.allItems)) {
-      await mirrorToSupabase('blog_articles_catalog', json.allItems, adminEmail);
-    }
-    return json.item as BlogArticle;
+    const saved = json.item as BlogArticle;
+    const base =
+      (await loadFromSupabase<BlogArticle>(SUPABASE_IDS.blog)) ??
+      (Array.isArray(json?.allItems) ? (json.allItems as BlogArticle[]) : readCache<BlogArticle[]>(LOCAL_KEYS.blog, []));
+    const exists = base.some((a) => a.id === saved.id);
+    const nextAll = exists
+      ? base.map((a) => (a.id === saved.id ? saved : a))
+      : [saved, ...base];
+    writeCache(LOCAL_KEYS.blog, nextAll, true);
+    await mirrorToSupabase(SUPABASE_IDS.blog, nextAll, adminEmail);
+    return saved;
   },
 
   async deleteBlogArticle(id: string, adminEmail: string): Promise<void> {
-    const res = await fetch(
-      `/api/blog/${encodeURIComponent(id)}?adminEmail=${encodeURIComponent(adminEmail)}`,
-      { method: 'DELETE' }
-    );
-    const json = await res.json().catch(() => null);
-    if (!res.ok) throw new Error(json?.error || "Erreur suppression de l'article.");
-    if (Array.isArray(json?.allItems)) {
-      await mirrorToSupabase('blog_articles_catalog', json.allItems, adminEmail);
+    let serverRemaining: BlogArticle[] | null = null;
+    try {
+      const res = await fetch(
+        `/api/blog/${encodeURIComponent(id)}?adminEmail=${encodeURIComponent(adminEmail)}`,
+        { method: 'DELETE' }
+      );
+      const json = await res.json().catch(() => null);
+      if (Array.isArray(json?.allItems)) serverRemaining = json.allItems as BlogArticle[];
+    } catch {
+      // still remove from authoritative Supabase + cache
     }
+    const base =
+      (await loadFromSupabase<BlogArticle>(SUPABASE_IDS.blog)) ??
+      serverRemaining ??
+      readCache<BlogArticle[]>(LOCAL_KEYS.blog, []);
+    const nextAll = base.filter((a) => a.id !== id);
+    writeCache(LOCAL_KEYS.blog, nextAll, true);
+    await mirrorToSupabase(SUPABASE_IDS.blog, nextAll, adminEmail);
   },
 
   // ── CERTIFICATES PDF ─────────────────────────────────────────────────────
