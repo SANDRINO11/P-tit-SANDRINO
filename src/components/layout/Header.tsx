@@ -13,6 +13,7 @@ const navLinks = [
   { name: 'Docs', mobileName: 'SANDRINO DOCS', href: '/docs' },
   { name: 'Blog', mobileName: 'Blog & Conseils', href: '/blog' },
   { name: 'Affiliation', mobileName: 'SANDRINO AFFILIATION', href: '/affiliation', isAffiliation: true },
+  { name: 'À propos', mobileName: 'À propos', href: '/about' },
   { name: 'Contact', mobileName: 'Contact', href: '/contact' },
 ];
 
@@ -45,7 +46,7 @@ export const Header = () => {
         {/* Zone 2: Navigation Links (Desktop — single horizontal row) */}
         <nav
           aria-label="Navigation principale"
-          className="hidden lg:flex items-center justify-center gap-3.5 xl:gap-6 flex-nowrap min-w-0"
+          className="hidden lg:flex items-center justify-center gap-3 xl:gap-5 flex-nowrap min-w-0"
         >
           {navLinks.map((link) => {
             const active = isActive(link.href);
@@ -53,7 +54,7 @@ export const Header = () => {
               <Link
                 key={link.href}
                 to={link.href}
-                className={`inline-flex items-center gap-1.5 text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0 py-1 border-b-2 ${
+                className={`inline-flex items-center gap-1.5 text-[12.5px] xl:text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0 py-1 border-b-2 ${
                   active
                     ? 'text-brand-navy border-brand-green'
                     : 'text-brand-navy/70 border-transparent hover:text-brand-navy hover:border-brand-green/60'
