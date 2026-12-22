@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Logo } from '../common/Logo';
+import { NewsletterBar } from '../common/NewsletterBar';
 
 export const Footer = () => {
   const currentYear = new Date().getFullYear();
@@ -59,6 +60,8 @@ export const Footer = () => {
               <li><Link to="/about" className="hover:text-brand-green transition-colors">À propos</Link></li>
               <li><Link to="/domains" className="hover:text-brand-green transition-colors">Domaines</Link></li>
               <li><Link to="/blog" className="hover:text-brand-green transition-colors">Blog &amp; Conseils</Link></li>
+              <li><Link to="/outils" className="hover:text-brand-green transition-colors">Outils gratuits</Link></li>
+              <li><Link to="/communaute" className="hover:text-brand-green transition-colors">Communauté &amp; Astuces</Link></li>
               <li><Link to="/contact" className="hover:text-brand-green transition-colors">Contact</Link></li>
             </ul>
           </div>
@@ -88,7 +91,11 @@ export const Footer = () => {
           </div>
         </div>
 
-        <div className="mt-16 border-t border-brand-grey pt-8 flex flex-col md:flex-row justify-between items-center gap-4">
+        <div className="mt-14">
+          <NewsletterBar compact title="1 astuce utile par semaine, zéro spam" />
+        </div>
+
+        <div className="mt-10 border-t border-brand-grey pt-8 flex flex-col md:flex-row justify-between items-center gap-4">
           <p className="text-xs text-brand-navy/50">
             © {currentYear} SANDRINO par Pétit SANDRINO. Tous droits réservés.
           </p>

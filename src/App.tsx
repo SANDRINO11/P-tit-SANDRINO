@@ -55,6 +55,8 @@ const Dashboard = lazyNamed(() => import('./pages/Dashboard'), 'Dashboard');
 const AdminPage = lazyNamed(() => import('./pages/Admin'), 'AdminPage');
 const Blog = lazyNamed(() => import('./pages/Blog'), 'Blog');
 const BlogArticlePage = lazyNamed(() => import('./pages/BlogArticle'), 'BlogArticlePage');
+const FreeTools = lazyNamed(() => import('./pages/FreeTools'), 'FreeTools');
+const CommunityHub = lazyNamed(() => import('./pages/CommunityHub'), 'CommunityHub');
 
 const PageLoader = () => (
   <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 bg-brand-grey/40 px-6">
@@ -306,6 +308,8 @@ export default function App() {
                 />
                 <Route path="/blog" element={<Blog />} />
                 <Route path="/blog/:slug" element={<BlogArticlePage />} />
+                <Route path="/outils" element={<FreeTools />} />
+                <Route path="/communaute" element={<CommunityHub />} />
                 <Route path="*" element={<Home />} />
               </Routes>
             </Suspense>

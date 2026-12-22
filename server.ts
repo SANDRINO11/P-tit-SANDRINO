@@ -84,6 +84,29 @@ import {
   validatePromoCode,
 } from './server/growthFeaturesEngine.js';
 import {
+  answerCommunityQuestion,
+  assignDocToFolder,
+  buildMemberRetentionSummary,
+  claimWeeklyChallengeReward,
+  createVaultFolder,
+  deleteCommunityQuestion,
+  deleteCommunityTip,
+  deleteNewsletterSubscriber,
+  deleteVaultFolder,
+  generatePathCertificatePdf,
+  getMemberPaths,
+  getMemberVault,
+  listCommunityAdmin,
+  listCommunityPublic,
+  listNewsletterSubscribers,
+  recordStreakAction,
+  submitCommunityQuestion,
+  subscribeNewsletter,
+  toggleFavoriteTemplate,
+  toggleMemberPathStep,
+  upsertCommunityTip,
+} from './server/retentionEngine.js';
+import {
   acquireUserGenerationLock,
   activateMemberPlanByAdmin,
   activateSubscriptionFromOrder,
@@ -7815,6 +7838,206 @@ export async function createServerApp(): Promise<express.Express> {
     }
     clearSystemErrors();
     res.json({ ok: true });
+  });
+
+  // ── RETENTION ECOSYSTEM (OUTILS, COFFRE-FORT, DÉFIS, COMMUNAUTÉ, NEWSLETTER, PARCOURS 30 J) ──
+  app.get('/api/retention/vault', (req, res) => {
+    const userId = String(req.query.userId || '').trim();
+    if (!userId) return res.status(400).json({ ok: false, error: 'userId requis' });
+    res.json({ ok: true, vault: getMemberVault(userId) });
+  });
+
+  app.post('/api/retention/vault/folders', (req, res) => {
+    try {
+      const userId = String(req.body?.userId || '').trim();
+      const name = String(req.body?.name || '').trim();
+      if (!userId) return res.status(400).json({ ok: false, error: 'userId requis' });
+      res.json({ ok: true, vault: createVaultFolder(userId, name) });
+    } catch (e: any) {
+      res.status(400).json({ ok: false, error: e?.message || 'Erreur création dossier' });
+    }
+  });
+
+  app.delete('/api/retention/vault/folders/:folderId', (req, res) => {
+    const userId = String(req.query.userId || '').trim();
+    if (!userId) return res.status(400).json({ ok: false, error: 'userId requis' });
+    res.json({ ok: true, vault: deleteVaultFolder(userId, req.params.folderId) });
+  });
+
+  app.post('/api/retention/vault/assign', (req, res) => {
+    const userId = String(req.body?.userId || '').trim();
+    const docId = String(req.body?.docId || '').trim();
+    const folderId = req.body?.folderId ? String(req.body.folderId).trim() : null;
+    if (!userId || !docId) return res.status(400).json({ ok: false, error: 'Paramètres requis' });
+    res.json({ ok: true, vault: assignDocToFolder(userId, docId, folderId) });
+  });
+
+  app.post('/api/retention/vault/favorites', (req, res) => {
+    const userId = String(req.body?.userId || '').trim();
+    const templateId = String(req.body?.templateId || '').trim();
+    if (!userId || !templateId) return res.status(400).json({ ok: false, error: 'Paramètres requis' });
+    res.json({ ok: true, vault: toggleFavoriteTemplate(userId, templateId) });
+  });
+
+  app.get('/api/retention/summary', (req, res) => {
+    const userId = String(req.query.userId || '').trim();
+    if (!userId) return res.status(400).json({ ok: false, error: 'userId requis' });
+    res.json({ ok: true, summary: buildMemberRetentionSummary(userId) });
+  });
+
+  app.post('/api/retention/action', (req, res) => {
+    const userId = String(req.body?.userId || '').trim();
+    const action = String(req.body?.action || '').trim();
+    if (!userId || !['tool', 'tip', 'vault', 'path'].includes(action)) {
+      return res.status(400).json({ ok: false, error: 'Paramètres invalides' });
+    }
+    recordStreakAction(userId, action as 'tool' | 'tip' | 'vault' | 'path');
+    res.json({ ok: true });
+  });
+
+  app.post('/api/retention/weekly-reward', (req, res) => {
+    try {
+      const userId = String(req.body?.userId || '').trim();
+      if (!userId) return res.status(400).json({ ok: false, error: 'userId requis' });
+      const reward = claimWeeklyChallengeReward(userId);
+      res.json({ ok: true, ...reward });
+    } catch (e: any) {
+      res.status(400).json({ ok: false, error: e?.message || 'Impossible de réclamer la récompense' });
+    }
+  });
+
+  app.get('/api/retention/community', (_req, res) => {
+    res.json({ ok: true, ...listCommunityPublic() });
+  });
+
+  app.post('/api/retention/community/questions', (req, res) => {
+    try {
+      const q = submitCommunityQuestion({
+        authorName: String(req.body?.authorName || 'Visiteur'),
+        authorUserId: req.body?.authorUserId ? String(req.body.authorUserId) : undefined,
+        question: String(req.body?.question || ''),
+      });
+      res.json({ ok: true, question: q });
+    } catch (e: any) {
+      res.status(400).json({ ok: false, error: e?.message || 'Erreur envoi question' });
+    }
+  });
+
+  app.get('/api/admin/retention/community', (req, res) => {
+    const adminEmail = String(req.query.adminEmail || '').trim();
+    if (!isAuthorizedAdminEmail(adminEmail)) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    res.json({ ok: true, ...listCommunityAdmin() });
+  });
+
+  app.post('/api/admin/retention/tips', (req, res) => {
+    try {
+      const adminEmail = String(req.body?.adminEmail || '').trim();
+      if (!isAuthorizedAdminEmail(adminEmail)) {
+        return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+      }
+      const tip = upsertCommunityTip(req.body?.tip || {});
+      res.json({ ok: true, tip });
+    } catch (e: any) {
+      res.status(400).json({ ok: false, error: e?.message || 'Erreur sauvegarde astuce' });
+    }
+  });
+
+  app.delete('/api/admin/retention/tips/:id', (req, res) => {
+    const adminEmail = String(req.query.adminEmail || '').trim();
+    if (!isAuthorizedAdminEmail(adminEmail)) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    res.json({ ok: deleteCommunityTip(req.params.id) });
+  });
+
+  app.post('/api/admin/retention/questions/answer', (req, res) => {
+    try {
+      const adminEmail = String(req.body?.adminEmail || '').trim();
+      if (!isAuthorizedAdminEmail(adminEmail)) {
+        return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+      }
+      const question = answerCommunityQuestion({
+        id: String(req.body?.id || ''),
+        answer: String(req.body?.answer || ''),
+        publish: Boolean(req.body?.publish),
+      });
+      res.json({ ok: true, question });
+    } catch (e: any) {
+      res.status(400).json({ ok: false, error: e?.message || 'Erreur réponse question' });
+    }
+  });
+
+  app.delete('/api/admin/retention/questions/:id', (req, res) => {
+    const adminEmail = String(req.query.adminEmail || '').trim();
+    if (!isAuthorizedAdminEmail(adminEmail)) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    res.json({ ok: deleteCommunityQuestion(req.params.id) });
+  });
+
+  app.post('/api/retention/newsletter', (req, res) => {
+    try {
+      const out = subscribeNewsletter(String(req.body?.email || ''), req.body?.name);
+      res.json({ ok: true, ...out });
+    } catch (e: any) {
+      res.status(400).json({ ok: false, error: e?.message || 'Erreur inscription newsletter' });
+    }
+  });
+
+  app.get('/api/admin/retention/newsletter', (req, res) => {
+    const adminEmail = String(req.query.adminEmail || '').trim();
+    if (!isAuthorizedAdminEmail(adminEmail)) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    res.json({ ok: true, items: listNewsletterSubscribers() });
+  });
+
+  app.delete('/api/admin/retention/newsletter', (req, res) => {
+    const adminEmail = String(req.query.adminEmail || '').trim();
+    if (!isAuthorizedAdminEmail(adminEmail)) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    const email = String(req.query.email || '').trim();
+    res.json({ ok: deleteNewsletterSubscriber(email) });
+  });
+
+  app.get('/api/retention/paths', (req, res) => {
+    const userId = String(req.query.userId || '').trim();
+    if (!userId) return res.status(400).json({ ok: false, error: 'userId requis' });
+    res.json({ ok: true, ...getMemberPaths(userId) });
+  });
+
+  app.post('/api/retention/paths/toggle', (req, res) => {
+    try {
+      const userId = String(req.body?.userId || '').trim();
+      const pathId = String(req.body?.pathId || '').trim();
+      const stepId = String(req.body?.stepId || '').trim();
+      if (!userId || !pathId || !stepId) {
+        return res.status(400).json({ ok: false, error: 'Paramètres requis' });
+      }
+      res.json({ ok: true, ...toggleMemberPathStep(userId, pathId, stepId) });
+    } catch (e: any) {
+      res.status(400).json({ ok: false, error: e?.message || 'Erreur mise à jour parcours' });
+    }
+  });
+
+  app.get('/api/retention/paths/certificate', async (req, res) => {
+    try {
+      const userId = String(req.query.userId || '').trim();
+      const pathId = String(req.query.pathId || '').trim();
+      const memberName = String(req.query.memberName || 'Membre SANDRINO').trim();
+      if (!userId || !pathId) {
+        return res.status(400).json({ ok: false, error: 'Paramètres requis' });
+      }
+      const pdf = await generatePathCertificatePdf({ userId, pathId, memberName });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="attestation-parcours-${pathId}.pdf"`);
+      res.send(pdf);
+    } catch (e: any) {
+      res.status(400).json({ ok: false, error: e?.message || 'Attestation indisponible' });
+    }
   });
 
   // Kill-switch routes to cleanly unregister any previously installed PWA service worker

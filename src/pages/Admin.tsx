@@ -85,6 +85,7 @@ const AdminReferralLoyaltyTab = lazyTab(() => import('../components/admin/AdminR
 const AdminSystemControlTab = lazyTab(() => import('../components/admin/AdminSystemControlTab'), 'AdminSystemControlTab');
 const AdminAffiliationTab = lazyTab(() => import('../components/admin/AdminAffiliationTab'), 'AdminAffiliationTab');
 const AdminGrowthTab = lazyTab(() => import('../components/admin/AdminGrowthTab'), 'AdminGrowthTab');
+const AdminRetentionTab = lazyTab(() => import('../components/admin/AdminRetentionTab'), 'AdminRetentionTab');
 
 const TabLoadingFallback = () => (
   <div className="bg-white p-12 rounded-3xl border border-brand-grey text-center text-xs font-semibold text-brand-navy/60">
@@ -102,6 +103,7 @@ type AdminTab =
   | 'products'
   | 'services'
   | 'growth'
+  | 'retention'
   | 'docsCatalog'
   | 'subscriptions'
   | 'affiliation'
@@ -1025,6 +1027,7 @@ export const AdminPage = () => {
     { id: 'products', label: 'Boutique (Produits)', icon: <ShoppingBag size={18} />, badge: products.length },
     { id: 'services', label: 'Services', icon: <Briefcase size={18} />, badge: services.length },
     { id: 'growth', label: 'Croissance & Blog', icon: <Sparkles size={18} /> },
+    { id: 'retention', label: 'Communauté & Fidélisation', icon: <Users size={18} /> },
     { id: 'docsCatalog', label: 'SANDRINO DOCS', icon: <FileText size={18} /> },
     { id: 'subscriptions', label: 'Abonnements', icon: <Crown size={18} /> },
     { id: 'affiliation', label: 'SANDRINO AFFILIATION', icon: <Handshake size={18} /> },
@@ -2556,6 +2559,14 @@ export const AdminPage = () => {
                     onNotifySuccess={(msg) => setActionSuccessMsg(msg)}
                     onNotifyError={(msg) => setActionErrorMsg(msg)}
                   />
+                </Suspense>
+              </motion.div>
+            )}
+
+            {activeTab === 'retention' && (
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+                <Suspense fallback={<TabLoadingFallback />}>
+                  <AdminRetentionTab adminEmail={user?.email || 'petitsandrino1@gmail.com'} />
                 </Suspense>
               </motion.div>
             )}

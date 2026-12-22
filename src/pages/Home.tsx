@@ -19,6 +19,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { Button } from '../components/ui/Button';
+import { NewsletterBar } from '../components/common/NewsletterBar';
 import heroStudioBg from '../assets/images/hero_sandrino_studio_1795209856367.jpg';
 import webDevDomainImg from '../assets/images/domain_web_dev_workspace_1795209856598.jpg';
 import sandrinoDocsImg from '../assets/images/sandrino_docs_illustration_1795339220389.jpg';
@@ -617,6 +618,78 @@ export const Home = () => {
               </Link>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* SECTION 6B: OUTILS GRATUITS, COMMUNAUTÉ & PARCOURS */}
+      <section className="py-16 bg-brand-grey/50 border-t border-brand-grey">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 space-y-10">
+          <div className="text-center max-w-2xl mx-auto">
+            <span className="text-xs font-extrabold uppercase tracking-[0.2em] text-brand-green">
+              Des ressources pour revenir chaque semaine
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-black text-brand-navy uppercase tracking-tight mt-2">
+              Outils gratuits, Entraide &amp; Objectif 30 jours
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <Link
+              to="/outils"
+              className="group bg-white p-6 rounded-3xl border border-brand-grey hover:border-brand-green transition-all shadow-sm flex flex-col justify-between gap-4"
+            >
+              <div>
+                <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-brand-green flex items-center justify-center mb-4">
+                  <Zap size={20} />
+                </div>
+                <h3 className="text-base font-black text-brand-navy uppercase">Outils gratuits</h3>
+                <p className="text-xs sm:text-sm text-brand-navy/65 mt-1.5 leading-relaxed">
+                  Calculateur de marge FCFA, signature e-mail pro, bio WhatsApp Business et mini-facturier sans compte.
+                </p>
+              </div>
+              <span className="text-xs font-extrabold text-brand-green inline-flex items-center gap-1 group-hover:translate-x-1 transition-transform">
+                Utiliser les outils <ArrowRight size={14} />
+              </span>
+            </Link>
+
+            <Link
+              to="/communaute"
+              className="group bg-white p-6 rounded-3xl border border-brand-grey hover:border-brand-green transition-all shadow-sm flex flex-col justify-between gap-4"
+            >
+              <div>
+                <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-brand-green flex items-center justify-center mb-4">
+                  <Heart size={20} />
+                </div>
+                <h3 className="text-base font-black text-brand-navy uppercase">Communauté &amp; Astuces</h3>
+                <p className="text-xs sm:text-sm text-brand-navy/65 mt-1.5 leading-relaxed">
+                  Astuces concrètes chaque semaine, espace questions-réponses modéré et chaîne WhatsApp officielle.
+                </p>
+              </div>
+              <span className="text-xs font-extrabold text-brand-green inline-flex items-center gap-1 group-hover:translate-x-1 transition-transform">
+                Rejoindre l&apos;entraide <ArrowRight size={14} />
+              </span>
+            </Link>
+
+            <Link
+              to="/dashboard?tab=paths"
+              className="group bg-white p-6 rounded-3xl border border-brand-grey hover:border-brand-green transition-all shadow-sm flex flex-col justify-between gap-4"
+            >
+              <div>
+                <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-brand-green flex items-center justify-center mb-4">
+                  <Compass size={20} />
+                </div>
+                <h3 className="text-base font-black text-brand-navy uppercase">Parcours 30 jours</h3>
+                <p className="text-xs sm:text-sm text-brand-navy/65 mt-1.5 leading-relaxed">
+                  Suivez un plan guidé étape par étape, gagnez vos défis hebdomadaires et obtenez votre attestation PDF.
+                </p>
+              </div>
+              <span className="text-xs font-extrabold text-brand-green inline-flex items-center gap-1 group-hover:translate-x-1 transition-transform">
+                Commencer un parcours <ArrowRight size={14} />
+              </span>
+            </Link>
+          </div>
+
+          <NewsletterBar />
         </div>
       </section>
 

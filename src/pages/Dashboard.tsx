@@ -66,6 +66,9 @@ import {
   ExternalLink,
   Trash2,
   Award,
+  Folder,
+  Compass,
+  RefreshCw,
 } from 'lucide-react';
 function lazyDashTab<T extends Record<string, React.ComponentType<any>>, K extends keyof T>(
   loader: () => Promise<T>,
@@ -83,6 +86,9 @@ const MemberNotificationCenter = lazyDashTab(() => import('../components/dashboa
 const MemberPersonalHistory = lazyDashTab(() => import('../components/dashboard/MemberPersonalHistory'), 'MemberPersonalHistory');
 const MemberReferralLoyaltyTab = lazyDashTab(() => import('../components/dashboard/MemberReferralLoyaltyTab'), 'MemberReferralLoyaltyTab');
 const MemberAffiliationTab = lazyDashTab(() => import('../components/dashboard/MemberAffiliationTab'), 'MemberAffiliationTab');
+const MemberVaultTab = lazyDashTab(() => import('../components/dashboard/MemberVaultTab'), 'MemberVaultTab');
+const MemberPathsTab = lazyDashTab(() => import('../components/dashboard/MemberPathsTab'), 'MemberPathsTab');
+const MemberRetentionPanel = lazyDashTab(() => import('../components/dashboard/MemberRetentionPanel'), 'MemberRetentionPanel');
 
 const DashTabFallback = () => (
   <div className="bg-white p-10 rounded-3xl border border-brand-grey text-center text-xs font-semibold text-brand-navy/60">
@@ -94,6 +100,8 @@ const DashTabFallback = () => (
 type TabType =
   | 'dashboard'
   | 'docs'
+  | 'vault'
+  | 'paths'
   | 'affiliation'
   | 'referrals'
   | 'history'
@@ -106,6 +114,8 @@ type TabType =
 const VALID_DASHBOARD_TABS: TabType[] = [
   'dashboard',
   'docs',
+  'vault',
+  'paths',
   'affiliation',
   'referrals',
   'history',
@@ -436,6 +446,8 @@ export const Dashboard = () => {
   const navItems: Array<{ id: TabType; label: string; icon: React.ReactNode; badge?: number }> = [
     { id: 'dashboard', label: 'Tableau de bord', icon: <LayoutDashboard size={18} /> },
     { id: 'docs', label: 'Mes documents', icon: <FileText size={18} />, badge: totalMemberDocs },
+    { id: 'vault', label: 'Coffre-fort & Favoris', icon: <Folder size={18} /> },
+    { id: 'paths', label: 'Parcours 30 jours', icon: <Compass size={18} /> },
     { id: 'affiliation', label: 'Mon affiliation', icon: <Handshake size={18} /> },
     { id: 'referrals', label: 'Mon parrainage', icon: <Gift size={18} /> },
     { id: 'history', label: 'Mon historique', icon: <History size={18} /> },
@@ -857,6 +869,32 @@ export const Dashboard = () => {
                         </button>
                       </div>
                     </div>
+
+                    {user?.id && (
+                      <Suspense fallback={<DashTabFallback />}>
+                        <MemberRetentionPanel
+                          userId={user.id}
+                          daysUntilExpiry={daysUntilExpiry}
+                          orders={orders}
+                        />
+                      </Suspense>
+                    )}
+                  </motion.div>
+                )}
+
+                {activeTab === 'vault' && user?.id && (
+                  <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+                    <Suspense fallback={<DashTabFallback />}>
+                      <MemberVaultTab userId={user.id} generatedDocs={generatedDocs} />
+                    </Suspense>
+                  </motion.div>
+                )}
+
+                {activeTab === 'paths' && user?.id && (
+                  <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+                    <Suspense fallback={<DashTabFallback />}>
+                      <MemberPathsTab userId={user.id} memberName={displayName} />
+                    </Suspense>
                   </motion.div>
                 )}
 
@@ -1683,6 +1721,11 @@ export const Dashboard = () => {
                                     })}
                                   </div>
                                 )}
+
+                                <div className="pt-2.5 border-t border-brand-grey/70 flex items-center gap-1.5 text-[11px] font-bold text-brand-green">
+                                  <RefreshCw size={12} className="shrink-0" />
+                                  <span>Mises à jour gratuites à vie incluses</span>
+                                </div>
                               </div>
                             );
                           })}

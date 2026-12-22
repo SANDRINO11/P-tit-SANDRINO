@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Award, BookOpen, Check, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, FileText, Globe, Heart, Loader2, PlayCircle, ShieldCheck, ShoppingBag } from 'lucide-react';
+import { ArrowLeft, Award, BookOpen, Check, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, FileText, Globe, Heart, Loader2, PlayCircle, RefreshCw, ShieldCheck, ShoppingBag } from 'lucide-react';
 import { Product, sanitizeExternalPaymentUrl } from '../types/sandrino';
 import { productService } from '../lib/productService';
 import { useShopCart } from '../context/ShopCartContext';
@@ -305,6 +305,13 @@ export const ProductDetail = () => {
                   </span>
                 </div>
               )}
+
+              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center gap-2.5 text-xs font-bold text-emerald-900">
+                <RefreshCw size={16} className="text-brand-green shrink-0" />
+                <span>
+                  Mises à jour gratuites à vie incluses directement dans votre Espace Membre.
+                </span>
+              </div>
 
               <div className="space-y-3 pt-2">
                 <Link to={`/checkout?type=product&id=${encodeURIComponent(product.id)}`} className="block">
