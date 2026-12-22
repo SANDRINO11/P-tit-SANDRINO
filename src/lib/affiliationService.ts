@@ -122,13 +122,70 @@ export function maskMobileMoneyNumber(raw?: string): string {
   return `${visiblePrefix}${'•'.repeat(maskedLen)}${visibleSuffix}`;
 }
 
+export function normalizeAffiliateTargetPath(
+  targetType?: string,
+  targetId?: string,
+  rawPath?: string
+): string {
+  const type = String(targetType || '').trim();
+  const id = String(targetId || '').trim();
+  const cleanRaw = String(rawPath || '').trim();
+
+  if (type === 'product' && id) {
+    return `/shop/${encodeURIComponent(id)}`;
+  }
+  if (type === 'service' && id) {
+    return `/services/${encodeURIComponent(id)}`;
+  }
+  if (type === 'subscription' && id) {
+    return `/checkout?type=subscription&id=${encodeURIComponent(id)}`;
+  }
+
+  if (cleanRaw) {
+    const normalized = cleanRaw.startsWith('/') ? cleanRaw : `/${cleanRaw}`;
+    const productLegacy = normalized.match(/^\/boutique\/([^/?#]+)(.*)$/i);
+    if (productLegacy) {
+      return `/shop/${productLegacy[1]}${productLegacy[2] || ''}`;
+    }
+    if (/^\/boutique(?:[/?#]|$)/i.test(normalized)) {
+      return normalized.replace(/^\/boutique/i, '/shop');
+    }
+    if (/^\/abonnements(?:[/?#]|$)/i.test(normalized)) {
+      try {
+        const parsed = new URL(normalized, 'https://sandrino.local');
+        const planId = parsed.searchParams.get('plan') || parsed.searchParams.get('id');
+        if (planId) {
+          return `/checkout?type=subscription&id=${encodeURIComponent(planId)}`;
+        }
+        return '/subscriptions';
+      } catch {
+        return '/subscriptions';
+      }
+    }
+    if (/^\/services\?/i.test(normalized)) {
+      try {
+        const parsed = new URL(normalized, 'https://sandrino.local');
+        const serviceId = parsed.searchParams.get('service') || parsed.searchParams.get('id');
+        if (serviceId) {
+          return `/services/${encodeURIComponent(serviceId)}`;
+        }
+      } catch {
+        // fall through
+      }
+    }
+    return normalized;
+  }
+
+  return '/';
+}
+
 export function buildAffiliateShareUrl(targetPath: string, referralCode: string): string {
   const origin =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
       : 'https://sandrino.app';
   const cleanCode = String(referralCode || '').trim().toUpperCase();
-  const normalizedPath = targetPath.startsWith('/') ? targetPath : `/${targetPath}`;
+  const normalizedPath = normalizeAffiliateTargetPath(undefined, undefined, targetPath);
   const url = new URL(normalizedPath, origin);
   if (cleanCode) {
     url.searchParams.set('ref', cleanCode);
@@ -313,7 +370,7 @@ function mapLinkRow(row: any, unavailableKeys?: Set<string>): AffiliateLinkRecor
     targetId: row.target_id,
     targetName: row.target_name,
     targetCategory: row.target_category || undefined,
-    targetPath: row.target_path,
+    targetPath: normalizeAffiliateTargetPath(row.target_type, row.target_id, row.target_path),
     productAvailable: isAvailable ? 'available' : 'unavailable',
     isActive: row.is_active !== false,
     suspiciousFlag: Boolean(row.suspicious_flag),
@@ -634,7 +691,7 @@ async function fetchSupabaseCatalog(): Promise<CatalogEntry[]> {
         targetName: String(p.name || 'Produit SANDRINO'),
         category: String(p.category || 'Produits numériques'),
         price: Number(p.price) || 0,
-        targetPath: `/boutique/${p.id}`,
+        targetPath: `/shop/${encodeURIComponent(String(p.id))}`,
         available: true,
       });
     });
@@ -649,7 +706,7 @@ async function fetchSupabaseCatalog(): Promise<CatalogEntry[]> {
         targetName: String(s.name || 'Service SANDRINO'),
         category: String(s.category || 'Services'),
         price: Number(s.price) || 0,
-        targetPath: `/services?service=${encodeURIComponent(String(s.id))}`,
+        targetPath: `/services/${encodeURIComponent(String(s.id))}`,
         available: true,
       });
     });
@@ -665,7 +722,7 @@ async function fetchSupabaseCatalog(): Promise<CatalogEntry[]> {
         targetName: String(plan.name || 'Abonnement SANDRINO DOCS'),
         category: 'SANDRINO DOCS',
         price,
-        targetPath: `/abonnements?plan=${encodeURIComponent(String(plan.id))}`,
+        targetPath: `/checkout?type=subscription&id=${encodeURIComponent(String(plan.id))}`,
         available: plan.is_active !== false,
       });
     });
@@ -4152,7 +4209,12 @@ export const affiliationService = {
             .reduce((s, w) => s + (w.amountPaidFcfa || w.amountRequestedFcfa), 0),
         },
         withdrawals: rows,
-        auditLog: allEvents.slice(0, 100),
+        auditLog: allEvents
+          .filter((ev) => {
+            const ts = Date.parse(ev.createdAt);
+            return Number.isFinite(ts) && ts >= Date.now() - 24 * 60 * 60 * 1000;
+          })
+          .slice(0, 100),
       };
     }
 
@@ -4652,9 +4714,12 @@ export const affiliationService = {
   }): Promise<AffiliateAdminAuditEntry[]> {
     const ready = await ensureSupabaseReady();
     if (ready && isSupabaseAvailable()) {
+      const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;
+      const cutoffIso = new Date(cutoffMs).toISOString();
       let query = supabase
         .from('affiliate_admin_audit_log')
         .select('*')
+        .gte('created_at', cutoffIso)
         .order('created_at', { ascending: false })
         .limit(300);
 
@@ -4667,7 +4732,10 @@ export const affiliationService = {
         throw new Error(formatSupabaseWriteError(error, 'le journal d’activités'));
       }
 
-      let entries = (data || []).map(mapAuditRow);
+      let entries = (data || []).map(mapAuditRow).filter((e) => {
+        const ts = Date.parse(e.createdAt);
+        return Number.isFinite(ts) && ts >= cutoffMs;
+      });
       if (params.search?.trim()) {
         const q = params.search.trim().toLowerCase();
         entries = entries.filter(

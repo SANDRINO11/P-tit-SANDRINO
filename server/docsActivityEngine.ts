@@ -15,12 +15,16 @@ const ADMIN_ACTIONS_FILE = resolveDataFilePath('.sandrino-docs-admin-actions.jso
 
 const ACTIVITY_TTL_MS = 24 * 60 * 60 * 1000;
 
-function pruneExpiredActivities(events: DocActivityEvent[]): DocActivityEvent[] {
+function pruneRecent24h<T extends { createdAt: string }>(events: T[]): T[] {
   const cutoff = Date.now() - ACTIVITY_TTL_MS;
   return events.filter((e) => {
     const t = Date.parse(e.createdAt);
     return Number.isFinite(t) && t >= cutoff;
   });
+}
+
+function pruneExpiredActivities(events: DocActivityEvent[]): DocActivityEvent[] {
+  return pruneRecent24h(events);
 }
 
 function readActivitiesStore(): DocActivityEvent[] {
@@ -55,13 +59,17 @@ function readConsultationStore(): AdminDocsConsultationLog[] {
     if (fs.existsSync(ADMIN_CONSULT_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(ADMIN_CONSULT_FILE, 'utf-8'));
       if (Array.isArray(parsed)) {
-        return parsed as AdminDocsConsultationLog[];
+        const raw = parsed as AdminDocsConsultationLog[];
+        const pruned = pruneRecent24h(raw);
+        if (pruned.length !== raw.length) writeConsultationStore(pruned);
+        return pruned;
       }
     } else if (fs.existsSync(LEGACY_ADMIN_CONSULT_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(LEGACY_ADMIN_CONSULT_FILE, 'utf-8'));
       if (Array.isArray(parsed)) {
-        writeConsultationStore(parsed as AdminDocsConsultationLog[]);
-        return parsed as AdminDocsConsultationLog[];
+        const pruned = pruneRecent24h(parsed as AdminDocsConsultationLog[]);
+        writeConsultationStore(pruned);
+        return pruned;
       }
     }
   } catch {
@@ -84,7 +92,10 @@ function readAdminActionsStore(): AdminDocsActionLog[] {
     if (fs.existsSync(ADMIN_ACTIONS_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(ADMIN_ACTIONS_FILE, 'utf-8'));
       if (Array.isArray(parsed)) {
-        return parsed as AdminDocsActionLog[];
+        const raw = parsed as AdminDocsActionLog[];
+        const pruned = pruneRecent24h(raw);
+        if (pruned.length !== raw.length) writeAdminActionsStore(pruned);
+        return pruned;
       }
     }
   } catch {
@@ -174,12 +185,17 @@ export function recordAdminDocsConsultation(params: {
     resultsCount: Math.max(0, Number(params.resultsCount) || 0),
     createdAt: new Date().toISOString(),
   };
-  consultationStore = [log, ...consultationStore].slice(0, 1000);
+  consultationStore = pruneRecent24h([log, ...consultationStore]).slice(0, 1000);
   writeConsultationStore(consultationStore);
   return log;
 }
 
 export function listAdminDocsConsultations(): AdminDocsConsultationLog[] {
+  const pruned = pruneRecent24h(consultationStore);
+  if (pruned.length !== consultationStore.length) {
+    consultationStore = pruned;
+    writeConsultationStore(consultationStore);
+  }
   return [...consultationStore].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
@@ -203,11 +219,16 @@ export function recordAdminDocsAction(params: {
     details: params.details ? String(params.details).trim() : undefined,
     createdAt: new Date().toISOString(),
   };
-  adminActionsStore = [entry, ...adminActionsStore].slice(0, 2000);
+  adminActionsStore = pruneRecent24h([entry, ...adminActionsStore]).slice(0, 2000);
   writeAdminActionsStore(adminActionsStore);
   return entry;
 }
 
 export function listAdminDocsActions(): AdminDocsActionLog[] {
+  const pruned = pruneRecent24h(adminActionsStore);
+  if (pruned.length !== adminActionsStore.length) {
+    adminActionsStore = pruned;
+    writeAdminActionsStore(adminActionsStore);
+  }
   return [...adminActionsStore].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }

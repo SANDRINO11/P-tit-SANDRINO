@@ -744,7 +744,7 @@ export const referralLoyaltyService = {
             loyaltyConfig: cfgs.loyaltyConfig,
             codeRecord: {
               code: String(codeRow.code),
-              referralPath: `/?ref=${encodeURIComponent(String(codeRow.code))}`,
+              referralPath: `/register?ref=${encodeURIComponent(String(codeRow.code))}`,
               clicksCount: Number(codeRow.clicks_count || 0),
               suspended: Boolean(codeRow.suspended),
               suspendedReason: codeRow.suspended_reason || undefined,

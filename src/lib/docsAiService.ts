@@ -339,6 +339,13 @@ export const docsAiService = {
 
   async listMemberAiHistory(userId: string): Promise<AiRequestHistoryEntry[]> {
     if (!userId) return [];
+    const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;
+    const cutoffIso = new Date(cutoffMs).toISOString();
+    const filterRecent = (rows: AiRequestHistoryEntry[]) =>
+      rows.filter((item) => {
+        const ts = Date.parse(item.createdAt);
+        return Number.isFinite(ts) && ts >= cutoffMs;
+      });
     const ready = await ensureSupabaseReady();
     const hasSession = await hasActiveSupabaseSession();
     let supaItems: AiRequestHistoryEntry[] = [];
@@ -348,10 +355,11 @@ export const docsAiService = {
           .from('ai_request_history')
           .select('*')
           .eq('user_id', userId)
+          .gte('created_at', cutoffIso)
           .order('created_at', { ascending: false })
           .limit(100);
         if (!error && Array.isArray(data)) {
-          supaItems = data.map(mapAiHistoryRow);
+          supaItems = filterRecent(data.map(mapAiHistoryRow));
         }
       } catch {
         // ignore
@@ -369,7 +377,9 @@ export const docsAiService = {
           [...supaItems, ...(json.items as AiRequestHistoryEntry[])].forEach((item) => {
             if (!map.has(item.id)) map.set(item.id, item);
           });
-          return Array.from(map.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          return filterRecent(Array.from(map.values())).sort((a, b) =>
+            b.createdAt.localeCompare(a.createdAt)
+          );
         }
       }
     } catch {

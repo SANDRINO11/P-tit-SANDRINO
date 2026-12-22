@@ -1098,21 +1098,28 @@ export const AdminWithdrawalsPanel: React.FC<AdminWithdrawalsPanelProps> = ({
         </div>
       )}
 
-      {/* JOURNAL D'AUDIT FINANCIER GLOBAL IMMUABLE */}
-      {overview && overview.auditLog.length > 0 && (
+      {/* JOURNAL D'AUDIT DES RETRAITS (24H) */}
+      {overview && (() => {
+        const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+        const recentAudit = overview.auditLog.filter((ev) => {
+          const ts = Date.parse(ev.createdAt);
+          return Number.isFinite(ts) && ts >= cutoff;
+        });
+        if (recentAudit.length === 0) return null;
+        return (
         <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h4 className="text-xs font-black uppercase tracking-wider text-brand-navy/75 flex items-center gap-1.5">
               <History size={14} className="text-brand-green" />
-              Journal d&apos;audit financier des retraits ({overview.auditLog.length})
+              Journal d&apos;audit des retraits ({recentAudit.length})
             </h4>
             <span className="text-[11px] text-brand-navy/55 inline-flex items-center gap-1">
               <ShieldCheck size={12} className="text-brand-green" />
-              Historique immuable (aucune suppression)
+              Dernières 24 heures (effacé après 24 h)
             </span>
           </div>
           <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-            {overview.auditLog.slice(0, 40).map((ev) => (
+            {recentAudit.slice(0, 40).map((ev) => (
               <div
                 key={ev.id}
                 className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-[11px] flex flex-wrap items-center justify-between gap-2"
@@ -1130,7 +1137,8 @@ export const AdminWithdrawalsPanel: React.FC<AdminWithdrawalsPanelProps> = ({
             ))}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* MODALE CONFIRMATION MANUELLE DU PAIEMENT MOBILE MONEY */}
       {payModalRow && (

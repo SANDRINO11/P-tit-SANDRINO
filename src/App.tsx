@@ -132,18 +132,25 @@ const ReferralUrlCapture = () => {
         if (!affRes.matchedAffiliate) {
           await referralLoyaltyService.trackVisitCode(cleanCode);
         }
+        const encodedRef = encodeURIComponent(cleanCode);
         if (location.pathname === '/' && targetType && targetId) {
           const cleanType = targetType.trim();
           const cleanId = encodeURIComponent(targetId.trim());
           if (cleanType === 'product') {
-            navigate(`/shop/${cleanId}`, { replace: true });
+            navigate(`/shop/${cleanId}?ref=${encodedRef}`, { replace: true });
           } else if (cleanType === 'service') {
-            navigate(`/services/${cleanId}`, { replace: true });
+            navigate(`/services/${cleanId}?ref=${encodedRef}`, { replace: true });
           } else if (cleanType === 'subscription') {
-            navigate(`/checkout?type=subscription&id=${cleanId}`, { replace: true });
+            navigate(`/checkout?type=subscription&id=${cleanId}&ref=${encodedRef}`, { replace: true });
           }
+        } else if (location.pathname === '/services' && params.get('service')) {
+          const serviceId = encodeURIComponent(params.get('service')!.trim());
+          navigate(`/services/${serviceId}?ref=${encodedRef}`, { replace: true });
         }
       })();
+    } else if (location.pathname === '/services' && params.get('service')) {
+      const serviceId = encodeURIComponent(params.get('service')!.trim());
+      navigate(`/services/${serviceId}`, { replace: true });
     }
   }, [location.pathname, location.search, user?.id, navigate]);
 
@@ -179,11 +186,58 @@ const PrivacyRobotsMeta = () => {
 
 const AffiliateShortRedirect = () => {
   const { code } = useParams<{ code: string }>();
+  const location = useLocation();
   const cleanCode = String(code || '').trim();
   if (!cleanCode) {
     return <Navigate to="/" replace />;
   }
-  return <Navigate to={`/?ref=${encodeURIComponent(cleanCode)}`} replace />;
+  const params = new URLSearchParams(location.search);
+  const encodedRef = encodeURIComponent(cleanCode);
+  const targetType = params.get('type')?.trim();
+  const targetId = params.get('id')?.trim();
+  const explicitTo = params.get('to')?.trim();
+
+  if (targetType && targetId) {
+    const encodedId = encodeURIComponent(targetId);
+    if (targetType === 'product') {
+      return <Navigate to={`/shop/${encodedId}?ref=${encodedRef}`} replace />;
+    }
+    if (targetType === 'service') {
+      return <Navigate to={`/services/${encodedId}?ref=${encodedRef}`} replace />;
+    }
+    if (targetType === 'subscription') {
+      return <Navigate to={`/checkout?type=subscription&id=${encodedId}&ref=${encodedRef}`} replace />;
+    }
+  }
+  if (explicitTo && explicitTo.startsWith('/') && !explicitTo.startsWith('//')) {
+    const sep = explicitTo.includes('?') ? '&' : '?';
+    return <Navigate to={`${explicitTo}${sep}ref=${encodedRef}`} replace />;
+  }
+  return <Navigate to={`/?ref=${encodedRef}`} replace />;
+};
+
+const LegacyProductRedirect = () => {
+  const { id } = useParams<{ id: string }>();
+  const location = useLocation();
+  return <Navigate to={`/shop/${encodeURIComponent(id || '')}${location.search}`} replace />;
+};
+
+const LegacySubscriptionsRedirect = () => {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const planId = params.get('plan')?.trim() || params.get('id')?.trim();
+  const ref = params.get('ref')?.trim() || params.get('parrain')?.trim();
+  if (planId) {
+    const next = new URLSearchParams({ type: 'subscription', id: planId });
+    if (ref) next.set('ref', ref);
+    return <Navigate to={`/checkout?${next.toString()}`} replace />;
+  }
+  return <Navigate to={`/subscriptions${location.search}`} replace />;
+};
+
+const LegacyShopRedirect = () => {
+  const location = useLocation();
+  return <Navigate to={`/shop${location.search}`} replace />;
 };
 
 export default function App() {
@@ -205,6 +259,9 @@ export default function App() {
                 <Route path="/shop" element={<Shop />} />
                 <Route path="/shop/:id" element={<ProductDetail />} />
                 <Route path="/produit/:id" element={<ProductDetail />} />
+                <Route path="/boutique" element={<LegacyShopRedirect />} />
+                <Route path="/boutique/:id" element={<LegacyProductRedirect />} />
+                <Route path="/abonnements" element={<LegacySubscriptionsRedirect />} />
                 <Route path="/services" element={<Services />} />
                 <Route path="/services/:id" element={<ServiceDetail />} />
                 <Route path="/docs" element={<SandrinoDocs />} />

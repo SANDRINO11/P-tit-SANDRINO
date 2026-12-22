@@ -6079,8 +6079,13 @@ export function getAdminWithdrawalsOverview(params: {
     return true;
   });
 
+  const auditCutoffMs = Date.now() - 24 * 60 * 60 * 1000;
   const auditLog = allEnriched
     .flatMap((w) => w.events || [])
+    .filter((ev) => {
+      const ts = Date.parse(ev.createdAt);
+      return Number.isFinite(ts) && ts >= auditCutoffMs;
+    })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 400);
 
@@ -6999,9 +7004,11 @@ export function getAdminAffiliateAuditLog(params: {
     ? Date.parse(`${params.endDate.slice(0, 10)}T23:59:59.999Z`)
     : NaN;
 
+  const retentionCutoffMs = Date.now() - 24 * 60 * 60 * 1000;
   return affiliateAdminAuditStore.filter((entry) => {
     if (cat !== 'all' && entry.category !== cat) return false;
     const ms = Date.parse(entry.createdAt);
+    if (!Number.isFinite(ms) || ms < retentionCutoffMs) return false;
     if (Number.isFinite(startMs) && ms < startMs) return false;
     if (Number.isFinite(endMs) && ms > endMs) return false;
     if (!q) return true;

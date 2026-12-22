@@ -166,6 +166,7 @@ export const AdminPage = () => {
     deliveryService.getLocalPaymentSettingsSync()
   );
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [auditNowMs, setAuditNowMs] = useState<number>(() => Date.now());
   const [openSupportCount, setOpenSupportCount] = useState(0);
   const [pendingDocsPaymentsCount, setPendingDocsPaymentsCount] = useState(0);
   const [adminUnreadNotificationsCount, setAdminUnreadNotificationsCount] = useState(0);
@@ -217,6 +218,11 @@ export const AdminPage = () => {
   });
   const [uploadingServiceCover, setUploadingServiceCover] = useState(false);
   const [savingService, setSavingService] = useState(false);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setAuditNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const loadAdminData = async (background = false) => {
     if (!background) setRefreshing(true);
@@ -2565,19 +2571,25 @@ export const AdminPage = () => {
               </motion.div>
             )}
 
-            {activeTab === 'logs' && (
+            {activeTab === 'logs' && (() => {
+              const cutoff = auditNowMs - 24 * 60 * 60 * 1000;
+              const visibleLogs = auditLogs.filter((log) => {
+                const ts = Date.parse(log.created_at);
+                return Number.isFinite(ts) && ts >= cutoff;
+              });
+              return (
               <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
                 <div className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-grey shadow-sm">
                   <h2 className="text-xl sm:text-2xl font-black text-brand-navy uppercase tracking-tight mb-2">
                     Journal d’Audit
                   </h2>
                   <p className="text-xs text-brand-navy/60 mb-6">
-                    Historique complet des validations et actions d&apos;administration.
+                    Historique des validations et actions d&apos;administration des dernières 24 heures (effacé automatiquement après 24 h).
                   </p>
 
-                  {auditLogs.length > 0 ? (
+                  {visibleLogs.length > 0 ? (
                     <div className="space-y-3">
-                      {auditLogs.map((log) => (
+                      {visibleLogs.map((log) => (
                         <div
                           key={log.id}
                           className="p-4 rounded-2xl bg-brand-grey/30 border border-brand-grey flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
@@ -2597,12 +2609,13 @@ export const AdminPage = () => {
                   ) : (
                     <div className="text-center py-14 px-4 bg-slate-50/50 rounded-2xl border border-dashed border-brand-grey">
                       <History size={30} className="text-brand-navy/30 mx-auto mb-3" />
-                      <p className="text-xs text-brand-navy/55">Aucune action enregistrée pour le moment.</p>
+                      <p className="text-xs text-brand-navy/55">Aucune action enregistrée au cours des dernières 24 heures.</p>
                     </div>
                   )}
                 </div>
               </motion.div>
-            )}
+              );
+            })()}
           </main>
         </div>
       </div>

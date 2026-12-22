@@ -93,6 +93,7 @@ export const MemberReferralLoyaltyTab: React.FC<MemberReferralLoyaltyTabProps> =
   const [loading, setLoading] = useState(true);
   const [copiedType, setCopiedType] = useState<'link' | 'code' | null>(null);
   const [communityMsg, setCommunityMsg] = useState<string | null>(null);
+  const [targetDestination, setTargetDestination] = useState<string>('register');
 
   const loadData = useCallback(async () => {
     if (!userId) return;
@@ -136,10 +137,23 @@ export const MemberReferralLoyaltyTab: React.FC<MemberReferralLoyaltyTabProps> =
   }
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const referralUrl = `${origin}${data.codeRecord.referralPath}`;
-  const whatsappMessage = `Rejoins SANDRINO DOCS avec mon lien de parrainage (${data.codeRecord.code}) pour rédiger tes documents professionnels avec l'IA${
+  const REFERRAL_TARGETS = [
+    { id: 'register', label: 'Inscription directe', path: '/register' },
+    { id: 'shop', label: 'Boutique', path: '/shop' },
+    { id: 'services', label: 'Services', path: '/services' },
+    { id: 'docs', label: 'SANDRINO DOCS', path: '/docs' },
+    { id: 'subscriptions', label: 'Abonnements DOCS', path: '/subscriptions' },
+    { id: 'parrainage', label: 'Programme parrainage', path: '/parrainage' },
+    { id: 'home', label: 'Accueil', path: '/' },
+  ];
+  const selectedRefTarget =
+    REFERRAL_TARGETS.find((t) => t.id === targetDestination) || REFERRAL_TARGETS[0];
+  const referralUrl = `${origin}${selectedRefTarget.path}?ref=${encodeURIComponent(
+    data.codeRecord.code
+  )}`;
+  const whatsappMessage = `Rejoins SANDRINO (${selectedRefTarget.label}) avec mon lien de parrainage (${data.codeRecord.code})${
     data.config.refereeBonusCredits > 0
-      ? ` et recevoir +${data.config.refereeBonusCredits} crédit(s) bonus`
+      ? ` pour recevoir +${data.config.refereeBonusCredits} crédit(s) bonus`
       : ''
   } : ${referralUrl}`;
   const whatsappShareUrl = `https://wa.me/?text=${encodeURIComponent(whatsappMessage)}`;
@@ -262,10 +276,32 @@ export const MemberReferralLoyaltyTab: React.FC<MemberReferralLoyaltyTabProps> =
             </div>
           </div>
 
-          <div className="lg:col-span-8 space-y-1.5">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300 block">
-              Votre lien de parrainage personnel
-            </span>
+          <div className="lg:col-span-8 space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300 block">
+                Votre lien de parrainage personnel
+              </span>
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="referral-target-select"
+                  className="text-[10px] font-bold uppercase tracking-wider text-slate-300 whitespace-nowrap"
+                >
+                  Destination :
+                </label>
+                <select
+                  id="referral-target-select"
+                  value={targetDestination}
+                  onChange={(e) => setTargetDestination(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-xl bg-white/10 border border-white/20 text-[11px] font-bold text-white focus:outline-none focus:border-brand-green cursor-pointer"
+                >
+                  {REFERRAL_TARGETS.map((t) => (
+                    <option key={t.id} value={t.id} className="text-brand-navy bg-white">
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
             <div className="flex flex-col sm:flex-row gap-2.5">
               <input
                 type="text"

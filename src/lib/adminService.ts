@@ -1052,6 +1052,9 @@ export const adminService = {
   },
 
   async logAudit(log: Omit<AuditLog, 'id' | 'created_at'>) {
+    const AUDIT_TTL_MS = 24 * 60 * 60 * 1000;
+    const cutoffMs = Date.now() - AUDIT_TTL_MS;
+    const cutoffIso = new Date(cutoffMs).toISOString();
     const safeAdminEmail =
       log.admin_email?.trim().toLowerCase() === 'petitsandrino1@gmail.com'
         ? 'Administration SANDRINO'
@@ -1064,7 +1067,10 @@ export const adminService = {
     };
 
     try {
-      const list = readLocalList<AuditLog>(LOCAL_STORAGE_AUDIT_LOGS_KEY);
+      const list = readLocalList<AuditLog>(LOCAL_STORAGE_AUDIT_LOGS_KEY).filter((item) => {
+        const ts = Date.parse(item.created_at);
+        return Number.isFinite(ts) && ts >= cutoffMs;
+      });
       list.unshift(entry);
       writeLocalList(LOCAL_STORAGE_AUDIT_LOGS_KEY, list.slice(0, 200));
     } catch {
@@ -1076,6 +1082,11 @@ export const adminService = {
       const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       const safeAdminId =
         entry.admin_id && uuidRegex.test(entry.admin_id) ? entry.admin_id : null;
+      try {
+        await supabase.from('admin_audit_logs').delete().lt('created_at', cutoffIso);
+      } catch {
+        // non-fatal
+      }
       try {
         await supabase.from('admin_audit_logs').insert([
           {
@@ -1095,24 +1106,44 @@ export const adminService = {
   },
 
   async getAuditLogs(): Promise<AuditLog[]> {
+    const AUDIT_TTL_MS = 24 * 60 * 60 * 1000;
+    const cutoffMs = Date.now() - AUDIT_TTL_MS;
+    const cutoffIso = new Date(cutoffMs).toISOString();
+    const filterRecent = (rows: AuditLog[]) =>
+      rows.filter((item) => {
+        const ts = Date.parse(item.created_at);
+        return Number.isFinite(ts) && ts >= cutoffMs;
+      });
+
     const ready = await ensureSupabaseReady();
     if (ready && isSupabaseAvailable()) {
+      try {
+        await supabase.from('admin_audit_logs').delete().lt('created_at', cutoffIso);
+      } catch {
+        // non-fatal cleanup
+      }
       try {
         const { data, error } = await supabase
           .from('admin_audit_logs')
           .select('*')
+          .gte('created_at', cutoffIso)
           .order('created_at', { ascending: false })
           .limit(100);
 
         if (!error && Array.isArray(data)) {
-          return data as AuditLog[];
+          return filterRecent(data as AuditLog[]);
         }
       } catch {
         // ignore
       }
     }
 
-    return readLocalList<AuditLog>(LOCAL_STORAGE_AUDIT_LOGS_KEY);
+    const local = readLocalList<AuditLog>(LOCAL_STORAGE_AUDIT_LOGS_KEY);
+    const recent = filterRecent(local);
+    if (recent.length !== local.length) {
+      writeLocalList(LOCAL_STORAGE_AUDIT_LOGS_KEY, recent);
+    }
+    return recent;
   },
 
   async getAdminNotifications(

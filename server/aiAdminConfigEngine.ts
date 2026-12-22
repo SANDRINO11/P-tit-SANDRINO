@@ -374,7 +374,12 @@ export function recordAiHistory(entry: Omit<AiRequestHistoryEntry, 'id' | 'creat
 export function listMemberAiHistory(userId: string): AiRequestHistoryEntry[] {
   const clean = String(userId || '').trim();
   if (!clean) return [];
-  return aiHistoryStore.filter((h) => h.userId === clean);
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  return aiHistoryStore.filter((h) => {
+    if (h.userId !== clean) return false;
+    const ts = Date.parse(h.createdAt);
+    return Number.isFinite(ts) && ts >= cutoff;
+  });
 }
 
 export function getAdminAiStats(aiConfigured: boolean): AdminAiStatsPayload {
