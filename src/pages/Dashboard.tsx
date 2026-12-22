@@ -885,7 +885,11 @@ export const Dashboard = () => {
                 {activeTab === 'vault' && user?.id && (
                   <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
                     <Suspense fallback={<DashTabFallback />}>
-                      <MemberVaultTab userId={user.id} generatedDocs={generatedDocs} />
+                      <MemberVaultTab
+                        userId={user.id}
+                        generatedDocs={generatedDocs}
+                        onBack={() => setActiveTab('dashboard')}
+                      />
                     </Suspense>
                   </motion.div>
                 )}
@@ -893,7 +897,11 @@ export const Dashboard = () => {
                 {activeTab === 'paths' && user?.id && (
                   <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
                     <Suspense fallback={<DashTabFallback />}>
-                      <MemberPathsTab userId={user.id} memberName={displayName} />
+                      <MemberPathsTab
+                        userId={user.id}
+                        memberName={displayName}
+                        onBack={() => setActiveTab('dashboard')}
+                      />
                     </Suspense>
                   </motion.div>
                 )}

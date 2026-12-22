@@ -7,6 +7,7 @@ import {
   Star,
   Search,
   FileText,
+  ArrowLeft,
   ArrowRight,
   Loader2,
   BookmarkCheck,
@@ -19,9 +20,10 @@ import { Button } from '../ui/Button';
 interface MemberVaultTabProps {
   userId: string;
   generatedDocs: GeneratedDocument[];
+  onBack?: () => void;
 }
 
-export const MemberVaultTab: React.FC<MemberVaultTabProps> = ({ userId, generatedDocs }) => {
+export const MemberVaultTab: React.FC<MemberVaultTabProps> = ({ userId, generatedDocs, onBack }) => {
   const [vault, setVault] = useState<MemberVaultState | null>(null);
   const [templates, setTemplates] = useState<DocTemplate[]>([]);
   const [loading, setLoading] = useState(true);
@@ -30,7 +32,7 @@ export const MemberVaultTab: React.FC<MemberVaultTabProps> = ({ userId, generate
   const [activeFolderId, setActiveFolderId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [templateQuery, setTemplateQuery] = useState('');
-  const [feedback, setFeedback] = useState('');
+  const [feedback, setFeedback] = useState<{ text: string; isError: boolean } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -48,6 +50,10 @@ export const MemberVaultTab: React.FC<MemberVaultTabProps> = ({ userId, generate
         if (remoteCatalog?.templates) {
           setTemplates(remoteCatalog.templates.filter((t) => t.isActive !== false));
         }
+      } catch {
+        if (active) {
+          setFeedback({ text: 'Impossible de charger votre coffre-fort pour le moment.', isError: true });
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -58,9 +64,9 @@ export const MemberVaultTab: React.FC<MemberVaultTabProps> = ({ userId, generate
     };
   }, [userId]);
 
-  const showNotice = (msg: string) => {
-    setFeedback(msg);
-    setTimeout(() => setFeedback((prev) => (prev === msg ? '' : prev)), 2500);
+  const showNotice = (text: string, isError = false) => {
+    setFeedback({ text, isError });
+    setTimeout(() => setFeedback((prev) => (prev?.text === text ? null : prev)), 3000);
   };
 
   const handleCreateFolder = async (e: React.FormEvent) => {
@@ -74,7 +80,7 @@ export const MemberVaultTab: React.FC<MemberVaultTabProps> = ({ userId, generate
       setNewFolderName('');
       showNotice(`Dossier « ${clean} » créé.`);
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : 'Erreur lors de la création.');
+      showNotice(err instanceof Error ? err.message : 'Erreur lors de la création.', true);
     } finally {
       setCreating(false);
     }
@@ -87,7 +93,7 @@ export const MemberVaultTab: React.FC<MemberVaultTabProps> = ({ userId, generate
       if (activeFolderId === folderId) setActiveFolderId('all');
       showNotice('Dossier supprimé.');
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : 'Suppression impossible.');
+      showNotice(err instanceof Error ? err.message : 'Suppression impossible.', true);
     }
   };
 
@@ -97,7 +103,7 @@ export const MemberVaultTab: React.FC<MemberVaultTabProps> = ({ userId, generate
       setVault(updated);
       showNotice('Document classé.');
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : 'Classement impossible.');
+      showNotice(err instanceof Error ? err.message : 'Classement impossible.', true);
     }
   };
 
@@ -106,7 +112,7 @@ export const MemberVaultTab: React.FC<MemberVaultTabProps> = ({ userId, generate
       const updated = await retentionService.toggleFavoriteTemplate(userId, templateId);
       setVault(updated);
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : 'Action impossible.');
+      showNotice(err instanceof Error ? err.message : 'Action impossible.', true);
     }
   };
 
@@ -159,6 +165,16 @@ export const MemberVaultTab: React.FC<MemberVaultTabProps> = ({ userId, generate
     <div className="space-y-6">
       {/* Entête */}
       <div className="bg-white rounded-3xl border border-brand-grey p-6 sm:p-8 shadow-sm space-y-5">
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-brand-grey hover:bg-brand-navy hover:text-white text-brand-navy text-xs font-bold transition-colors cursor-pointer"
+          >
+            <ArrowLeft size={14} />
+            Retour au tableau de bord
+          </button>
+        )}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-brand-green mb-1">
@@ -173,8 +189,14 @@ export const MemberVaultTab: React.FC<MemberVaultTabProps> = ({ userId, generate
             </p>
           </div>
           {feedback && (
-            <div className="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
-              {feedback}
+            <div
+              className={`px-3.5 py-2 rounded-xl border text-xs font-bold ${
+                feedback.isError
+                  ? 'bg-red-50 border-red-200 text-red-700'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              }`}
+            >
+              {feedback.text}
             </div>
           )}
         </div>

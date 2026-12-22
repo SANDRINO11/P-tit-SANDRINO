@@ -320,8 +320,8 @@ function readJson<T>(filePath: string, fallback: T): T {
 function writeJson(filePath: string, data: unknown): void {
   try {
     fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
-  } catch {
-    // non-fatal
+  } catch (err) {
+    console.warn(`[retentionEngine] Échec d'écriture sur ${filePath}:`, err);
   }
 }
 
@@ -675,7 +675,9 @@ export function upsertCommunityTip(input: Partial<CommunityTip>): CommunityTip {
         category: String(input.category || 'Conseil').trim().slice(0, 60),
         ctaLabel: input.ctaLabel ? String(input.ctaLabel).trim().slice(0, 60) : undefined,
         ctaHref:
-          input.ctaHref && String(input.ctaHref).trim().startsWith('/')
+          input.ctaHref &&
+          String(input.ctaHref).trim().startsWith('/') &&
+          !String(input.ctaHref).trim().startsWith('//')
             ? String(input.ctaHref).trim()
             : undefined,
         pinned: Boolean(input.pinned),
@@ -691,7 +693,9 @@ export function upsertCommunityTip(input: Partial<CommunityTip>): CommunityTip {
     category: String(input.category || 'Conseil').trim().slice(0, 60),
     ctaLabel: input.ctaLabel ? String(input.ctaLabel).trim().slice(0, 60) : undefined,
     ctaHref:
-      input.ctaHref && String(input.ctaHref).trim().startsWith('/')
+      input.ctaHref &&
+      String(input.ctaHref).trim().startsWith('/') &&
+      !String(input.ctaHref).trim().startsWith('//')
         ? String(input.ctaHref).trim()
         : undefined,
     pinned: Boolean(input.pinned),

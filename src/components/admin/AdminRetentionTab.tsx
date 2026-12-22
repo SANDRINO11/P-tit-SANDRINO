@@ -8,6 +8,8 @@ import {
   Plus,
   Download,
   CheckCircle2,
+  AlertCircle,
+  ArrowLeft,
   Loader2,
 } from 'lucide-react';
 import {
@@ -20,17 +22,18 @@ import { Button } from '../ui/Button';
 
 interface AdminRetentionTabProps {
   adminEmail: string;
+  onBack?: () => void;
 }
 
 type SubTab = 'tips' | 'questions' | 'newsletter';
 
-export const AdminRetentionTab: React.FC<AdminRetentionTabProps> = ({ adminEmail }) => {
+export const AdminRetentionTab: React.FC<AdminRetentionTabProps> = ({ adminEmail, onBack }) => {
   const [subTab, setSubTab] = useState<SubTab>('tips');
   const [loading, setLoading] = useState(true);
   const [tips, setTips] = useState<CommunityTip[]>([]);
   const [questions, setQuestions] = useState<CommunityQuestion[]>([]);
   const [subscribers, setSubscribers] = useState<NewsletterSubscriber[]>([]);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<{ text: string; isError: boolean } | null>(null);
 
   // Form nouvelle astuce
   const [tipTitle, setTipTitle] = useState('');
@@ -44,9 +47,9 @@ export const AdminRetentionTab: React.FC<AdminRetentionTabProps> = ({ adminEmail
   // Réponses Q&R en cours de saisie
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
 
-  const flash = (msg: string) => {
-    setNotice(msg);
-    setTimeout(() => setNotice((prev) => (prev === msg ? '' : prev)), 2500);
+  const flash = (text: string, isError = false) => {
+    setNotice({ text, isError });
+    setTimeout(() => setNotice((prev) => (prev?.text === text ? null : prev)), 3200);
   };
 
   const loadAll = async () => {
@@ -65,7 +68,7 @@ export const AdminRetentionTab: React.FC<AdminRetentionTabProps> = ({ adminEmail
       });
       setAnswerDrafts(nextDrafts);
     } catch (err) {
-      flash(err instanceof Error ? err.message : 'Erreur de chargement.');
+      flash(err instanceof Error ? err.message : 'Erreur de chargement.', true);
     } finally {
       setLoading(false);
     }
@@ -79,6 +82,11 @@ export const AdminRetentionTab: React.FC<AdminRetentionTabProps> = ({ adminEmail
   const handleSaveTip = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!tipTitle.trim() || !tipContent.trim()) return;
+    const cleanHref = tipCtaHref.trim();
+    if (cleanHref && (!cleanHref.startsWith('/') || cleanHref.startsWith('//'))) {
+      flash('La destination doit être un lien interne commençant par « / » (ex : /outils).', true);
+      return;
+    }
     setSavingTip(true);
     try {
       await retentionService.saveTip(adminEmail, {
@@ -86,7 +94,7 @@ export const AdminRetentionTab: React.FC<AdminRetentionTabProps> = ({ adminEmail
         content: tipContent.trim(),
         category: tipCategory.trim() || 'Astuce',
         ctaLabel: tipCtaLabel.trim() || undefined,
-        ctaHref: tipCtaHref.trim() || undefined,
+        ctaHref: cleanHref || undefined,
         pinned: tipPinned,
       });
       setTipTitle('');
@@ -95,40 +103,65 @@ export const AdminRetentionTab: React.FC<AdminRetentionTabProps> = ({ adminEmail
       setTipCtaHref('');
       flash('Astuce publiée.');
       await loadAll();
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Impossible de publier l’astuce.', true);
     } finally {
       setSavingTip(false);
     }
   };
 
   const handleTogglePin = async (tip: CommunityTip) => {
-    await retentionService.saveTip(adminEmail, { ...tip, pinned: !tip.pinned });
-    await loadAll();
+    try {
+      await retentionService.saveTip(adminEmail, { ...tip, pinned: !tip.pinned });
+      await loadAll();
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Impossible de modifier l’épingle.', true);
+    }
   };
 
   const handleDeleteTip = async (id: string) => {
-    await retentionService.deleteTip(adminEmail, id);
-    flash('Astuce supprimée.');
-    await loadAll();
+    try {
+      await retentionService.deleteTip(adminEmail, id);
+      flash('Astuce supprimée.');
+      await loadAll();
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Impossible de supprimer l’astuce.', true);
+    }
   };
 
   const handleAnswerQuestion = async (q: CommunityQuestion, publish: boolean) => {
     const answer = (answerDrafts[q.id] || '').trim();
-    if (!answer) return;
-    await retentionService.answerQuestion(adminEmail, q.id, answer, publish);
-    flash(publish ? 'Réponse publiée.' : 'Réponse enregistrée en brouillon.');
-    await loadAll();
+    if (!answer) {
+      flash('Saisissez une réponse avant d’enregistrer.', true);
+      return;
+    }
+    try {
+      await retentionService.answerQuestion(adminEmail, q.id, answer, publish);
+      flash(publish ? 'Réponse publiée.' : 'Réponse enregistrée en brouillon.');
+      await loadAll();
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Impossible d’enregistrer la réponse.', true);
+    }
   };
 
   const handleDeleteQuestion = async (id: string) => {
-    await retentionService.deleteQuestion(adminEmail, id);
-    flash('Question supprimée.');
-    await loadAll();
+    try {
+      await retentionService.deleteQuestion(adminEmail, id);
+      flash('Question supprimée.');
+      await loadAll();
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Impossible de supprimer la question.', true);
+    }
   };
 
   const handleDeleteSubscriber = async (email: string) => {
-    await retentionService.deleteNewsletterAdmin(adminEmail, email);
-    setSubscribers((prev) => prev.filter((s) => s.email !== email));
-    flash('Inscrit retiré.');
+    try {
+      await retentionService.deleteNewsletterAdmin(adminEmail, email);
+      setSubscribers((prev) => prev.filter((s) => s.email !== email));
+      flash('Inscrit retiré.');
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Impossible de retirer cet inscrit.', true);
+    }
   };
 
   const handleExportCsv = () => {
@@ -154,6 +187,16 @@ export const AdminRetentionTab: React.FC<AdminRetentionTabProps> = ({ adminEmail
 
   return (
     <div className="bg-white rounded-3xl border border-brand-grey p-6 sm:p-8 shadow-sm space-y-6">
+      {onBack && (
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-brand-grey hover:bg-brand-navy hover:text-white text-brand-navy text-xs font-bold transition-colors cursor-pointer"
+        >
+          <ArrowLeft size={14} />
+          Retour à la vue d&apos;ensemble
+        </button>
+      )}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-xl sm:text-2xl font-black text-brand-navy uppercase tracking-tight">
@@ -164,8 +207,19 @@ export const AdminRetentionTab: React.FC<AdminRetentionTabProps> = ({ adminEmail
           </p>
         </div>
         {notice && (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
-            <CheckCircle2 size={14} className="text-brand-green" /> {notice}
+          <span
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold ${
+              notice.isError
+                ? 'bg-red-50 border-red-200 text-red-700'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            }`}
+          >
+            {notice.isError ? (
+              <AlertCircle size={14} className="text-red-600" />
+            ) : (
+              <CheckCircle2 size={14} className="text-brand-green" />
+            )}{' '}
+            {notice.text}
           </span>
         )}
       </div>

@@ -2566,7 +2566,10 @@ export const AdminPage = () => {
             {activeTab === 'retention' && (
               <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
                 <Suspense fallback={<TabLoadingFallback />}>
-                  <AdminRetentionTab adminEmail={user?.email || 'petitsandrino1@gmail.com'} />
+                  <AdminRetentionTab
+                    adminEmail={user?.email || 'petitsandrino1@gmail.com'}
+                    onBack={() => setActiveTab('overview')}
+                  />
                 </Suspense>
               </motion.div>
             )}

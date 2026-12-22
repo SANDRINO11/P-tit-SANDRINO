@@ -36,7 +36,7 @@ export const Header = () => {
   };
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-brand-grey bg-white/95 backdrop-blur-md text-brand-navy">
+    <header className="sticky top-0 z-50 w-full border-b border-brand-grey bg-white/95 backdrop-blur-md text-brand-navy print:hidden">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 sm:gap-4 px-3 sm:px-6 flex-nowrap">
         {/* Zone 1: Logo */}
         <Link to="/" className="flex items-center shrink-0 whitespace-nowrap">

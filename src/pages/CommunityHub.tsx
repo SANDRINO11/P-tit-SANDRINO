@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Pin,
   MessageCircleQuestion,
   Send,
   CheckCircle2,
+  ArrowLeft,
   ArrowRight,
   Users,
   Sparkles,
   Loader2,
+  AlertCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -21,15 +23,26 @@ import { NewsletterBar } from '../components/common/NewsletterBar';
 
 export const CommunityHub = () => {
   const { user, profile } = useAuth();
+  const navigate = useNavigate();
   const [tips, setTips] = useState<CommunityTip[]>([]);
   const [questions, setQuestions] = useState<CommunityQuestion[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   const [authorName, setAuthorName] = useState(profile?.full_name || '');
   const [questionText, setQuestionText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submittedOk, setSubmittedOk] = useState(false);
   const [submitError, setSubmitError] = useState('');
+
+  const handleBack = () => {
+    const historyIdx =
+      typeof window !== 'undefined' && window.history.state && typeof window.history.state.idx === 'number'
+        ? window.history.state.idx
+        : 0;
+    if (historyIdx > 0) navigate(-1);
+    else navigate('/');
+  };
 
   useEffect(() => {
     if (profile?.full_name && !authorName) {
@@ -46,6 +59,8 @@ export const CommunityHub = () => {
           setTips(data.tips);
           setQuestions(data.questions);
         }
+      } catch {
+        if (active) setLoadError('Impossible de charger les astuces pour le moment.');
       } finally {
         if (active) setLoading(false);
       }
@@ -81,8 +96,17 @@ export const CommunityHub = () => {
 
   return (
     <div className="min-h-screen bg-brand-grey pb-20">
-      <section className="bg-brand-navy text-white pt-12 pb-12 px-4 sm:px-6 border-b border-white/10">
-        <div className="mx-auto max-w-6xl flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+      <section className="bg-brand-navy text-white pt-10 pb-12 px-4 sm:px-6 border-b border-white/10">
+        <div className="mx-auto max-w-6xl">
+          <button
+            type="button"
+            onClick={handleBack}
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold mb-5 transition-colors cursor-pointer"
+          >
+            <ArrowLeft size={14} />
+            Retour
+          </button>
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div>
             <div className="inline-flex items-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-[0.2em] mb-3">
               <Users size={14} />
@@ -104,10 +128,17 @@ export const CommunityHub = () => {
             Rejoindre la chaîne WhatsApp
             <ArrowRight size={15} />
           </a>
+          </div>
         </div>
       </section>
 
       <div className="mx-auto max-w-6xl px-4 sm:px-6 mt-10 space-y-12">
+        {loadError && (
+          <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold flex items-center gap-2">
+            <AlertCircle size={16} className="shrink-0" />
+            {loadError}
+          </div>
+        )}
         {/* ASTUCES & OPPORTUNITÉS */}
         <section className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -163,7 +194,7 @@ export const CommunityHub = () => {
                       {tip.content}
                     </p>
                   </div>
-                  {tip.ctaHref && tip.ctaLabel && (
+                  {tip.ctaHref && tip.ctaLabel && tip.ctaHref.startsWith('/') && !tip.ctaHref.startsWith('//') && (
                     <Link
                       to={tip.ctaHref}
                       className="inline-flex items-center gap-1.5 text-xs font-extrabold text-brand-green hover:underline"

@@ -4,10 +4,12 @@ import {
   CheckCircle2,
   Circle,
   Award,
+  ArrowLeft,
   ArrowRight,
   Compass,
   Loader2,
   Download,
+  AlertCircle,
 } from 'lucide-react';
 import { retentionService, type GuidedPathItem } from '../../lib/retentionService';
 import { Button } from '../ui/Button';
@@ -15,13 +17,15 @@ import { Button } from '../ui/Button';
 interface MemberPathsTabProps {
   userId: string;
   memberName: string;
+  onBack?: () => void;
 }
 
-export const MemberPathsTab: React.FC<MemberPathsTabProps> = ({ userId, memberName }) => {
+export const MemberPathsTab: React.FC<MemberPathsTabProps> = ({ userId, memberName, onBack }) => {
   const [paths, setPaths] = useState<GuidedPathItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyStep, setBusyStep] = useState<string | null>(null);
   const [activePathId, setActivePathId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -32,6 +36,8 @@ export const MemberPathsTab: React.FC<MemberPathsTabProps> = ({ userId, memberNa
           setPaths(list);
           if (list.length > 0) setActivePathId(list[0].id);
         }
+      } catch {
+        if (active) setErrorMsg('Impossible de charger vos parcours pour le moment.');
       } finally {
         if (active) setLoading(false);
       }
@@ -43,9 +49,12 @@ export const MemberPathsTab: React.FC<MemberPathsTabProps> = ({ userId, memberNa
 
   const handleToggleStep = async (pathId: string, stepId: string) => {
     setBusyStep(`${pathId}:${stepId}`);
+    setErrorMsg('');
     try {
       const updated = await retentionService.togglePathStep(userId, pathId, stepId);
       setPaths(updated);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Impossible de mettre à jour cette étape.');
     } finally {
       setBusyStep(null);
     }
@@ -65,6 +74,22 @@ export const MemberPathsTab: React.FC<MemberPathsTabProps> = ({ userId, memberNa
   return (
     <div className="space-y-6">
       <div className="bg-white rounded-3xl border border-brand-grey p-6 sm:p-8 shadow-sm">
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-brand-grey hover:bg-brand-navy hover:text-white text-brand-navy text-xs font-bold mb-4 transition-colors cursor-pointer"
+          >
+            <ArrowLeft size={14} />
+            Retour au tableau de bord
+          </button>
+        )}
+        {errorMsg && (
+          <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold flex items-center gap-2">
+            <AlertCircle size={15} className="shrink-0" />
+            {errorMsg}
+          </div>
+        )}
         <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-brand-green mb-1">
           <Compass size={14} />
           Parcours guidés « Objectif 30 jours »

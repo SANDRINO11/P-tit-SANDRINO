@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Calculator,
   Mail,
@@ -11,6 +11,7 @@ import {
   Printer,
   Plus,
   Trash2,
+  ArrowLeft,
   ArrowRight,
   Sparkles,
 } from 'lucide-react';
@@ -41,20 +42,31 @@ const escapeHtml = (input: string) =>
 
 export const FreeTools = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialParam = searchParams.get('tab') as ToolTab | null;
   const [activeTab, setActiveTab] = useState<ToolTab>(
     initialParam && VALID_TABS.includes(initialParam) ? initialParam : 'margin'
   );
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState('');
   const trackedRef = useRef(false);
+
+  const handleBack = () => {
+    const historyIdx =
+      typeof window !== 'undefined' && window.history.state && typeof window.history.state.idx === 'number'
+        ? window.history.state.idx
+        : 0;
+    if (historyIdx > 0) navigate(-1);
+    else navigate('/');
+  };
 
   useEffect(() => {
     const param = searchParams.get('tab') as ToolTab | null;
-    if (param && VALID_TABS.includes(param) && param !== activeTab) {
-      setActiveTab(param);
+    if (param && VALID_TABS.includes(param)) {
+      setActiveTab((prev) => (prev === param ? prev : param));
     }
-  }, [searchParams, activeTab]);
+  }, [searchParams]);
 
   const markToolUsed = () => {
     if (user?.id && !trackedRef.current) {
@@ -72,18 +84,20 @@ export const FreeTools = () => {
 
   const handleSelectTab = (tab: ToolTab) => {
     setActiveTab(tab);
+    setCopyError('');
     setSearchParams({ tab }, { replace: true });
     markToolUsed();
   };
 
   const handleCopy = async (text: string, key: string) => {
+    setCopyError('');
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
       markToolUsed();
       setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
     } catch {
-      // ignore clipboard errors
+      setCopyError('Copie automatique indisponible sur ce navigateur : sélectionnez le texte manuellement.');
     }
   };
 
@@ -311,8 +325,21 @@ export const FreeTools = () => {
 
   return (
     <div className="min-h-screen bg-brand-grey pb-20">
-      <section className="bg-brand-navy text-white pt-12 pb-12 px-4 sm:px-6 border-b border-white/10 print:hidden">
+      <section className="bg-brand-navy text-white pt-10 pb-12 px-4 sm:px-6 border-b border-white/10 print:hidden">
         <div className="mx-auto max-w-6xl">
+          <button
+            type="button"
+            onClick={handleBack}
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold mb-5 transition-colors cursor-pointer"
+          >
+            <ArrowLeft size={14} />
+            Retour
+          </button>
+          {copyError && (
+            <div className="mb-4 p-3 rounded-xl bg-amber-500/20 border border-amber-300/40 text-xs font-semibold text-amber-100">
+              {copyError}
+            </div>
+          )}
           <div className="inline-flex items-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-[0.2em] mb-3">
             <Sparkles size={14} />
             100 % gratuit — sans compte requis

@@ -242,10 +242,14 @@ export const retentionService = {
   },
 
   async deleteTip(adminEmail: string, id: string): Promise<void> {
-    await fetch(
+    const res = await fetch(
       `/api/admin/retention/tips/${encodeURIComponent(id)}?adminEmail=${encodeURIComponent(adminEmail)}`,
       { method: 'DELETE' }
     );
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      throw new Error(json?.error || 'Impossible de supprimer cette astuce.');
+    }
   },
 
   async answerQuestion(
@@ -265,10 +269,14 @@ export const retentionService = {
   },
 
   async deleteQuestion(adminEmail: string, id: string): Promise<void> {
-    await fetch(
+    const res = await fetch(
       `/api/admin/retention/questions/${encodeURIComponent(id)}?adminEmail=${encodeURIComponent(adminEmail)}`,
       { method: 'DELETE' }
     );
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      throw new Error(json?.error || 'Impossible de supprimer cette question.');
+    }
   },
 
   async subscribeNewsletter(email: string, name?: string): Promise<{ added: boolean; email: string }> {
@@ -293,10 +301,14 @@ export const retentionService = {
   },
 
   async deleteNewsletterAdmin(adminEmail: string, email: string): Promise<void> {
-    await fetch(
+    const res = await fetch(
       `/api/admin/retention/newsletter?adminEmail=${encodeURIComponent(adminEmail)}&email=${encodeURIComponent(email)}`,
       { method: 'DELETE' }
     );
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      throw new Error(json?.error || 'Impossible de retirer cet inscrit.');
+    }
   },
 
   async getPaths(userId: string): Promise<GuidedPathItem[]> {

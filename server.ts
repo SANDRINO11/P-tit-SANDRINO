@@ -8032,8 +8032,9 @@ export async function createServerApp(): Promise<express.Express> {
         return res.status(400).json({ ok: false, error: 'Paramètres requis' });
       }
       const pdf = await generatePathCertificatePdf({ userId, pathId, memberName });
+      const safeFileSlug = pathId.replace(/[^a-zA-Z0-9_-]/g, '') || 'parcours';
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="attestation-parcours-${pathId}.pdf"`);
+      res.setHeader('Content-Disposition', `attachment; filename="attestation-parcours-${safeFileSlug}.pdf"`);
       res.send(pdf);
     } catch (e: any) {
       res.status(400).json({ ok: false, error: e?.message || 'Attestation indisponible' });

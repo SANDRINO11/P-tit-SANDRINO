@@ -8,12 +8,31 @@ interface RouteMeta {
   parentLabel?: string;
 }
 
-function getRouteMeta(pathname: string): RouteMeta {
-  if (pathname.startsWith('/shop/')) {
+function getRouteMeta(pathname: string, search = ''): RouteMeta {
+  if (pathname.startsWith('/shop/') || pathname.startsWith('/produit/') || pathname.startsWith('/boutique/')) {
     return { label: 'Détail produit', fallback: '/shop', parentLabel: 'Boutique' };
   }
   if (pathname.startsWith('/services/')) {
     return { label: 'Détail service', fallback: '/services', parentLabel: 'Services' };
+  }
+  if (pathname.startsWith('/blog/')) {
+    return { label: 'Article', fallback: '/blog', parentLabel: 'Blog & Conseils' };
+  }
+  if (pathname.startsWith('/docs/creer/')) {
+    return { label: 'Créer un document', fallback: '/docs/catalogue', parentLabel: 'Catalogue DOCS' };
+  }
+  if (pathname.startsWith('/docs/document/')) {
+    return { label: 'Mon document', fallback: '/dashboard?tab=docs', parentLabel: 'Espace Membre' };
+  }
+  if (pathname === '/dashboard') {
+    const tab = new URLSearchParams(search).get('tab');
+    if (tab === 'vault') {
+      return { label: 'Coffre-fort & Favoris', fallback: '/dashboard', parentLabel: 'Espace Membre' };
+    }
+    if (tab === 'paths') {
+      return { label: 'Parcours 30 jours', fallback: '/dashboard', parentLabel: 'Espace Membre' };
+    }
+    return { label: 'Espace Membre', fallback: '/' };
   }
   switch (pathname) {
     case '/about':
@@ -21,10 +40,30 @@ function getRouteMeta(pathname: string): RouteMeta {
     case '/domains':
       return { label: 'Domaines', fallback: '/' };
     case '/shop':
+    case '/boutique':
       return { label: 'Boutique', fallback: '/' };
     case '/services':
       return { label: 'Services', fallback: '/' };
+    case '/docs':
+      return { label: 'SANDRINO DOCS', fallback: '/' };
+    case '/docs/catalogue':
+      return { label: 'Catalogue DOCS', fallback: '/docs', parentLabel: 'SANDRINO DOCS' };
+    case '/docs/assistant':
+      return { label: 'Assistant IA DOCS', fallback: '/docs', parentLabel: 'SANDRINO DOCS' };
+    case '/docs/parrainage':
+      return { label: 'Parrainage', fallback: '/docs', parentLabel: 'SANDRINO DOCS' };
+    case '/parrainage':
+      return { label: 'Parrainage & Fidélité', fallback: '/' };
+    case '/affiliation':
+      return { label: 'SANDRINO AFFILIATION', fallback: '/' };
+    case '/blog':
+      return { label: 'Blog & Conseils', fallback: '/' };
+    case '/outils':
+      return { label: 'Outils gratuits', fallback: '/' };
+    case '/communaute':
+      return { label: 'Communauté & Astuces', fallback: '/' };
     case '/subscriptions':
+    case '/abonnements':
       return { label: 'Abonnements', fallback: '/' };
     case '/checkout':
       return { label: 'Paiement', fallback: '/shop', parentLabel: 'Boutique' };
@@ -38,14 +77,12 @@ function getRouteMeta(pathname: string): RouteMeta {
       return { label: 'Inscription', fallback: '/login', parentLabel: 'Connexion' };
     case '/reset-password':
       return { label: 'Mot de passe oublié', fallback: '/login', parentLabel: 'Connexion' };
-    case '/dashboard':
-      return { label: 'Espace Membre', fallback: '/' };
     case '/profile':
       return { label: 'Mon Profil', fallback: '/dashboard', parentLabel: 'Espace Membre' };
     case '/admin':
       return { label: 'Administration', fallback: '/dashboard', parentLabel: 'Espace Membre' };
     default:
-      return { label: 'Page', fallback: '/' };
+      return { label: 'Retour', fallback: '/' };
   }
 }
 
@@ -57,7 +94,7 @@ export const PageBackBar: React.FC = () => {
     return null;
   }
 
-  const meta = getRouteMeta(location.pathname);
+  const meta = getRouteMeta(location.pathname, location.search);
 
   const handleBack = () => {
     const historyIdx =
@@ -73,7 +110,7 @@ export const PageBackBar: React.FC = () => {
   };
 
   return (
-    <div className="w-full bg-white/95 border-b border-brand-grey text-brand-navy">
+    <div className="w-full bg-white/95 border-b border-brand-grey text-brand-navy print:hidden">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 py-2.5 flex items-center justify-between gap-4">
         <button
           type="button"
