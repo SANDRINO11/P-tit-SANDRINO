@@ -57,6 +57,12 @@ const Blog = lazyNamed(() => import('./pages/Blog'), 'Blog');
 const BlogArticlePage = lazyNamed(() => import('./pages/BlogArticle'), 'BlogArticlePage');
 const FreeTools = lazyNamed(() => import('./pages/FreeTools'), 'FreeTools');
 const CommunityHub = lazyNamed(() => import('./pages/CommunityHub'), 'CommunityHub');
+const NewsBoard = lazyNamed(() => import('./pages/NewsBoard'), 'NewsBoard');
+const FeaturedOffersPage = lazyNamed(() => import('./pages/FeaturedOffersPage'), 'FeaturedOffersPage');
+const BusinessIdeaGenerator = lazyNamed(() => import('./pages/BusinessIdeaGenerator'), 'BusinessIdeaGenerator');
+const QuizzesPage = lazyNamed(() => import('./pages/QuizzesPage'), 'QuizzesPage');
+const CurrencyConverter = lazyNamed(() => import('./pages/CurrencyConverter'), 'CurrencyConverter');
+const EventsPage = lazyNamed(() => import('./pages/EventsPage'), 'EventsPage');
 
 const PageLoader = () => (
   <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 bg-brand-grey/40 px-6">
@@ -310,6 +316,12 @@ export default function App() {
                 <Route path="/blog/:slug" element={<BlogArticlePage />} />
                 <Route path="/outils" element={<FreeTools />} />
                 <Route path="/communaute" element={<CommunityHub />} />
+                <Route path="/nouveautes" element={<NewsBoard />} />
+                <Route path="/offres" element={<FeaturedOffersPage />} />
+                <Route path="/idees-business" element={<BusinessIdeaGenerator />} />
+                <Route path="/tests" element={<QuizzesPage />} />
+                <Route path="/convertisseur" element={<CurrencyConverter />} />
+                <Route path="/evenements" element={<EventsPage />} />
                 <Route path="*" element={<Home />} />
               </Routes>
             </Suspense>

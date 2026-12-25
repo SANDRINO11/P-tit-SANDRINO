@@ -3194,3 +3194,191 @@ create policy "Doc section images own delete" on public.doc_section_images for d
 
 
 
+
+
+-- =============================================================================
+-- 9 NOUVEAUX MODULES PLATEFORME SANDRINO (Nouveautés, Offres à la une,
+-- Idées Business, Tests, Formations, Événements & Webinaires)
+-- =============================================================================
+
+create table if not exists public.news_items (
+  id text primary key,
+  title text not null,
+  summary text not null default '',
+  content text not null,
+  category text not null default 'Actualité',
+  image_url text,
+  published boolean not null default false,
+  scheduled_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.news_items enable row level security;
+drop policy if exists "News public read" on public.news_items;
+create policy "News public read" on public.news_items for select using (
+  (published = true and (scheduled_at is null or scheduled_at <= now())) or public.is_admin()
+);
+drop policy if exists "News admin manage" on public.news_items;
+create policy "News admin manage" on public.news_items for all using (public.is_admin()) with check (public.is_admin());
+
+create table if not exists public.featured_offer_refs (
+  id text primary key,
+  item_type text not null check (item_type in ('product', 'service')),
+  item_id text not null,
+  sort_order integer not null default 1,
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  unique(item_type, item_id)
+);
+alter table public.featured_offer_refs enable row level security;
+drop policy if exists "Featured offers public read" on public.featured_offer_refs;
+create policy "Featured offers public read" on public.featured_offer_refs for select using (active = true or public.is_admin());
+drop policy if exists "Featured offers admin manage" on public.featured_offer_refs;
+create policy "Featured offers admin manage" on public.featured_offer_refs for all using (public.is_admin()) with check (public.is_admin());
+
+create table if not exists public.saved_business_ideas (
+  id text primary key,
+  user_id uuid not null,
+  inputs jsonb not null default '{}'::jsonb,
+  idea jsonb not null,
+  created_at timestamptz not null default now()
+);
+alter table public.saved_business_ideas enable row level security;
+drop policy if exists "Saved ideas own select" on public.saved_business_ideas;
+create policy "Saved ideas own select" on public.saved_business_ideas for select using (auth.uid() = user_id or public.is_admin());
+drop policy if exists "Saved ideas own insert" on public.saved_business_ideas;
+create policy "Saved ideas own insert" on public.saved_business_ideas for insert with check (auth.uid() = user_id);
+drop policy if exists "Saved ideas own delete" on public.saved_business_ideas;
+create policy "Saved ideas own delete" on public.saved_business_ideas for delete using (auth.uid() = user_id or public.is_admin());
+
+create table if not exists public.quiz_tests (
+  id text primary key,
+  title text not null,
+  description text not null default '',
+  category text not null default 'Entrepreneuriat',
+  difficulty text not null default 'Débutant',
+  duration_minutes integer not null default 0,
+  published boolean not null default false,
+  questions jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.quiz_tests enable row level security;
+drop policy if exists "Quiz tests public read" on public.quiz_tests;
+create policy "Quiz tests public read" on public.quiz_tests for select using (published = true or public.is_admin());
+drop policy if exists "Quiz tests admin manage" on public.quiz_tests;
+create policy "Quiz tests admin manage" on public.quiz_tests for all using (public.is_admin()) with check (public.is_admin());
+
+create table if not exists public.quiz_attempts (
+  id text primary key,
+  quiz_id text not null references public.quiz_tests(id) on delete cascade,
+  quiz_title text not null,
+  category text not null,
+  difficulty text not null,
+  user_id uuid not null,
+  user_name text,
+  score integer not null,
+  total integer not null,
+  percent integer not null,
+  duration_seconds integer not null default 0,
+  created_at timestamptz not null default now()
+);
+alter table public.quiz_attempts enable row level security;
+drop policy if exists "Quiz attempts own select" on public.quiz_attempts;
+create policy "Quiz attempts own select" on public.quiz_attempts for select using (auth.uid() = user_id or public.is_admin());
+drop policy if exists "Quiz attempts own insert" on public.quiz_attempts;
+create policy "Quiz attempts own insert" on public.quiz_attempts for insert with check (auth.uid() = user_id);
+
+create table if not exists public.courses (
+  id text primary key,
+  title text not null,
+  description text not null default '',
+  category text not null default 'Formation',
+  image_url text,
+  linked_product_id text,
+  is_free boolean not null default false,
+  published boolean not null default false,
+  modules jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.courses enable row level security;
+drop policy if exists "Courses public metadata read" on public.courses;
+create policy "Courses public metadata read" on public.courses for select using (published = true or public.is_admin());
+drop policy if exists "Courses admin manage" on public.courses;
+create policy "Courses admin manage" on public.courses for all using (public.is_admin()) with check (public.is_admin());
+
+create table if not exists public.course_access_grants (
+  id text primary key,
+  course_id text not null references public.courses(id) on delete cascade,
+  user_id uuid not null,
+  user_email text,
+  granted_by text not null,
+  granted_at timestamptz not null default now(),
+  unique(course_id, user_id)
+);
+alter table public.course_access_grants enable row level security;
+drop policy if exists "Course access own select" on public.course_access_grants;
+create policy "Course access own select" on public.course_access_grants for select using (auth.uid() = user_id or public.is_admin());
+drop policy if exists "Course access admin manage" on public.course_access_grants;
+create policy "Course access admin manage" on public.course_access_grants for all using (public.is_admin()) with check (public.is_admin());
+
+create table if not exists public.course_progress (
+  user_id uuid not null,
+  course_id text not null references public.courses(id) on delete cascade,
+  completed_lesson_ids jsonb not null default '[]'::jsonb,
+  last_lesson_id text,
+  started_at timestamptz not null default now(),
+  completed_at timestamptz,
+  updated_at timestamptz not null default now(),
+  history jsonb not null default '[]'::jsonb,
+  primary key (user_id, course_id)
+);
+alter table public.course_progress enable row level security;
+drop policy if exists "Course progress own select" on public.course_progress;
+create policy "Course progress own select" on public.course_progress for select using (auth.uid() = user_id or public.is_admin());
+drop policy if exists "Course progress own upsert" on public.course_progress;
+create policy "Course progress own upsert" on public.course_progress for all using (auth.uid() = user_id or public.is_admin()) with check (auth.uid() = user_id or public.is_admin());
+
+create table if not exists public.platform_events (
+  id text primary key,
+  title text not null,
+  description text not null default '',
+  speaker text not null default '',
+  category text not null default 'Webinaire',
+  image_url text,
+  starts_at timestamptz not null,
+  duration_minutes integer not null default 60,
+  is_free boolean not null default true,
+  price_fcfa integer not null default 0,
+  join_url text,
+  published boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.platform_events enable row level security;
+drop policy if exists "Platform events public read" on public.platform_events;
+create policy "Platform events public read" on public.platform_events for select using (published = true or public.is_admin());
+drop policy if exists "Platform events admin manage" on public.platform_events;
+create policy "Platform events admin manage" on public.platform_events for all using (public.is_admin()) with check (public.is_admin());
+
+create table if not exists public.event_registrations (
+  id text primary key,
+  event_id text not null references public.platform_events(id) on delete cascade,
+  user_id uuid,
+  full_name text not null,
+  email text not null,
+  phone text,
+  status text not null check (status in ('confirmed', 'pending_payment')),
+  created_at timestamptz not null default now(),
+  unique(event_id, email)
+);
+alter table public.event_registrations enable row level security;
+drop policy if exists "Event regs own select" on public.event_registrations;
+create policy "Event regs own select" on public.event_registrations for select using (auth.uid() = user_id or public.is_admin());
+drop policy if exists "Event regs insert" on public.event_registrations;
+create policy "Event regs insert" on public.event_registrations for insert with check (true);
+drop policy if exists "Event regs admin update" on public.event_registrations;
+create policy "Event regs admin update" on public.event_registrations for update using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "Event regs admin delete" on public.event_registrations;
+create policy "Event regs admin delete" on public.event_registrations for delete using (public.is_admin());

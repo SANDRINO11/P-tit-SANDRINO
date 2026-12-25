@@ -60,7 +60,13 @@ export const Footer = () => {
               <li><Link to="/about" className="hover:text-brand-green transition-colors">À propos</Link></li>
               <li><Link to="/domains" className="hover:text-brand-green transition-colors">Domaines</Link></li>
               <li><Link to="/blog" className="hover:text-brand-green transition-colors">Blog &amp; Conseils</Link></li>
+              <li><Link to="/nouveautes" className="hover:text-brand-green transition-colors">Tableau des nouveautés</Link></li>
+              <li><Link to="/offres" className="hover:text-brand-green transition-colors">Offres à la une</Link></li>
               <li><Link to="/outils" className="hover:text-brand-green transition-colors">Outils gratuits</Link></li>
+              <li><Link to="/idees-business" className="hover:text-brand-green transition-colors">Idées business</Link></li>
+              <li><Link to="/tests" className="hover:text-brand-green transition-colors">Tests &amp; évaluations</Link></li>
+              <li><Link to="/convertisseur" className="hover:text-brand-green transition-colors">Convertisseur de devises</Link></li>
+              <li><Link to="/evenements" className="hover:text-brand-green transition-colors">Événements &amp; webinaires</Link></li>
               <li><Link to="/communaute" className="hover:text-brand-green transition-colors">Communauté &amp; Astuces</Link></li>
               <li><Link to="/contact" className="hover:text-brand-green transition-colors">Contact</Link></li>
             </ul>

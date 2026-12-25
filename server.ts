@@ -272,6 +272,51 @@ import {
   upsertAffiliateOfferRuleByAdmin,
   upsertAffiliatePersonalGoal,
 } from './server/affiliationEngine.js';
+import {
+  deleteCourseAdmin,
+  deleteEventAdmin,
+  deleteFeaturedOfferRef,
+  deleteNewsItem,
+  deleteQuizAdmin,
+  deleteSavedBusinessIdea,
+  getNewsByIdPublic,
+  gradeQuizSubmission,
+  grantCourseAccessAdmin,
+  listCoursesAdminOverview,
+  listCoursesForMember,
+  listEventsAdmin,
+  listEventsPublic,
+  listFeaturedRefsAdmin,
+  listMemberEventRegistrations,
+  listMemberQuizAttempts,
+  listNewsAdmin,
+  listNewsPublic,
+  listQuizzesAdmin,
+  listQuizzesPublic,
+  listSavedBusinessIdeas,
+  registerForEvent,
+  reorderFeaturedOffers,
+  resolveFeaturedOffers,
+  revokeCourseAccessAdmin,
+  saveBusinessIdea,
+  toggleCourseLessonProgress,
+  toggleFeaturedOfferRef,
+  updateEventRegistrationStatusAdmin,
+  upsertCourseAdmin,
+  upsertEventAdmin,
+  upsertFeaturedOfferRef,
+  upsertNewsItem,
+  upsertQuizAdmin,
+} from './server/platformModulesEngine.js';
+import {
+  SUPPORTED_CURRENCIES,
+  chatWithSandrinoAssistant,
+  convertCurrencyLive,
+  generateBusinessIdeasWithAi,
+  generateFreeCreationWithAi,
+  isGeminiKeyReady,
+  type FreeCreationToolId,
+} from './server/platformAiAndFxEngine.js';
 import type {
   AdminDocsActionCategory,
   AdminDocsDashboardPayload,
@@ -8038,6 +8083,535 @@ export async function createServerApp(): Promise<express.Express> {
       res.send(pdf);
     } catch (e: any) {
       res.status(400).json({ ok: false, error: e?.message || 'Attestation indisponible' });
+    }
+  });
+
+  // ── 9 NEW SANDRINO PLATFORM MODULES ──────────────────────────────────────────
+  const getPlatformAdminEmail = (req: express.Request): string =>
+    String(
+      req.headers['x-admin-email'] ||
+        req.query.adminEmail ||
+        req.body?.adminEmail ||
+        ''
+    ).trim();
+
+  const buildSandrinoAssistantContext = (): string => {
+    const activeProducts = (catalogStore.products || [])
+      .filter((p) => Boolean(p && p.id && p.name))
+      .slice(0, 40)
+      .map(
+        (p) =>
+          `- Produit "${p.name}" (${p.category || 'Boutique'}) : ${Number(p.price || 0).toLocaleString('fr-FR')} FCFA | Lien: /shop/${p.id}`
+      );
+    const activeServices = (catalogStore.services || [])
+      .filter((s) => Boolean(s && s.id && s.title))
+      .slice(0, 30)
+      .map(
+        (s) =>
+          `- Service "${s.title}" (${s.category || 'Service'}) : ${Number(s.price || 0).toLocaleString('fr-FR')} FCFA | Lien: /services/${s.id}`
+      );
+    const featured = resolveFeaturedOffers(
+      catalogStore.products,
+      catalogStore.services,
+      false
+    )
+      .slice(0, 12)
+      .map(
+        (o) =>
+          `- À la une : "${o.title}" (${o.itemType === 'product' ? 'Produit' : 'Service'}) — ${o.price.toLocaleString('fr-FR')} FCFA | Lien: ${o.href}`
+      );
+    const news = listNewsPublic()
+      .slice(0, 8)
+      .map((n) => `- [${n.category}] ${n.title} — ${n.summary}`);
+    const upcomingEvents = listEventsPublic()
+      .upcoming.slice(0, 8)
+      .map(
+        (e) =>
+          `- Événement "${e.title}" le ${new Date(e.startsAt).toLocaleString('fr-FR')} (${e.isFree ? 'Gratuit' : `${e.priceFcfa.toLocaleString('fr-FR')} FCFA`}) — Intervenant: ${e.speaker || 'SANDRINO'}`
+      );
+    const quizzes = listQuizzesPublic()
+      .slice(0, 10)
+      .map((q) => `- Test "${q.title}" (${q.category}, ${q.difficulty}, ${q.questionCount} questions)`);
+    const faqs = getPublicFaqs()
+      .slice(0, 12)
+      .map((f: any) => `Q: ${f.question}\nR: ${f.answer}`);
+
+    return [
+      'Sections principales du site :',
+      '- Boutique : /shop | Services : /services | SANDRINO DOCS (génération pro payante par crédits) : /docs | Formules & crédits : /subscriptions | SANDRINO AFFILIATION : /affiliation | Outils gratuits (dont création IA gratuite sans crédit DOCS) : /outils | Générateur d’idées business : /idees-business | Tests & évaluations : /tests | Convertisseur de devises : /convertisseur | Tableau des nouveautés : /nouveautes | Offres à la une : /offres | Événements & webinaires : /evenements | Communauté : /communaute | Support & contact : /contact | Espace membre : /dashboard',
+      '',
+      'Produits actifs :',
+      activeProducts.length ? activeProducts.join('\n') : '(Aucun produit actif)',
+      '',
+      'Services actifs :',
+      activeServices.length ? activeServices.join('\n') : '(Aucun service actif)',
+      '',
+      'Offres à la une :',
+      featured.length ? featured.join('\n') : '(Aucune offre mise en avant actuellement)',
+      '',
+      'Nouveautés publiées :',
+      news.length ? news.join('\n') : '(Aucune nouveauté publiée actuellement)',
+      '',
+      'Événements à venir :',
+      upcomingEvents.length ? upcomingEvents.join('\n') : '(Aucun événement programmé actuellement)',
+      '',
+      'Tests disponibles :',
+      quizzes.length ? quizzes.join('\n') : '(Aucun test publié actuellement)',
+      '',
+      'FAQ publique :',
+      faqs.length ? faqs.join('\n\n') : '(Aucune FAQ publique)',
+    ].join('\n');
+  };
+
+  // Module 1 — Tableau des nouveautés
+  app.get('/api/platform/news', (req, res) => {
+    const category = String(req.query.category || '').trim();
+    res.json({ ok: true, items: listNewsPublic(category || undefined) });
+  });
+
+  app.get('/api/platform/news/:id', (req, res) => {
+    const item = getNewsByIdPublic(String(req.params.id || ''));
+    if (!item) return res.status(404).json({ ok: false, error: 'Annonce introuvable.' });
+    res.json({ ok: true, item });
+  });
+
+  app.get('/api/admin/platform/news', (req, res) => {
+    if (!isAuthorizedAdminEmail(getPlatformAdminEmail(req))) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    res.json({ ok: true, items: listNewsAdmin() });
+  });
+
+  app.post('/api/admin/platform/news', (req, res) => {
+    if (!isAuthorizedAdminEmail(getPlatformAdminEmail(req))) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    try {
+      const item = upsertNewsItem(req.body || {});
+      res.json({ ok: true, item });
+    } catch (e: any) {
+      res.status(400).json({ ok: false, error: e?.message || 'Impossible d’enregistrer l’annonce.' });
+    }
+  });
+
+  app.delete('/api/admin/platform/news/:id', (req, res) => {
+    if (!isAuthorizedAdminEmail(getPlatformAdminEmail(req))) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    const deleted = deleteNewsItem(String(req.params.id || ''));
+    if (!deleted) return res.status(404).json({ ok: false, error: 'Annonce introuvable.' });
+    res.json({ ok: true });
+  });
+
+  // Module 2 — Offres à la une
+  app.get('/api/platform/featured-offers', (_req, res) => {
+    res.json({
+      ok: true,
+      items: resolveFeaturedOffers(catalogStore.products, catalogStore.services, false),
+    });
+  });
+
+  app.get('/api/admin/platform/featured-offers', (req, res) => {
+    if (!isAuthorizedAdminEmail(getPlatformAdminEmail(req))) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    res.json({
+      ok: true,
+      refs: listFeaturedRefsAdmin(),
+      items: resolveFeaturedOffers(catalogStore.products, catalogStore.services, true),
+    });
+  });
+
+  app.post('/api/admin/platform/featured-offers', (req, res) => {
+    if (!isAuthorizedAdminEmail(getPlatformAdminEmail(req))) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    try {
+      const itemType = req.body?.itemType === 'service' ? 'service' : 'product';
+      const itemId = String(req.body?.itemId || '').trim();
+      const exists =
+        itemType === 'product'
+          ? catalogStore.products.some((p) => String(p.id) === itemId)
+          : catalogStore.services.some((s) => String(s.id) === itemId);
+      if (!exists) {
+        return res.status(404).json({ ok: false, error: 'Offre introuvable dans le catalogue existant.' });
+      }
+      const ref = upsertFeaturedOfferRef({
+        itemType,
+        itemId,
+        active: req.body?.active,
+        sortOrder: req.body?.sortOrder,
+      });
+      res.json({
+        ok: true,
+        ref,
+        items: resolveFeaturedOffers(catalogStore.products, catalogStore.services, true),
+      });
+    } catch (e: any) {
+      res.status(400).json({ ok: false, error: e?.message || 'Erreur lors de la mise à la une.' });
+    }
+  });
+
+  app.put('/api/admin/platform/featured-offers/reorder', (req, res) => {
+    if (!isAuthorizedAdminEmail(getPlatformAdminEmail(req))) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    const orderedIds = Array.isArray(req.body?.orderedRefIds)
+      ? req.body.orderedRefIds.map(String)
+      : [];
+    reorderFeaturedOffers(orderedIds);
+    res.json({
+      ok: true,
+      items: resolveFeaturedOffers(catalogStore.products, catalogStore.services, true),
+    });
+  });
+
+  app.patch('/api/admin/platform/featured-offers/:id', (req, res) => {
+    if (!isAuthorizedAdminEmail(getPlatformAdminEmail(req))) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    const updated = toggleFeaturedOfferRef(
+      String(req.params.id || ''),
+      Boolean(req.body?.active)
+    );
+    if (!updated) return res.status(404).json({ ok: false, error: 'Référence introuvable.' });
+    res.json({
+      ok: true,
+      ref: updated,
+      items: resolveFeaturedOffers(catalogStore.products, catalogStore.services, true),
+    });
+  });
+
+  app.delete('/api/admin/platform/featured-offers/:id', (req, res) => {
+    if (!isAuthorizedAdminEmail(getPlatformAdminEmail(req))) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    const deleted = deleteFeaturedOfferRef(String(req.params.id || ''));
+    if (!deleted) return res.status(404).json({ ok: false, error: 'Référence introuvable.' });
+    res.json({ ok: true });
+  });
+
+  // Module 3 — Outils gratuits de création IA (ne consomme aucun crédit SANDRINO DOCS)
+  app.get('/api/platform/ai/status', (_req, res) => {
+    res.json({ ok: true, configured: isGeminiKeyReady() });
+  });
+
+  app.post('/api/platform/ai/free-create', async (req, res) => {
+    try {
+      const toolId = String(req.body?.toolId || '').trim() as FreeCreationToolId;
+      const result = await generateFreeCreationWithAi({
+        toolId,
+        context: String(req.body?.context || ''),
+        tone: req.body?.tone ? String(req.body.tone) : undefined,
+        senderName: req.body?.senderName ? String(req.body.senderName) : undefined,
+        recipient: req.body?.recipient ? String(req.body.recipient) : undefined,
+      });
+      res.json({ ok: true, ...result, docsCreditsUsed: 0 });
+    } catch (e: any) {
+      const status = /non configurée/i.test(String(e?.message || '')) ? 503 : 400;
+      res.status(status).json({ ok: false, error: e?.message || 'Erreur de génération.' });
+    }
+  });
+
+  // Module 4 — Générateur d'idées business & sauvegarde membre
+  app.post('/api/platform/ai/business-ideas', async (req, res) => {
+    try {
+      const result = await generateBusinessIdeasWithAi({
+        domain: String(req.body?.domain || ''),
+        budget: String(req.body?.budget || ''),
+        skills: String(req.body?.skills || ''),
+        country: String(req.body?.country || ''),
+        goal: String(req.body?.goal || ''),
+      });
+      res.json({ ok: true, ...result });
+    } catch (e: any) {
+      const status = /non configurée/i.test(String(e?.message || '')) ? 503 : 400;
+      res.status(status).json({ ok: false, error: e?.message || 'Erreur lors de la génération.' });
+    }
+  });
+
+  app.get('/api/platform/business-ideas', (req, res) => {
+    const userId = String(req.query.userId || '').trim();
+    if (!userId) return res.status(400).json({ ok: false, error: 'userId requis.' });
+    res.json({ ok: true, items: listSavedBusinessIdeas(userId) });
+  });
+
+  app.post('/api/platform/business-ideas', (req, res) => {
+    try {
+      const userId = String(req.body?.userId || '').trim();
+      const item = saveBusinessIdea(userId, req.body?.inputs, req.body?.idea);
+      res.json({ ok: true, item });
+    } catch (e: any) {
+      res.status(400).json({ ok: false, error: e?.message || 'Sauvegarde impossible.' });
+    }
+  });
+
+  app.delete('/api/platform/business-ideas/:id', (req, res) => {
+    const userId = String(req.query.userId || req.body?.userId || '').trim();
+    if (!userId) return res.status(400).json({ ok: false, error: 'userId requis.' });
+    const deleted = deleteSavedBusinessIdea(userId, String(req.params.id || ''));
+    if (!deleted) return res.status(404).json({ ok: false, error: 'Idée introuvable.' });
+    res.json({ ok: true });
+  });
+
+  // Module 5 — Tests & évaluations
+  app.get('/api/platform/quizzes', (req, res) => {
+    const category = String(req.query.category || '').trim();
+    res.json({ ok: true, items: listQuizzesPublic(category || undefined) });
+  });
+
+  app.post('/api/platform/quizzes/submit', (req, res) => {
+    try {
+      const result = gradeQuizSubmission({
+        quizId: String(req.body?.quizId || ''),
+        answers: req.body?.answers && typeof req.body.answers === 'object' ? req.body.answers : {},
+        durationSeconds: Number(req.body?.durationSeconds || 0),
+        userId: req.body?.userId ? String(req.body.userId) : undefined,
+        userName: req.body?.userName ? String(req.body.userName) : undefined,
+      });
+      res.json({ ok: true, ...result });
+    } catch (e: any) {
+      res.status(400).json({ ok: false, error: e?.message || 'Impossible de corriger ce test.' });
+    }
+  });
+
+  app.get('/api/platform/quizzes/attempts', (req, res) => {
+    const userId = String(req.query.userId || '').trim();
+    if (!userId) return res.status(400).json({ ok: false, error: 'userId requis.' });
+    res.json({ ok: true, items: listMemberQuizAttempts(userId) });
+  });
+
+  app.get('/api/admin/platform/quizzes', (req, res) => {
+    if (!isAuthorizedAdminEmail(getPlatformAdminEmail(req))) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    res.json({ ok: true, items: listQuizzesAdmin() });
+  });
+
+  app.post('/api/admin/platform/quizzes', (req, res) => {
+    if (!isAuthorizedAdminEmail(getPlatformAdminEmail(req))) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    try {
+      const item = upsertQuizAdmin(req.body || {});
+      res.json({ ok: true, item });
+    } catch (e: any) {
+      res.status(400).json({ ok: false, error: e?.message || 'Impossible d’enregistrer le test.' });
+    }
+  });
+
+  app.delete('/api/admin/platform/quizzes/:id', (req, res) => {
+    if (!isAuthorizedAdminEmail(getPlatformAdminEmail(req))) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    const deleted = deleteQuizAdmin(String(req.params.id || ''));
+    if (!deleted) return res.status(404).json({ ok: false, error: 'Test introuvable.' });
+    res.json({ ok: true });
+  });
+
+  // Module 6 — Convertisseur de devises (taux réels ExchangeRate-API)
+  app.get('/api/platform/currencies', (_req, res) => {
+    res.json({ ok: true, currencies: SUPPORTED_CURRENCIES });
+  });
+
+  app.get('/api/platform/convert', async (req, res) => {
+    try {
+      const result = await convertCurrencyLive({
+        from: String(req.query.from || 'EUR'),
+        to: String(req.query.to || 'XOF'),
+        amount: Number(req.query.amount ?? 1),
+      });
+      res.json({ ok: true, ...result });
+    } catch (e: any) {
+      const isExternal = /indisponible|invalide/i.test(String(e?.message || ''));
+      res.status(isExternal ? 503 : 400).json({
+        ok: false,
+        error: e?.message || 'Conversion temporairement indisponible.',
+      });
+    }
+  });
+
+  // Module 7 — Espace de progression des formations
+  app.get('/api/platform/courses', (req, res) => {
+    const userId = String(req.query.userId || '').trim();
+    res.json({ ok: true, items: listCoursesForMember(userId, ordersStore) });
+  });
+
+  app.post('/api/platform/courses/toggle-lesson', (req, res) => {
+    try {
+      const userId = String(req.body?.userId || '').trim();
+      const courseId = String(req.body?.courseId || '').trim();
+      const lessonId = String(req.body?.lessonId || '').trim();
+      if (!userId || !courseId || !lessonId) {
+        return res.status(400).json({ ok: false, error: 'Paramètres manquants.' });
+      }
+      const items = toggleCourseLessonProgress({
+        userId,
+        courseId,
+        lessonId,
+        orders: ordersStore,
+      });
+      res.json({ ok: true, items });
+    } catch (e: any) {
+      res.status(403).json({ ok: false, error: e?.message || 'Mise à jour impossible.' });
+    }
+  });
+
+  app.get('/api/admin/platform/courses', (req, res) => {
+    if (!isAuthorizedAdminEmail(getPlatformAdminEmail(req))) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    res.json({ ok: true, ...listCoursesAdminOverview() });
+  });
+
+  app.post('/api/admin/platform/courses', (req, res) => {
+    if (!isAuthorizedAdminEmail(getPlatformAdminEmail(req))) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    try {
+      const item = upsertCourseAdmin(req.body || {});
+      res.json({ ok: true, item });
+    } catch (e: any) {
+      res.status(400).json({ ok: false, error: e?.message || 'Impossible d’enregistrer la formation.' });
+    }
+  });
+
+  app.delete('/api/admin/platform/courses/:id', (req, res) => {
+    if (!isAuthorizedAdminEmail(getPlatformAdminEmail(req))) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    const deleted = deleteCourseAdmin(String(req.params.id || ''));
+    if (!deleted) return res.status(404).json({ ok: false, error: 'Formation introuvable.' });
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/platform/courses/grant', (req, res) => {
+    const adminEmail = getPlatformAdminEmail(req);
+    if (!isAuthorizedAdminEmail(adminEmail)) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    const courseId = String(req.body?.courseId || '').trim();
+    const userId = String(req.body?.userId || '').trim();
+    if (!courseId || !userId) {
+      return res.status(400).json({ ok: false, error: 'Formation et membre requis.' });
+    }
+    const grant = grantCourseAccessAdmin({
+      courseId,
+      userId,
+      userEmail: req.body?.userEmail ? String(req.body.userEmail).trim() : undefined,
+      grantedBy: adminEmail,
+    });
+    res.json({ ok: true, grant });
+  });
+
+  app.delete('/api/admin/platform/courses/grant/:grantId', (req, res) => {
+    if (!isAuthorizedAdminEmail(getPlatformAdminEmail(req))) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    const deleted = revokeCourseAccessAdmin(String(req.params.grantId || ''));
+    if (!deleted) return res.status(404).json({ ok: false, error: 'Accès introuvable.' });
+    res.json({ ok: true });
+  });
+
+  // Module 8 — Événements & webinaires
+  app.get('/api/platform/events', (req, res) => {
+    const userId = String(req.query.userId || '').trim();
+    const email = String(req.query.email || '').trim();
+    res.json({ ok: true, ...listEventsPublic(userId || undefined, email || undefined) });
+  });
+
+  app.post('/api/platform/events/register', (req, res) => {
+    try {
+      const result = registerForEvent({
+        eventId: String(req.body?.eventId || ''),
+        userId: req.body?.userId ? String(req.body.userId) : undefined,
+        fullName: String(req.body?.fullName || ''),
+        email: String(req.body?.email || ''),
+        phone: req.body?.phone ? String(req.body.phone) : undefined,
+      });
+      if (!result.alreadyRegistered) {
+        try {
+          addAdminNotification({
+            type: 'support_ticket',
+            title: `Nouvelle inscription : ${result.eventTitle}`,
+            message: `${result.registration.fullName} (${result.registration.email}) — Statut : ${
+              result.registration.status === 'confirmed' ? 'Confirmé' : 'Paiement à valider'
+            }`,
+            targetUserId: result.registration.userId,
+            targetUserName: result.registration.fullName,
+            targetUserEmail: result.registration.email,
+            referenceId: result.registration.id,
+          });
+        } catch {
+          // non-blocking notification
+        }
+      }
+      res.json({ ok: true, ...result });
+    } catch (e: any) {
+      res.status(400).json({ ok: false, error: e?.message || 'Inscription impossible.' });
+    }
+  });
+
+  app.get('/api/platform/events/my', (req, res) => {
+    const userId = String(req.query.userId || '').trim();
+    const email = String(req.query.email || '').trim();
+    if (!userId && !email) {
+      return res.status(400).json({ ok: false, error: 'Identifiant requis.' });
+    }
+    res.json({ ok: true, items: listMemberEventRegistrations(userId, email || undefined) });
+  });
+
+  app.get('/api/admin/platform/events', (req, res) => {
+    if (!isAuthorizedAdminEmail(getPlatformAdminEmail(req))) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    res.json({ ok: true, ...listEventsAdmin() });
+  });
+
+  app.post('/api/admin/platform/events', (req, res) => {
+    if (!isAuthorizedAdminEmail(getPlatformAdminEmail(req))) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    try {
+      const item = upsertEventAdmin(req.body || {});
+      res.json({ ok: true, item });
+    } catch (e: any) {
+      res.status(400).json({ ok: false, error: e?.message || 'Impossible d’enregistrer l’événement.' });
+    }
+  });
+
+  app.delete('/api/admin/platform/events/:id', (req, res) => {
+    if (!isAuthorizedAdminEmail(getPlatformAdminEmail(req))) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    const deleted = deleteEventAdmin(String(req.params.id || ''));
+    if (!deleted) return res.status(404).json({ ok: false, error: 'Événement introuvable.' });
+    res.json({ ok: true });
+  });
+
+  app.patch('/api/admin/platform/events/registrations/:id', (req, res) => {
+    if (!isAuthorizedAdminEmail(getPlatformAdminEmail(req))) {
+      return res.status(403).json({ ok: false, error: 'Accès administrateur requis.' });
+    }
+    const status = req.body?.status === 'pending_payment' ? 'pending_payment' : 'confirmed';
+    const updated = updateEventRegistrationStatusAdmin(String(req.params.id || ''), status);
+    if (!updated) return res.status(404).json({ ok: false, error: 'Inscription introuvable.' });
+    res.json({ ok: true, registration: updated });
+  });
+
+  // Module 9 — Assistant intelligent SANDRINO
+  app.post('/api/platform/assistant', async (req, res) => {
+    try {
+      const messages = Array.isArray(req.body?.messages) ? req.body.messages : [];
+      const knowledgeContext = buildSandrinoAssistantContext();
+      const result = await chatWithSandrinoAssistant({ messages, knowledgeContext });
+      res.json({ ok: true, ...result });
+    } catch (e: any) {
+      const status = /non configurée/i.test(String(e?.message || '')) ? 503 : 400;
+      res.status(status).json({
+        ok: false,
+        error: e?.message || 'L’assistant est temporairement indisponible.',
+      });
     }
   });
 

@@ -32,6 +32,18 @@ function getRouteMeta(pathname: string, search = ''): RouteMeta {
     if (tab === 'paths') {
       return { label: 'Parcours 30 jours', fallback: '/dashboard', parentLabel: 'Espace Membre' };
     }
+    if (tab === 'formations') {
+      return { label: 'Mes Formations', fallback: '/dashboard', parentLabel: 'Espace Membre' };
+    }
+    if (tab === 'tests') {
+      return { label: 'Historique de mes Tests', fallback: '/dashboard', parentLabel: 'Espace Membre' };
+    }
+    if (tab === 'idees') {
+      return { label: 'Idées Business', fallback: '/dashboard', parentLabel: 'Espace Membre' };
+    }
+    if (tab === 'evenements') {
+      return { label: 'Mes Événements', fallback: '/dashboard', parentLabel: 'Espace Membre' };
+    }
     return { label: 'Espace Membre', fallback: '/' };
   }
   switch (pathname) {
@@ -62,6 +74,18 @@ function getRouteMeta(pathname: string, search = ''): RouteMeta {
       return { label: 'Outils gratuits', fallback: '/' };
     case '/communaute':
       return { label: 'Communauté & Astuces', fallback: '/' };
+    case '/nouveautes':
+      return { label: 'Nouveautés', fallback: '/' };
+    case '/offres':
+      return { label: 'Offres à la une', fallback: '/' };
+    case '/idees-business':
+      return { label: 'Idées Business', fallback: '/' };
+    case '/tests':
+      return { label: 'Tests & Évaluations', fallback: '/' };
+    case '/convertisseur':
+      return { label: 'Convertisseur de devises', fallback: '/' };
+    case '/evenements':
+      return { label: 'Événements & Webinaires', fallback: '/' };
     case '/subscriptions':
     case '/abonnements':
       return { label: 'Abonnements', fallback: '/' };

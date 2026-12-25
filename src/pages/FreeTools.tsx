@@ -14,12 +14,18 @@ import {
   ArrowLeft,
   ArrowRight,
   Sparkles,
+  Loader2,
+  PenTool,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { retentionService } from '../lib/retentionService';
+import {
+  platformModulesService,
+  type FreeCreationToolId,
+} from '../lib/platformModulesService';
 import { Button } from '../components/ui/Button';
 
-type ToolTab = 'margin' | 'signature' | 'bio' | 'invoice';
+type ToolTab = 'margin' | 'signature' | 'bio' | 'invoice' | 'ai_create';
 
 interface InvoiceLine {
   id: string;
@@ -28,7 +34,40 @@ interface InvoiceLine {
   unitPrice: number;
 }
 
-const VALID_TABS: ToolTab[] = ['margin', 'signature', 'bio', 'invoice'];
+const VALID_TABS: ToolTab[] = ['margin', 'signature', 'bio', 'invoice', 'ai_create'];
+
+const AI_CREATION_TOOLS: Array<{ id: FreeCreationToolId; label: string; placeholder: string }> = [
+  {
+    id: 'letter_pro',
+    label: 'Lettre professionnelle',
+    placeholder: 'Ex : Demande de partenariat commercial avec une entreprise locale à Lomé pour distribuer nos produits...',
+  },
+  {
+    id: 'cover_letter',
+    label: 'Lettre de motivation',
+    placeholder: 'Ex : Candidature pour un poste de chargé marketing digital, 2 ans d’expérience, maîtrise réseaux sociaux...',
+  },
+  {
+    id: 'pro_description',
+    label: 'Description professionnelle',
+    placeholder: 'Ex : Freelance en création de sites web modernes pour PME et commerces, basé à Lomé...',
+  },
+  {
+    id: 'sales_copy',
+    label: 'Texte commercial',
+    placeholder: 'Ex : Lancement d’une formation pratique sur la vente en ligne par WhatsApp, tarif accessible...',
+  },
+  {
+    id: 'pro_message',
+    label: 'Message professionnel',
+    placeholder: 'Ex : Message WhatsApp poli pour relancer un client qui a demandé un devis il y a 3 jours...',
+  },
+  {
+    id: 'personal_pitch',
+    label: 'Présentation personnelle',
+    placeholder: 'Ex : Jeune entrepreneur en logistique urbaine, objectif présenter mon projet à des partenaires...',
+  },
+];
 
 const formatFcfa = (value: number) =>
   `${Math.round(Number.isFinite(value) ? value : 0).toLocaleString('fr-FR')} FCFA`;
@@ -296,7 +335,74 @@ export const FreeTools = () => {
     URL.revokeObjectURL(url);
   };
 
+  // --- Tool 5 (Module 3): Outils gratuits de création IA (0 crédit SANDRINO DOCS) ---
+  const [aiToolId, setAiToolId] = useState<FreeCreationToolId>('letter_pro');
+  const [aiTone, setAiTone] = useState('Professionnel et clair');
+  const [aiSender, setAiSender] = useState('');
+  const [aiRecipient, setAiRecipient] = useState('');
+  const [aiContext, setAiContext] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState('');
+  const [aiResult, setAiResult] = useState<{ title: string; content: string; toolLabel: string } | null>(null);
+
+  const selectedAiDef = AI_CREATION_TOOLS.find((t) => t.id === aiToolId) || AI_CREATION_TOOLS[0];
+
+  const handleGenerateFreeAi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAiError('');
+    setAiResult(null);
+    setAiLoading(true);
+    try {
+      const res = await platformModulesService.generateFreeCreation({
+        toolId: aiToolId,
+        context: aiContext,
+        tone: aiTone,
+        senderName: aiSender,
+        recipient: aiRecipient,
+      });
+      setAiResult({ title: res.title, content: res.content, toolLabel: res.toolLabel });
+      markToolUsed();
+    } catch (err: any) {
+      setAiError(err?.message || 'Impossible de générer le texte pour le moment.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleDownloadAiTxt = () => {
+    if (!aiResult) return;
+    const blob = new Blob([`${aiResult.title}\n\n${aiResult.content}`], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${aiResult.toolLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadAiHtml = () => {
+    if (!aiResult) return;
+    const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8" /><title>${escapeHtml(aiResult.title)}</title></head><body style="font-family:Arial,sans-serif;max-width:780px;margin:40px auto;padding:28px;color:#0F172A;line-height:1.65;"><h1 style="font-size:20px;border-bottom:2px solid #16A34A;padding-bottom:10px;">${escapeHtml(aiResult.title)}</h1><div style="white-space:pre-wrap;font-size:14px;margin-top:20px;">${escapeHtml(aiResult.content)}</div></body></html>`;
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${aiResult.toolLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.html`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
   const tabs: Array<{ id: ToolTab; label: string; desc: string; icon: React.ReactNode }> = [
+    {
+      id: 'ai_create',
+      label: 'Création IA gratuite',
+      desc: '6 générateurs (0 crédit DOCS)',
+      icon: <PenTool size={18} />,
+    },
     {
       id: 'margin',
       label: 'Calculateur de marge',
@@ -355,7 +461,7 @@ export const FreeTools = () => {
 
       <div className="mx-auto max-w-6xl px-4 sm:px-6 -mt-6 print:mt-0 print:px-0">
         {/* Sélecteur d'outils */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-8 print:hidden">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mb-8 print:hidden">
           {tabs.map((tab) => {
             const active = activeTab === tab.id;
             return (
@@ -386,6 +492,176 @@ export const FreeTools = () => {
             );
           })}
         </div>
+
+        {/* OUTIL 5 (MODULE 3) : CRÉATION IA GRATUITE */}
+        {activeTab === 'ai_create' && (
+          <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+            <form
+              onSubmit={handleGenerateFreeAi}
+              className="lg:col-span-2 bg-white rounded-3xl border border-brand-grey p-6 sm:p-7 shadow-sm space-y-4"
+            >
+              <div>
+                <div className="text-[11px] font-black uppercase tracking-wider text-brand-green mb-1">
+                  Séparé de SANDRINO DOCS — 0 crédit consommé
+                </div>
+                <h2 className="text-xl font-black text-brand-navy uppercase tracking-tight">
+                  Outils gratuits de création
+                </h2>
+                <p className="text-xs text-brand-navy/65 mt-1">
+                  Sélectionnez un modèle, précisez vos informations et générez un texte professionnel prêt à copier ou télécharger.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
+                {AI_CREATION_TOOLS.map((tool) => (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    onClick={() => {
+                      setAiToolId(tool.id);
+                      setAiError('');
+                    }}
+                    className={`text-left px-3.5 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      aiToolId === tool.id
+                        ? 'bg-brand-navy text-white border-brand-navy'
+                        : 'bg-brand-grey/50 text-brand-navy border-brand-grey hover:border-brand-green'
+                    }`}
+                  >
+                    {tool.label}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <label className="space-y-1">
+                  <span className="text-xs font-bold text-brand-navy">Expéditeur / Nom</span>
+                  <input
+                    value={aiSender}
+                    onChange={(e) => setAiSender(e.target.value)}
+                    placeholder="Optionnel"
+                    className="w-full h-10 px-3 rounded-xl border border-brand-grey text-xs focus:outline-none focus:border-brand-green"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-xs font-bold text-brand-navy">Destinataire / Cible</span>
+                  <input
+                    value={aiRecipient}
+                    onChange={(e) => setAiRecipient(e.target.value)}
+                    placeholder="Optionnel"
+                    className="w-full h-10 px-3 rounded-xl border border-brand-grey text-xs focus:outline-none focus:border-brand-green"
+                  />
+                </label>
+              </div>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-brand-navy">Ton souhaité</span>
+                <select
+                  value={aiTone}
+                  onChange={(e) => setAiTone(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl border border-brand-grey text-xs font-semibold bg-white"
+                >
+                  <option value="Professionnel et clair">Professionnel et clair</option>
+                  <option value="Formel et institutionnel">Formel et institutionnel</option>
+                  <option value="Convaincant et commercial">Convaincant et commercial</option>
+                  <option value="Chaleureux et direct">Chaleureux et direct</option>
+                </select>
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-brand-navy">Informations nécessaires *</span>
+                <textarea
+                  required
+                  minLength={10}
+                  rows={4}
+                  value={aiContext}
+                  onChange={(e) => setAiContext(e.target.value)}
+                  placeholder={selectedAiDef.placeholder}
+                  className="w-full p-3 rounded-xl border border-brand-grey text-xs focus:outline-none focus:border-brand-green"
+                />
+              </label>
+              <Button
+                type="submit"
+                variant="secondary"
+                size="md"
+                disabled={aiLoading}
+                className="w-full rounded-xl text-xs font-extrabold"
+              >
+                {aiLoading ? (
+                  <>
+                    <Loader2 size={15} className="mr-1.5 animate-spin" />
+                    Rédaction en cours...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles size={15} className="mr-1.5" />
+                    Générer gratuitement (0 crédit)
+                  </>
+                )}
+              </Button>
+            </form>
+
+            <div className="lg:col-span-3 bg-white rounded-3xl border border-brand-grey p-6 sm:p-8 shadow-sm flex flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-brand-green">
+                    Résultat généré
+                  </div>
+                  <h3 className="text-base font-black text-brand-navy">
+                    {aiResult ? aiResult.title : selectedAiDef.label}
+                  </h3>
+                </div>
+                {aiResult && (
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(aiResult.content, 'ai-create')}
+                      className="h-9 px-3 rounded-xl bg-brand-grey hover:bg-brand-green hover:text-white text-brand-navy text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {copiedKey === 'ai-create' ? <Check size={14} /> : <Copy size={14} />}
+                      {copiedKey === 'ai-create' ? 'Copié' : 'Copier'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadAiTxt}
+                      className="h-9 px-3 rounded-xl border border-brand-grey hover:border-brand-green text-brand-navy text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download size={14} /> .TXT
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadAiHtml}
+                      className="h-9 px-3 rounded-xl border border-brand-grey hover:border-brand-green text-brand-navy text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download size={14} /> .HTML
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {aiError && (
+                <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold">
+                  {aiError}
+                </div>
+              )}
+
+              {aiResult ? (
+                <div className="flex-1 p-5 rounded-2xl bg-brand-grey/45 border border-brand-grey text-sm text-brand-navy whitespace-pre-wrap leading-relaxed min-h-[280px]">
+                  {aiResult.content}
+                </div>
+              ) : (
+                <div className="flex-1 p-8 rounded-2xl bg-brand-grey/35 border border-dashed border-brand-navy/20 text-center flex flex-col items-center justify-center gap-2 min-h-[280px]">
+                  <PenTool size={28} className="text-brand-navy/30" />
+                  <p className="text-xs sm:text-sm font-semibold text-brand-navy/65 max-w-sm">
+                    Remplissez le formulaire à gauche et lancez la création. Ce service est indépendant des crédits payants SANDRINO DOCS.
+                  </p>
+                </div>
+              )}
+
+              <div className="text-[11px] text-brand-navy/55 pt-2 border-t border-brand-grey flex flex-wrap items-center justify-between gap-2">
+                <span>Pour des dossiers complets mis en page (PDF/DOCX), découvrez SANDRINO DOCS.</span>
+                <Link to="/docs/catalogue" className="text-brand-green font-bold hover:underline">
+                  Ouvrir SANDRINO DOCS →
+                </Link>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* OUTIL 1 : MARGE */}
         {activeTab === 'margin' && (

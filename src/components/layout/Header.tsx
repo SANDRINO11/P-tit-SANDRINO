@@ -204,6 +204,33 @@ export const Header = () => {
               </Link>
             ))}
 
+            <div className="pt-2 pb-2 border-b border-brand-grey">
+              <div className="text-[10px] font-black uppercase tracking-wider text-brand-navy/45 mb-2">
+                Outils &amp; Découverte
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { label: 'Nouveautés', href: '/nouveautes' },
+                  { label: 'Offres à la une', href: '/offres' },
+                  { label: 'Outils gratuits', href: '/outils' },
+                  { label: 'Idées business', href: '/idees-business' },
+                  { label: 'Tests & Quiz', href: '/tests' },
+                  { label: 'Convertisseur', href: '/convertisseur' },
+                  { label: 'Événements', href: '/evenements' },
+                  { label: 'Communauté', href: '/communaute' },
+                ].map((item) => (
+                  <Link
+                    key={item.href}
+                    to={item.href}
+                    onClick={() => setIsMenuOpen(false)}
+                    className="px-3 py-2 rounded-xl bg-brand-grey/60 text-xs font-bold text-brand-navy hover:text-brand-green"
+                  >
+                    {item.label}
+                  </Link>
+                ))}
+              </div>
+            </div>
+
             <div className="flex items-center gap-3 pt-1 pb-2 border-b border-brand-grey">
               <a
                 href="https://whatsapp.com/channel/0029VbEItqiIXnlrIqS4fv1x"

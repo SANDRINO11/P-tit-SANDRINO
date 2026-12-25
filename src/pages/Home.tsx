@@ -1,16 +1,22 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'motion/react';
 import {
   ArrowRight,
   BookOpen,
   Briefcase,
+  CalendarDays,
   CheckCircle2,
+  ClipboardCheck,
   Code2,
+  Coins,
   Compass,
   FileText,
   GraduationCap,
   Handshake,
   Heart,
+  Lightbulb,
+  Newspaper,
   Quote,
   ShieldCheck,
   Star,
@@ -20,6 +26,11 @@ import {
 } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { NewsletterBar } from '../components/common/NewsletterBar';
+import {
+  platformModulesService,
+  type FeaturedOfferItem,
+  type NewsItem,
+} from '../lib/platformModulesService';
 import heroStudioBg from '../assets/images/hero_sandrino_studio_1795209856367.jpg';
 import webDevDomainImg from '../assets/images/domain_web_dev_workspace_1795209856598.jpg';
 import sandrinoDocsImg from '../assets/images/sandrino_docs_illustration_1795339220389.jpg';
@@ -156,6 +167,20 @@ const docsAdvantages = [
 ];
 
 export const Home = () => {
+  const [featuredOffers, setFeaturedOffers] = useState<FeaturedOfferItem[]>([]);
+  const [latestNews, setLatestNews] = useState<NewsItem[]>([]);
+
+  useEffect(() => {
+    platformModulesService
+      .getFeaturedOffers()
+      .then((list) => setFeaturedOffers(list.slice(0, 3)))
+      .catch(() => {});
+    platformModulesService
+      .getNews()
+      .then((list) => setLatestNews(list.slice(0, 3)))
+      .catch(() => {});
+  }, []);
+
   return (
     <>
       {/* SECTION 1: HERO AVEC PHOTO EN ARRIÈRE-PLAN, TITRE CENTRÉ & COULEUR PROPRE */}
@@ -688,6 +713,125 @@ export const Home = () => {
               </span>
             </Link>
           </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {[
+              {
+                to: '/nouveautes',
+                title: 'Tableau des nouveautés',
+                desc: 'Dernières annonces, produits et formations publiés.',
+                icon: <Newspaper size={19} />,
+              },
+              {
+                to: '/offres',
+                title: 'Offres à la une',
+                desc: 'Sélection officielle synchronisée avec le catalogue.',
+                icon: <Star size={19} />,
+              },
+              {
+                to: '/idees-business',
+                title: 'Idées business',
+                desc: 'Propositions structurées selon votre budget et pays.',
+                icon: <Lightbulb size={19} />,
+              },
+              {
+                to: '/tests',
+                title: 'Tests & évaluations',
+                desc: 'QCM chronométrés avec corrections et explications.',
+                icon: <ClipboardCheck size={19} />,
+              },
+              {
+                to: '/convertisseur',
+                title: 'Convertisseur de devises',
+                desc: 'Taux réels en direct : FCFA, EUR, USD, GBP, CHF...',
+                icon: <Coins size={19} />,
+              },
+              {
+                to: '/evenements',
+                title: 'Événements & webinaires',
+                desc: 'Sessions à venir et inscription en ligne.',
+                icon: <CalendarDays size={19} />,
+              },
+            ].map((mod) => (
+              <Link
+                key={mod.to}
+                to={mod.to}
+                className="group bg-white p-5 rounded-2xl border border-brand-grey hover:border-brand-green transition-all flex items-start gap-3.5 shadow-sm"
+              >
+                <div className="w-10 h-10 rounded-xl bg-brand-navy text-emerald-400 flex items-center justify-center shrink-0">
+                  {mod.icon}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-black text-brand-navy group-hover:text-brand-green transition-colors">
+                    {mod.title}
+                  </div>
+                  <div className="text-xs text-brand-navy/65 mt-0.5 leading-relaxed">
+                    {mod.desc}
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+
+          {featuredOffers.length > 0 && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xl font-black text-brand-navy uppercase tracking-tight">
+                  Offres à la une
+                </h3>
+                <Link to="/offres" className="text-xs font-extrabold text-brand-green hover:underline">
+                  Tout voir →
+                </Link>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {featuredOffers.map((offer) => (
+                  <Link
+                    key={offer.refId}
+                    to={offer.href}
+                    className="bg-white rounded-3xl border border-brand-grey p-5 hover:border-brand-green transition-all shadow-sm flex flex-col gap-2"
+                  >
+                    <span className="text-[10px] font-black uppercase text-brand-green">
+                      {offer.itemType === 'product' ? 'Produit' : 'Service'}
+                    </span>
+                    <div className="text-base font-black text-brand-navy">{offer.title}</div>
+                    <div className="text-sm font-black text-brand-green tabular-nums mt-auto pt-2">
+                      {offer.price.toLocaleString('fr-FR')} FCFA
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {latestNews.length > 0 && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xl font-black text-brand-navy uppercase tracking-tight">
+                  Dernières nouveautés
+                </h3>
+                <Link to="/nouveautes" className="text-xs font-extrabold text-brand-green hover:underline">
+                  Tout lire →
+                </Link>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {latestNews.map((item) => (
+                  <Link
+                    key={item.id}
+                    to="/nouveautes"
+                    className="bg-white rounded-3xl border border-brand-grey p-5 hover:border-brand-green transition-all shadow-sm space-y-1.5"
+                  >
+                    <div className="text-[10px] font-black uppercase text-brand-green">
+                      {item.category}
+                    </div>
+                    <div className="text-sm font-black text-brand-navy leading-snug">
+                      {item.title}
+                    </div>
+                    <p className="text-xs text-brand-navy/65 line-clamp-2">{item.summary}</p>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
 
           <NewsletterBar />
         </div>

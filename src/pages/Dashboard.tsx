@@ -69,6 +69,10 @@ import {
   Folder,
   Compass,
   RefreshCw,
+  GraduationCap,
+  ClipboardCheck,
+  Lightbulb,
+  CalendarDays,
 } from 'lucide-react';
 function lazyDashTab<T extends Record<string, React.ComponentType<any>>, K extends keyof T>(
   loader: () => Promise<T>,
@@ -89,6 +93,8 @@ const MemberAffiliationTab = lazyDashTab(() => import('../components/dashboard/M
 const MemberVaultTab = lazyDashTab(() => import('../components/dashboard/MemberVaultTab'), 'MemberVaultTab');
 const MemberPathsTab = lazyDashTab(() => import('../components/dashboard/MemberPathsTab'), 'MemberPathsTab');
 const MemberRetentionPanel = lazyDashTab(() => import('../components/dashboard/MemberRetentionPanel'), 'MemberRetentionPanel');
+const MemberCoursesTab = lazyDashTab(() => import('../components/dashboard/MemberCoursesTab'), 'MemberCoursesTab');
+const MemberExtrasTab = lazyDashTab(() => import('../components/dashboard/MemberExtrasTab'), 'MemberExtrasTab');
 
 const DashTabFallback = () => (
   <div className="bg-white p-10 rounded-3xl border border-brand-grey text-center text-xs font-semibold text-brand-navy/60">
@@ -100,6 +106,10 @@ const DashTabFallback = () => (
 type TabType =
   | 'dashboard'
   | 'docs'
+  | 'formations'
+  | 'tests'
+  | 'idees'
+  | 'evenements'
   | 'vault'
   | 'paths'
   | 'affiliation'
@@ -114,6 +124,10 @@ type TabType =
 const VALID_DASHBOARD_TABS: TabType[] = [
   'dashboard',
   'docs',
+  'formations',
+  'tests',
+  'idees',
+  'evenements',
   'vault',
   'paths',
   'affiliation',
@@ -446,6 +460,10 @@ export const Dashboard = () => {
   const navItems: Array<{ id: TabType; label: string; icon: React.ReactNode; badge?: number }> = [
     { id: 'dashboard', label: 'Tableau de bord', icon: <LayoutDashboard size={18} /> },
     { id: 'docs', label: 'Mes documents', icon: <FileText size={18} />, badge: totalMemberDocs },
+    { id: 'formations', label: 'Mes formations', icon: <GraduationCap size={18} /> },
+    { id: 'tests', label: 'Mes tests', icon: <ClipboardCheck size={18} /> },
+    { id: 'idees', label: 'Idées business', icon: <Lightbulb size={18} /> },
+    { id: 'evenements', label: 'Mes événements', icon: <CalendarDays size={18} /> },
     { id: 'vault', label: 'Coffre-fort & Favoris', icon: <Folder size={18} /> },
     { id: 'paths', label: 'Parcours 30 jours', icon: <Compass size={18} /> },
     { id: 'affiliation', label: 'Mon affiliation', icon: <Handshake size={18} /> },
@@ -900,6 +918,30 @@ export const Dashboard = () => {
                       <MemberPathsTab
                         userId={user.id}
                         memberName={displayName}
+                        onBack={() => setActiveTab('dashboard')}
+                      />
+                    </Suspense>
+                  </motion.div>
+                )}
+
+                {activeTab === 'formations' && user?.id && (
+                  <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+                    <Suspense fallback={<DashTabFallback />}>
+                      <MemberCoursesTab
+                        userId={user.id}
+                        onBack={() => setActiveTab('dashboard')}
+                      />
+                    </Suspense>
+                  </motion.div>
+                )}
+
+                {(activeTab === 'tests' || activeTab === 'idees' || activeTab === 'evenements') && user?.id && (
+                  <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+                    <Suspense fallback={<DashTabFallback />}>
+                      <MemberExtrasTab
+                        mode={activeTab}
+                        userId={user.id}
+                        userEmail={user.email}
                         onBack={() => setActiveTab('dashboard')}
                       />
                     </Suspense>
