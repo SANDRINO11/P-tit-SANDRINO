@@ -48,7 +48,7 @@ function cleanEnvSecret(raw: unknown): string {
 }
 
 export function isGeminiConfigured(): boolean {
-  const key = cleanEnvSecret(process.env.GEMINI_API_KEY);
+  const key = cleanEnvSecret(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
   return Boolean(key && key !== 'MY_GEMINI_API_KEY');
 }
 
@@ -106,7 +106,7 @@ function estimateTokenCostUsd(
 
 function buildAiClient(): GoogleGenAI {
   return new GoogleGenAI({
-    apiKey: cleanEnvSecret(process.env.GEMINI_API_KEY),
+    apiKey: cleanEnvSecret(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY),
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',

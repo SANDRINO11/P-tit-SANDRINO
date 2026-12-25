@@ -1,18 +1,32 @@
 import { GoogleGenAI } from '@google/genai';
 import type { BusinessIdeaStructured } from './platformModulesEngine.js';
 
-function cleanSecret(raw?: string): string {
-  return String(raw || '').trim().replace(/^["']|["']$/g, '');
+function cleanSecret(raw: unknown): string {
+  return String(raw ?? '')
+    .trim()
+    .replace(/^[\s"'`\u200B-\u200D\uFEFF]+|[\s"'`\u200B-\u200D\uFEFF]+$/g, '')
+    .replace(/^bearer\s+/i, '')
+    .replace(/[\r\n]+/g, '')
+    .trim();
+}
+
+function getGeminiApiKey(): string {
+  const key = cleanSecret(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
+  return key && key !== 'MY_GEMINI_API_KEY' ? key : '';
+}
+
+function getGroqApiKey(): string {
+  const key = cleanSecret(process.env.GROQ_API_KEY);
+  return key && key !== 'MY_GROQ_API_KEY' ? key : '';
 }
 
 export function isGeminiKeyReady(): boolean {
-  const key = cleanSecret(process.env.GEMINI_API_KEY);
-  return Boolean(key && key !== 'MY_GEMINI_API_KEY');
+  return Boolean(getGeminiApiKey() || getGroqApiKey());
 }
 
 function getGeminiClient(): GoogleGenAI {
-  const key = cleanSecret(process.env.GEMINI_API_KEY);
-  if (!key || key === 'MY_GEMINI_API_KEY') {
+  const key = getGeminiApiKey();
+  if (!key) {
     throw new Error('Clé GEMINI_API_KEY non configurée côté serveur.');
   }
   return new GoogleGenAI({
@@ -21,16 +35,154 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
+async function callGroqTextCompletion(params: {
+  systemInstruction: string;
+  input: string;
+  jsonMode?: boolean;
+  temperature?: number;
+  maxTokens?: number;
+}): Promise<string> {
+  const groqKey = getGroqApiKey();
+  if (!groqKey) {
+    throw new Error('Clé GROQ_API_KEY non configurée côté serveur.');
+  }
+
+  const candidateModels = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
+  let lastError: any = null;
+
+  for (const model of candidateModels) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    try {
+      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${groqKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          temperature: typeof params.temperature === 'number' ? params.temperature : 0.4,
+          max_tokens: params.maxTokens || 2048,
+          ...(params.jsonMode ? { response_format: { type: 'json_object' } } : {}),
+          messages: [
+            { role: 'system', content: params.systemInstruction },
+            { role: 'user', content: params.input },
+          ],
+        }),
+        signal: controller.signal,
+      });
+      const rawBody = await response.text().catch(() => '');
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+          throw new Error('API_KEY_INVALID: Clé GROQ_API_KEY invalide ou refusée.');
+        }
+        lastError = new Error(`Groq HTTP ${response.status}: ${rawBody.slice(0, 180)}`);
+        continue;
+      }
+      const parsed = JSON.parse(rawBody);
+      const text = String(parsed?.choices?.[0]?.message?.content || '').trim();
+      if (text) return text;
+      lastError = new Error('Réponse vide reçue du service IA Groq.');
+    } catch (err: any) {
+      if (/API_KEY_INVALID/i.test(String(err?.message || ''))) throw err;
+      lastError = err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  throw lastError || new Error('Le service Groq IA est momentanément indisponible.');
+}
+
+async function callPlatformTextAi(params: {
+  systemInstruction: string;
+  input: string;
+  jsonSchema?: Record<string, any>;
+  jsonMode?: boolean;
+  temperature?: number;
+  maxTokens?: number;
+}): Promise<string> {
+  const hasGemini = Boolean(getGeminiApiKey());
+  const hasGroq = Boolean(getGroqApiKey());
+
+  if (!hasGemini && !hasGroq) {
+    throw new Error(
+      'Aucune clé IA serveur (GEMINI_API_KEY ou GROQ_API_KEY) n’est détectée sur cet environnement. Vérifiez que la variable est activée pour Production puis relancez un Redeploy sur Vercel.'
+    );
+  }
+
+  let geminiError: any = null;
+
+  if (hasGemini) {
+    const ai = getGeminiClient();
+    try {
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        system_instruction: params.systemInstruction,
+        input: params.input,
+        store: false,
+        ...(params.jsonSchema
+          ? {
+              response_format: {
+                type: 'text' as const,
+                mime_type: 'application/json' as const,
+                schema: params.jsonSchema,
+              },
+            }
+          : {}),
+      });
+      const text = String(interaction.output_text || '').trim();
+      if (text) return text;
+      geminiError = new Error('Réponse vide reçue du service IA Gemini.');
+    } catch (err: any) {
+      geminiError = err;
+    }
+
+    // Fallback to standard public Gemini model (e.g. external GEMINI_API_KEY on Vercel)
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: params.input,
+        config: {
+          systemInstruction: params.systemInstruction,
+          ...(params.jsonMode || params.jsonSchema
+            ? { responseMimeType: 'application/json' }
+            : {}),
+          temperature: typeof params.temperature === 'number' ? params.temperature : 0.4,
+        },
+      });
+      const text = String(response.text || '').trim();
+      if (text) return text;
+    } catch (fallbackErr: any) {
+      geminiError = geminiError || fallbackErr;
+    }
+  }
+
+  if (hasGroq) {
+    return await callGroqTextCompletion({
+      systemInstruction: params.systemInstruction,
+      input: params.input,
+      jsonMode: params.jsonMode || Boolean(params.jsonSchema),
+      temperature: params.temperature,
+      maxTokens: params.maxTokens,
+    });
+  }
+
+  throw geminiError || new Error('Le service IA est momentanément indisponible.');
+}
+
 function formatGeminiError(err: any): string {
   const msg = String(err?.message || err || '');
-  if (/403|PERMISSION_DENIED|API_KEY_INVALID/i.test(msg)) {
-    return 'Clé API Gemini invalide ou non autorisée. Vérifiez la configuration dans Settings > Secrets.';
+  if (/aucune clé ia|n’est détectée|non configurée/i.test(msg)) {
+    return msg;
+  }
+  if (/403|401|PERMISSION_DENIED|API_KEY_INVALID/i.test(msg)) {
+    return 'La clé API IA configurée sur le serveur est invalide ou non autorisée. Vérifiez GEMINI_API_KEY ou GROQ_API_KEY dans les variables d’environnement Production sur Vercel.';
   }
   if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
     return 'Quota temporairement atteint sur le service IA. Réessayez dans quelques instants.';
-  }
-  if (/non configurée/i.test(msg)) {
-    return msg;
   }
   return 'Le service d’intelligence artificielle est momentanément indisponible. Réessayez dans un instant.';
 }
@@ -92,29 +244,29 @@ export async function generateFreeCreationWithAi(params: {
   }
 
   try {
-    const ai = getGeminiClient();
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      system_instruction: [
-        'Tu es le rédacteur professionnel gratuit de la plateforme SANDRINO.',
-        def.guide,
-        'Écris exclusivement en français naturel, soigné et directement exploitable.',
-        'Ne mets pas de balises Markdown compliquées, ni de commentaires méta avant ou après le texte.',
-        'N’invente pas de fausses références, de faux diplômes ni de chiffres mensongers : utilise uniquement les éléments fournis ou des espaces clairs à compléter entre crochets [ex: date].',
-      ].join(' '),
-      input: [
-        `Outil demandé : ${def.label}`,
-        params.tone ? `Ton souhaité : ${params.tone}` : '',
-        params.senderName ? `Auteur / Expéditeur : ${params.senderName}` : '',
-        params.recipient ? `Destinataire / Public cible : ${params.recipient}` : '',
-        `Informations et objectif :\n${context.slice(0, 3500)}`,
-      ]
-        .filter(Boolean)
-        .join('\n\n'),
-      store: false,
-    });
+    const systemInstruction = [
+      'Tu es le rédacteur professionnel gratuit de la plateforme SANDRINO.',
+      def.guide,
+      'Écris exclusivement en français naturel, soigné et directement exploitable.',
+      'Ne mets pas de balises Markdown compliquées, ni de commentaires méta avant ou après le texte.',
+      'N’invente pas de fausses références, de faux diplômes ni de chiffres mensongers : utilise uniquement les éléments fournis ou des espaces clairs à compléter entre crochets [ex: date].',
+    ].join(' ');
+    const promptInput = [
+      `Outil demandé : ${def.label}`,
+      params.tone ? `Ton souhaité : ${params.tone}` : '',
+      params.senderName ? `Auteur / Expéditeur : ${params.senderName}` : '',
+      params.recipient ? `Destinataire / Public cible : ${params.recipient}` : '',
+      `Informations et objectif :\n${context.slice(0, 3500)}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
 
-    const content = (interaction.output_text || '').trim();
+    const content = await callPlatformTextAi({
+      systemInstruction,
+      input: promptInput,
+      temperature: 0.45,
+      maxTokens: 2048,
+    });
     if (!content) {
       throw new Error('Réponse vide reçue du service IA.');
     }
@@ -147,54 +299,57 @@ export async function generateBusinessIdeasWithAi(params: {
   }
 
   try {
-    const ai = getGeminiClient();
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      system_instruction:
-        'Tu es un conseiller en entrepreneuriat réaliste et pragmatique adapté au marché africain et francophone. Propose exactement 3 idées d’activités commerciales concrètes, réalistes et adaptées au budget et au pays de l’utilisateur. Sois honnête sur les coûts et ne promets jamais de revenus garantis.',
-      input: [
-        `Domaine d'intérêt : ${domain.slice(0, 200)}`,
-        `Budget de départ : ${budget.slice(0, 150)}`,
-        `Compétences actuelles : ${(skills || 'Non précisées').slice(0, 400)}`,
-        `Pays / Marché : ${country.slice(0, 100)}`,
-        `Objectif commercial : ${(goal || 'Lancer une activité rentable et durable').slice(0, 400)}`,
-      ].join('\n'),
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'array',
-          items: {
-            type: 'object',
-            properties: {
-              name: { type: 'string' },
-              concept: { type: 'string' },
-              targetCustomers: { type: 'string' },
-              productsServices: { type: 'string' },
-              estimatedStartupBudget: { type: 'string' },
-              customerAcquisition: { type: 'string' },
-              marketingStrategy: { type: 'string' },
-              growthPotential: { type: 'string' },
-            },
-            required: [
-              'name',
-              'concept',
-              'targetCustomers',
-              'productsServices',
-              'estimatedStartupBudget',
-              'customerAcquisition',
-              'marketingStrategy',
-              'growthPotential',
-            ],
+    const systemInstruction =
+      'Tu es un conseiller en entrepreneuriat réaliste et pragmatique adapté au marché africain et francophone. Propose exactement 3 idées d’activités commerciales concrètes, réalistes et adaptées au budget et au pays de l’utilisateur. Sois honnête sur les coûts et ne promets jamais de revenus garantis. Réponds uniquement en JSON valide : un tableau d’objets (ou un objet {"ideas":[...]}) ayant chacun les clés name, concept, targetCustomers, productsServices, estimatedStartupBudget, customerAcquisition, marketingStrategy, growthPotential.';
+    const promptInput = [
+      `Domaine d'intérêt : ${domain.slice(0, 200)}`,
+      `Budget de départ : ${budget.slice(0, 150)}`,
+      `Compétences actuelles : ${(skills || 'Non précisées').slice(0, 400)}`,
+      `Pays / Marché : ${country.slice(0, 100)}`,
+      `Objectif commercial : ${(goal || 'Lancer une activité rentable et durable').slice(0, 400)}`,
+    ].join('\n');
+
+    const raw = await callPlatformTextAi({
+      systemInstruction,
+      input: promptInput,
+      jsonMode: true,
+      jsonSchema: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+            concept: { type: 'string' },
+            targetCustomers: { type: 'string' },
+            productsServices: { type: 'string' },
+            estimatedStartupBudget: { type: 'string' },
+            customerAcquisition: { type: 'string' },
+            marketingStrategy: { type: 'string' },
+            growthPotential: { type: 'string' },
           },
+          required: [
+            'name',
+            'concept',
+            'targetCustomers',
+            'productsServices',
+            'estimatedStartupBudget',
+            'customerAcquisition',
+            'marketingStrategy',
+            'growthPotential',
+          ],
         },
       },
+      temperature: 0.45,
+      maxTokens: 2500,
     });
 
-    const raw = (interaction.output_text || '').trim();
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
+    const parsedAny = JSON.parse(raw);
+    const parsed = Array.isArray(parsedAny)
+      ? parsedAny
+      : Array.isArray(parsedAny?.ideas)
+      ? parsedAny.ideas
+      : [];
+    if (parsed.length === 0) {
       throw new Error('Format de réponse inattendu.');
     }
 
@@ -365,7 +520,6 @@ export async function chatWithSandrinoAssistant(params: {
   }
 
   try {
-    const ai = getGeminiClient();
     const historyTranscript = cleanMessages
       .slice(0, -1)
       .map((m) => `${m.role === 'user' ? 'Utilisateur' : 'Assistant'} : ${m.text}`)
@@ -397,14 +551,12 @@ export async function chatWithSandrinoAssistant(params: {
       ? `Historique récent de la conversation :\n${historyTranscript}\n\nNouveau message de l’utilisateur :\n${latestUserMessage}`
       : latestUserMessage;
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      system_instruction: systemInstruction,
+    const rawReply = await callPlatformTextAi({
+      systemInstruction,
       input: promptInput,
-      store: false,
+      temperature: 0.3,
+      maxTokens: 1500,
     });
-
-    const rawReply = (interaction.output_text || '').trim();
     const reply = formatCleanAssistantText(rawReply);
     if (!reply) {
       throw new Error('Réponse vide reçue de l’assistant.');

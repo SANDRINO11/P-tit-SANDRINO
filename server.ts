@@ -8325,7 +8325,7 @@ export async function createServerApp(): Promise<express.Express> {
       });
       res.json({ ok: true, ...result, docsCreditsUsed: 0 });
     } catch (e: any) {
-      const status = /non configurée/i.test(String(e?.message || '')) ? 503 : 400;
+      const status = /non configurée|aucune clé ia|n’est détectée/i.test(String(e?.message || '')) ? 503 : 400;
       res.status(status).json({ ok: false, error: e?.message || 'Erreur de génération.' });
     }
   });
@@ -8342,7 +8342,7 @@ export async function createServerApp(): Promise<express.Express> {
       });
       res.json({ ok: true, ...result });
     } catch (e: any) {
-      const status = /non configurée/i.test(String(e?.message || '')) ? 503 : 400;
+      const status = /non configurée|aucune clé ia|n’est détectée/i.test(String(e?.message || '')) ? 503 : 400;
       res.status(status).json({ ok: false, error: e?.message || 'Erreur lors de la génération.' });
     }
   });
@@ -8624,7 +8624,7 @@ export async function createServerApp(): Promise<express.Express> {
       const result = await chatWithSandrinoAssistant({ messages, knowledgeContext });
       res.json({ ok: true, ...result });
     } catch (e: any) {
-      const status = /non configurée/i.test(String(e?.message || '')) ? 503 : 400;
+      const status = /non configurée|aucune clé ia|n’est détectée/i.test(String(e?.message || '')) ? 503 : 400;
       res.status(status).json({
         ok: false,
         error: e?.message || 'L’assistant est temporairement indisponible.',
