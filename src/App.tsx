@@ -14,6 +14,7 @@ import { ScrollToTop } from './components/common/ScrollToTop';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ShopCartProvider } from './context/ShopCartContext';
 import { CartFavoritesDrawer } from './components/shop/CartFavoritesDrawer';
+import { referralLoyaltyService } from './lib/referralLoyaltyService';
 
 function lazyNamed<T extends Record<string, React.ComponentType<any>>, K extends keyof T>(
   loader: () => Promise<T>,
@@ -127,10 +128,7 @@ const ReferralUrlCapture = () => {
       const targetType = params.get('type');
       const targetId = params.get('id');
       void (async () => {
-        const [{ affiliationService }, { referralLoyaltyService }] = await Promise.all([
-          import('./lib/affiliationService'),
-          import('./lib/referralLoyaltyService'),
-        ]);
+        const { affiliationService } = await import('./lib/affiliationService');
         const affRes = await affiliationService.trackAffiliateVisit({
           code: cleanCode,
           pathname: location.pathname,

@@ -325,6 +325,29 @@ export interface AssistantMessage {
   text: string;
 }
 
+export function formatCleanAssistantText(raw: string): string {
+  return String(raw || '')
+    // Remove all emojis and pictographic symbols
+    .replace(/[\p{Extended_Pictographic}\uFE0F\u200D\u20E3]/gu, '')
+    // Remove Markdown bold/italic/star characters and stray backticks
+    .replace(/\*{1,3}/g, '')
+    .replace(/`{1,3}/g, '')
+    // Clean Markdown headings (#, ##, ###) and underscores emphasis
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/__(.*?)__/g, '$1')
+    // Replace decorative bullet dots with simple hyphens
+    .replace(/[•●▪▸►→]+/g, '-')
+    // Remove stray horizontal divider rules (---, ===)
+    .replace(/^\s*[-=_]{3,}\s*$/gm, '')
+    // Trim spaces per line while preserving structure
+    .split('\n')
+    .map((line) => line.replace(/[ \t]{2,}/g, ' ').trimEnd())
+    .join('\n')
+    // Collapse 3+ consecutive newlines to 2
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export async function chatWithSandrinoAssistant(params: {
   messages: AssistantMessage[];
   knowledgeContext: string;
@@ -350,14 +373,24 @@ export async function chatWithSandrinoAssistant(params: {
     const latestUserMessage = cleanMessages[cleanMessages.length - 1].text;
 
     const systemInstruction = [
-      'Tu es l’Assistant Intelligent officiel de la plateforme SANDRINO.',
-      'Tu accueilles chaleureusement les visiteurs et membres en français clair, professionnel et concis.',
-      'Tes missions : présenter SANDRINO, expliquer les produits, services et formations réellement disponibles ci-dessous, expliquer SANDRINO DOCS, SANDRINO AFFILIATION, le parrainage, les outils gratuits, les tests, les événements, le convertisseur de devises et orienter vers le support (/contact ou /dashboard?tab=support) lorsque nécessaire.',
-      'Règles strictes : n’invente JAMAIS de prix, produits, formations, événements, liens ou promesses non présents dans les données réelles ci-dessous. Tu n’as accès à aucune donnée privée des membres ni à l’espace administrateur, et tu ne peux effectuer aucune opération sensible (paiement, modification de compte, validation).',
-      'Donne des liens internes exacts (ex : /shop, /services, /docs, /affiliation, /subscriptions, /outils, /idees-business, /tests, /convertisseur, /evenements, /nouveautes, /offres, /communaute, /contact) pour aider l’utilisateur à naviguer facilement.',
+      'Tu es l’Assistant officiel de la plateforme SANDRINO.',
+      'Tu aides les visiteurs et membres à comprendre clairement la plateforme, son fonctionnement et ses services en français simple, précis et professionnel.',
+      '',
+      'RÈGLES DE PRÉSENTATION OBLIGATOIRES :',
+      '- N’utilise JAMAIS d’émojis.',
+      '- N’utilise JAMAIS d’étoiles ni d’astérisques (*, **, ***).',
+      '- N’utilise JAMAIS de balises Markdown (#, backticks, soulignement, tableaux).',
+      '- Organise chaque réponse de façon propre et facile à lire : une phrase d’introduction directe, puis des sections courtes avec des titres en texte simple suivis de deux-points (exemple : Produits disponibles :), des lignes numérotées (1., 2., 3.) ou des tirets simples (- ) avec des détails concrets, séparées par une ligne vide.',
+      '- Donne les liens internes exacts en texte simple (exemple : /shop, /services, /docs, /outils, /idees-business, /tests, /convertisseur, /evenements, /nouveautes, /offres, /affiliation, /parrainage, /subscriptions, /communaute, /contact, /dashboard) sans parenthèses Markdown.',
+      '',
+      'RÈGLES DE VÉRACITÉ STRICTES :',
+      '- Base-toi uniquement sur les données réelles de SANDRINO fournies ci-dessous.',
+      '- N’invente JAMAIS de prix, produits, formations, événements, chiffres, garanties de revenus ou fonctionnalités non confirmés.',
+      '- Si une information n’est pas présente dans les données ci-dessous, indique-le honnêtement en une phrase simple et oriente l’utilisateur vers /contact ou /dashboard?tab=support.',
+      '- Tu n’as accès à aucune donnée privée des membres ni aux outils d’administration, et tu ne peux effectuer aucun paiement ni modification de compte.',
       '',
       'DONNÉES RÉELLES DE LA PLATEFORME SANDRINO :',
-      params.knowledgeContext.slice(0, 12000),
+      params.knowledgeContext.slice(0, 14000),
     ].join('\n');
 
     const promptInput = historyTranscript
@@ -371,7 +404,8 @@ export async function chatWithSandrinoAssistant(params: {
       store: false,
     });
 
-    const reply = (interaction.output_text || '').trim();
+    const rawReply = (interaction.output_text || '').trim();
+    const reply = formatCleanAssistantText(rawReply);
     if (!reply) {
       throw new Error('Réponse vide reçue de l’assistant.');
     }

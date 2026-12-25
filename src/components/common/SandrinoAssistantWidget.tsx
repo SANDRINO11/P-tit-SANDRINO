@@ -27,24 +27,50 @@ const ALLOWED_INTERNAL_PATHS = new Set([
   '/blog',
 ]);
 
+function cleanDisplayText(text: string): string {
+  return String(text || '')
+    .replace(/[\p{Extended_Pictographic}\uFE0F\u200D\u20E3]/gu, '')
+    .replace(/\*{1,3}/g, '')
+    .replace(/`{1,3}/g, '')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .trim();
+}
+
 function renderSafeMessageWithLinks(text: string): React.ReactNode {
-  const parts = text.split(/(\/(?:shop|services|docs|affiliation|parrainage|subscriptions|outils|idees-business|tests|convertisseur|evenements|nouveautes|offres|communaute|contact|dashboard|blog)(?:\/[a-zA-Z0-9_-]+)?(?:\?[a-zA-Z0-9_=&-]+)?)/g);
-  return parts.map((part, i) => {
-    if (part.startsWith('/')) {
-      const base = part.split('?')[0].split('/').slice(0, 2).join('/');
-      if (ALLOWED_INTERNAL_PATHS.has(part.split('?')[0]) || ALLOWED_INTERNAL_PATHS.has(base)) {
-        return (
-          <Link
-            key={i}
-            to={part}
-            className="underline font-bold text-brand-green hover:text-emerald-700"
-          >
-            {part}
-          </Link>
-        );
-      }
+  const cleaned = cleanDisplayText(text);
+  const lines = cleaned.split('\n');
+  return lines.map((line, lineIdx) => {
+    if (!line.trim()) {
+      return <div key={`sp-${lineIdx}`} className="h-2" />;
     }
-    return <React.Fragment key={i}>{part}</React.Fragment>;
+    const isSectionTitle = /^[A-ZÀÂÇÉÈÊËÎÏÔÛÙÜŸ][^:]{2,60}:\s*$/.test(line.trim());
+    const parts = line.split(
+      /(\/(?:shop|services|docs|affiliation|parrainage|subscriptions|outils|idees-business|tests|convertisseur|evenements|nouveautes|offres|communaute|contact|dashboard|blog)(?:\/[a-zA-Z0-9_-]+)?(?:\?[a-zA-Z0-9_=&-]+)?)/g
+    );
+    return (
+      <div
+        key={`ln-${lineIdx}`}
+        className={isSectionTitle ? 'font-bold text-brand-navy mt-1' : 'leading-relaxed'}
+      >
+        {parts.map((part, i) => {
+          if (part.startsWith('/')) {
+            const base = part.split('?')[0].split('/').slice(0, 2).join('/');
+            if (ALLOWED_INTERNAL_PATHS.has(part.split('?')[0]) || ALLOWED_INTERNAL_PATHS.has(base)) {
+              return (
+                <Link
+                  key={i}
+                  to={part}
+                  className="underline font-semibold text-brand-green hover:text-emerald-700"
+                >
+                  {part}
+                </Link>
+              );
+            }
+          }
+          return <React.Fragment key={i}>{part}</React.Fragment>;
+        })}
+      </div>
+    );
   });
 }
 

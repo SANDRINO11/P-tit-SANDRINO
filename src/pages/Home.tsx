@@ -251,6 +251,32 @@ export const Home = () => {
         </div>
       </section>
 
+      {/* ACCÈS RAPIDE AUX NOUVEAUX ESPACES SANDRINO */}
+      <nav
+        aria-label="Accès rapide aux outils et espaces SANDRINO"
+        className="bg-brand-navy border-b border-white/10"
+      >
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 py-3 flex items-center gap-2 overflow-x-auto">
+          {[
+            { to: '/nouveautes', label: 'Nouveautés' },
+            { to: '/offres', label: 'Offres à la une' },
+            { to: '/outils', label: 'Outils gratuits' },
+            { to: '/idees-business', label: 'Idées business' },
+            { to: '/tests', label: 'Tests & Quiz' },
+            { to: '/convertisseur', label: 'Convertisseur' },
+            { to: '/evenements', label: 'Événements' },
+          ].map((item) => (
+            <Link
+              key={item.to}
+              to={item.to}
+              className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-brand-green text-white text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
+            >
+              {item.label}
+            </Link>
+          ))}
+        </div>
+      </nav>
+
       {/* SECTION 3: POURQUOI CHOISIR SANDRINO ? */}
       <section className="py-20 bg-white border-b border-brand-grey">
         <div className="mx-auto max-w-7xl px-6">

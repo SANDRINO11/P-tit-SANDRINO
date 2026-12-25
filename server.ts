@@ -8101,14 +8101,14 @@ export async function createServerApp(): Promise<express.Express> {
       .slice(0, 40)
       .map(
         (p) =>
-          `- Produit "${p.name}" (${p.category || 'Boutique'}) : ${Number(p.price || 0).toLocaleString('fr-FR')} FCFA | Lien: /shop/${p.id}`
+          `- Produit : ${p.name} | Catégorie : ${p.category || 'Boutique'} | Prix : ${Number(p.price || 0).toLocaleString('fr-FR')} FCFA | Détails : ${String(p.shortDescription || '').slice(0, 140)} | Lien : /shop/${p.id}`
       );
     const activeServices = (catalogStore.services || [])
       .filter((s) => Boolean(s && s.id && s.title))
       .slice(0, 30)
       .map(
         (s) =>
-          `- Service "${s.title}" (${s.category || 'Service'}) : ${Number(s.price || 0).toLocaleString('fr-FR')} FCFA | Lien: /services/${s.id}`
+          `- Service : ${s.title} | Catégorie : ${s.category || 'Service'} | Prix : ${Number(s.price || 0).toLocaleString('fr-FR')} FCFA | Détails : ${String(s.shortDescription || '').slice(0, 140)} | Lien : /services/${s.id}`
       );
     const featured = resolveFeaturedOffers(
       catalogStore.products,
@@ -8118,48 +8118,65 @@ export async function createServerApp(): Promise<express.Express> {
       .slice(0, 12)
       .map(
         (o) =>
-          `- À la une : "${o.title}" (${o.itemType === 'product' ? 'Produit' : 'Service'}) — ${o.price.toLocaleString('fr-FR')} FCFA | Lien: ${o.href}`
+          `- Offre à la une : ${o.title} (${o.itemType === 'product' ? 'Produit' : 'Service'}) | Prix : ${o.price.toLocaleString('fr-FR')} FCFA | Lien : ${o.href}`
       );
     const news = listNewsPublic()
       .slice(0, 8)
-      .map((n) => `- [${n.category}] ${n.title} — ${n.summary}`);
+      .map((n) => `- [${n.category}] ${n.title} : ${n.summary}`);
     const upcomingEvents = listEventsPublic()
       .upcoming.slice(0, 8)
       .map(
         (e) =>
-          `- Événement "${e.title}" le ${new Date(e.startsAt).toLocaleString('fr-FR')} (${e.isFree ? 'Gratuit' : `${e.priceFcfa.toLocaleString('fr-FR')} FCFA`}) — Intervenant: ${e.speaker || 'SANDRINO'}`
+          `- Événement : ${e.title} | Date : ${new Date(e.startsAt).toLocaleString('fr-FR')} | Tarif : ${e.isFree ? 'Gratuit' : `${e.priceFcfa.toLocaleString('fr-FR')} FCFA`} | Intervenant : ${e.speaker || 'SANDRINO'}`
       );
     const quizzes = listQuizzesPublic()
       .slice(0, 10)
-      .map((q) => `- Test "${q.title}" (${q.category}, ${q.difficulty}, ${q.questionCount} questions)`);
+      .map(
+        (q) =>
+          `- Test : ${q.title} | Catégorie : ${q.category} | Niveau : ${q.difficulty} | ${q.questionCount} questions`
+      );
     const faqs = getPublicFaqs()
       .slice(0, 12)
-      .map((f: any) => `Q: ${f.question}\nR: ${f.answer}`);
+      .map((f: any) => `Question : ${f.question}\nRéponse : ${f.answer}`);
 
     return [
-      'Sections principales du site :',
-      '- Boutique : /shop | Services : /services | SANDRINO DOCS (génération pro payante par crédits) : /docs | Formules & crédits : /subscriptions | SANDRINO AFFILIATION : /affiliation | Outils gratuits (dont création IA gratuite sans crédit DOCS) : /outils | Générateur d’idées business : /idees-business | Tests & évaluations : /tests | Convertisseur de devises : /convertisseur | Tableau des nouveautés : /nouveautes | Offres à la une : /offres | Événements & webinaires : /evenements | Communauté : /communaute | Support & contact : /contact | Espace membre : /dashboard',
+      'Présentation et sections réelles de SANDRINO :',
+      '- Boutique (/shop) : guides, ressources et produits numériques livrés après validation du paiement.',
+      '- Services (/services) : accompagnements et prestations professionnelles avec tarifs réels affichés.',
+      '- SANDRINO DOCS (/docs) : service payant par crédits et formules (/subscriptions) pour générer des documents professionnels complets exportables.',
+      '- Outils gratuits (/outils) : calculateur de marge FCFA, générateur de signature e-mail HTML, générateur de bio WhatsApp et réseaux, mini-facturier imprimable, et 6 outils de création IA gratuits (lettre pro, lettre de motivation, description pro, texte commercial, message pro, présentation personnelle) qui ne consomment aucun crédit SANDRINO DOCS.',
+      '- Générateur d’idées business (/idees-business) : propose 3 idées structurées selon le domaine, le budget, les compétences, le pays et l’objectif (estimations indicatives sans garantie de revenus) avec sauvegarde dans l’espace membre (/dashboard?tab=idees).',
+      '- Tests et évaluations (/tests) : QCM classés par catégorie et difficulté avec chronomètre, correction serveur, explications et historique dans l’espace membre (/dashboard?tab=tests).',
+      '- Convertisseur de devises (/convertisseur) : taux de change réels en direct (FCFA XOF/XAF, EUR, USD, GBP, CHF, etc.) avec date et heure de mise à jour.',
+      '- Tableau des nouveautés (/nouveautes) : dernières annonces, nouveaux produits et nouvelles formations publiés par l’administration.',
+      '- Offres à la une (/offres) : sélection officielle mise à jour automatiquement depuis le catalogue réel.',
+      '- Événements et webinaires (/evenements) : sessions à venir et passées avec inscription en ligne et lien d’accès débloqué après confirmation.',
+      '- Formations (/dashboard?tab=formations) : suivi de progression par modules et leçons pour les membres autorisés.',
+      '- SANDRINO AFFILIATION (/affiliation) : programme permettant de partager des liens traqués directement vers les produits, services ou formules.',
+      '- Parrainage et fidélité (/parrainage) : programme de parrainage et récompenses.',
+      '- Communauté et astuces (/communaute), Blog (/blog), Support et contact (/contact ou /dashboard?tab=support).',
+      '- Paiement : au Togo, les clients suivent les instructions Mobile Money affichées lors du paiement (/checkout). Hors du Togo, les clients utilisent le lien de paiement externe affiché sur la page de paiement.',
       '',
       'Produits actifs :',
-      activeProducts.length ? activeProducts.join('\n') : '(Aucun produit actif)',
+      activeProducts.length ? activeProducts.join('\n') : 'Aucun produit actif actuellement.',
       '',
       'Services actifs :',
-      activeServices.length ? activeServices.join('\n') : '(Aucun service actif)',
+      activeServices.length ? activeServices.join('\n') : 'Aucun service actif actuellement.',
       '',
       'Offres à la une :',
-      featured.length ? featured.join('\n') : '(Aucune offre mise en avant actuellement)',
+      featured.length ? featured.join('\n') : 'Aucune offre mise à la une actuellement.',
       '',
       'Nouveautés publiées :',
-      news.length ? news.join('\n') : '(Aucune nouveauté publiée actuellement)',
+      news.length ? news.join('\n') : 'Aucune nouveauté publiée actuellement.',
       '',
       'Événements à venir :',
-      upcomingEvents.length ? upcomingEvents.join('\n') : '(Aucun événement programmé actuellement)',
+      upcomingEvents.length ? upcomingEvents.join('\n') : 'Aucun événement programmé actuellement.',
       '',
       'Tests disponibles :',
-      quizzes.length ? quizzes.join('\n') : '(Aucun test publié actuellement)',
+      quizzes.length ? quizzes.join('\n') : 'Aucun test publié actuellement.',
       '',
       'FAQ publique :',
-      faqs.length ? faqs.join('\n\n') : '(Aucune FAQ publique)',
+      faqs.length ? faqs.join('\n\n') : 'Aucune FAQ publique disponible.',
     ].join('\n');
   };
 
