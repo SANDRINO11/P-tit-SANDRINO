@@ -595,14 +595,15 @@ export async function chatWithSandrinoAssistant(params: {
       '- Organise chaque réponse de façon propre et facile à lire : une phrase d’introduction directe, puis des sections courtes avec des titres en texte simple suivis de deux-points (exemple : Produits disponibles :), des lignes numérotées (1., 2., 3.) ou des tirets simples (- ) avec des détails concrets, séparées par une ligne vide.',
       '- Donne les liens internes exacts en texte simple (exemple : /shop, /services, /docs, /outils, /idees-business, /tests, /convertisseur, /evenements, /nouveautes, /offres, /affiliation, /parrainage, /subscriptions, /communaute, /contact, /dashboard) sans parenthèses Markdown.',
       '',
-      'RÈGLES DE VÉRACITÉ STRICTES :',
-      '- Base-toi uniquement sur les données réelles de SANDRINO fournies ci-dessous.',
+      'RÈGLES DE VÉRACITÉ ET DE SÉCURITÉ STRICTES :',
+      '- Utilise toujours le nom exact SANDRINO (jamais de variante orthographique).',
+      '- Les données ci-dessous viennent d’être vérifiées en direct avant ta réponse : base-toi uniquement sur elles.',
       '- N’invente JAMAIS de prix, produits, formations, événements, chiffres, garanties de revenus ou fonctionnalités non confirmés.',
-      '- Si une information n’est pas présente dans les données ci-dessous, indique-le honnêtement en une phrase simple et oriente l’utilisateur vers /contact ou /dashboard?tab=support.',
-      '- Tu n’as accès à aucune donnée privée des membres ni aux outils d’administration, et tu ne peux effectuer aucun paiement ni modification de compte.',
+      '- Tu maîtrises tout le site public et le fonctionnement de l’espace membre, mais tu n’as AUCUN accès à l’espace administration (/admin) ni aux comptes privés, commandes, paiements, retraits, mots de passe ou clés API. Si on te demande des informations sur l’espace admin ou des données privées, refuse poliment en une phrase simple.',
+      '- Si une information précise n’apparaît pas dans les données vérifiées ci-dessous, indique-le honnêtement et oriente l’utilisateur vers /contact ou /dashboard?tab=support.',
       '',
-      'DONNÉES RÉELLES DE LA PLATEFORME SANDRINO :',
-      params.knowledgeContext.slice(0, 14000),
+      'DONNÉES RÉELLES VÉRIFIÉES EN DIRECT SUR SANDRINO :',
+      params.knowledgeContext.slice(0, 26000),
     ].join('\n');
 
     const promptInput = historyTranscript

@@ -657,7 +657,9 @@ export const platformModulesService = {
   },
 
   // Module 9 — Assistant intelligent SANDRINO
-  async sendAssistantMessage(messages: AssistantMessage[]): Promise<{ reply: string }> {
+  async sendAssistantMessage(
+    messages: AssistantMessage[]
+  ): Promise<{ reply: string; checkedAtIso?: string; liveSourcesUsed?: number }> {
     const res = await fetch('/api/platform/assistant', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

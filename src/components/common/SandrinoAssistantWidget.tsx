@@ -1,11 +1,79 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bot, Loader2, MessageSquare, Send, X } from 'lucide-react';
+import { Bot, Loader2, MessageSquare, Send, Trash2, X } from 'lucide-react';
 import {
   platformModulesService,
   type AssistantMessage,
 } from '../../lib/platformModulesService';
 import { NavyPhotoBackdrop } from '../ui/NavyPhotoBackdrop';
+
+const CHAT_STORAGE_KEY = 'sandrino_assistant_session_v1';
+const CHAT_TTL_MS = 60 * 60 * 1000; // Auto-delete every discussion after 1 hour
+
+interface StoredAssistantMessage extends AssistantMessage {
+  sentAt: number;
+}
+
+interface StoredAssistantSession {
+  expiresAt: number;
+  messages: StoredAssistantMessage[];
+}
+
+function createWelcomeMessage(): StoredAssistantMessage {
+  return {
+    role: 'assistant',
+    text: 'Bonjour ! Je suis l’Assistant SANDRINO. Je vérifie en direct les mises à jour du site avant chaque réponse (produits, services, formules, nouveautés, événements, tests, blog, outils et affiliation, hors espace admin privé). Chaque discussion est effacée automatiquement après 1 heure.',
+    sentAt: Date.now(),
+  };
+}
+
+function loadActiveSession(): StoredAssistantMessage[] {
+  try {
+    const raw = localStorage.getItem(CHAT_STORAGE_KEY);
+    if (!raw) return [createWelcomeMessage()];
+    const parsed = JSON.parse(raw) as StoredAssistantSession;
+    const now = Date.now();
+    if (!parsed || typeof parsed.expiresAt !== 'number' || parsed.expiresAt <= now) {
+      localStorage.removeItem(CHAT_STORAGE_KEY);
+      return [createWelcomeMessage()];
+    }
+    const validMessages = (Array.isArray(parsed.messages) ? parsed.messages : []).filter(
+      (m) =>
+        (m?.role === 'user' || m?.role === 'assistant') &&
+        typeof m.text === 'string' &&
+        m.text.trim().length > 0 &&
+        typeof m.sentAt === 'number' &&
+        now - m.sentAt < CHAT_TTL_MS
+    );
+    if (validMessages.length === 0) {
+      localStorage.removeItem(CHAT_STORAGE_KEY);
+      return [createWelcomeMessage()];
+    }
+    return validMessages;
+  } catch {
+    return [createWelcomeMessage()];
+  }
+}
+
+function persistSession(messages: StoredAssistantMessage[]): void {
+  try {
+    // Only persist real conversations (more than the welcome message)
+    if (messages.length <= 1) {
+      localStorage.removeItem(CHAT_STORAGE_KEY);
+      return;
+    }
+    const now = Date.now();
+    const firstUserOrStart = messages[0]?.sentAt || now;
+    const expiresAt = Math.min(firstUserOrStart + CHAT_TTL_MS, now + CHAT_TTL_MS);
+    const payload: StoredAssistantSession = {
+      expiresAt,
+      messages: messages.filter((m) => now - m.sentAt < CHAT_TTL_MS),
+    };
+    localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 const ALLOWED_INTERNAL_PATHS = new Set([
   '/shop',
@@ -26,6 +94,10 @@ const ALLOWED_INTERNAL_PATHS = new Set([
   '/contact',
   '/dashboard',
   '/blog',
+  '/about',
+  '/legal',
+  '/domains',
+  '/checkout',
 ]);
 
 function cleanDisplayText(text: string): string {
@@ -46,7 +118,7 @@ function renderSafeMessageWithLinks(text: string): React.ReactNode {
     }
     const isSectionTitle = /^[A-ZÀÂÇÉÈÊËÎÏÔÛÙÜŸ][^:]{2,60}:\s*$/.test(line.trim());
     const parts = line.split(
-      /(\/(?:shop|services|docs|affiliation|parrainage|subscriptions|outils|idees-business|tests|convertisseur|evenements|nouveautes|offres|communaute|contact|dashboard|blog)(?:\/[a-zA-Z0-9_-]+)?(?:\?[a-zA-Z0-9_=&-]+)?)/g
+      /(\/(?:shop|services|docs|affiliation|parrainage|subscriptions|outils|idees-business|tests|convertisseur|evenements|nouveautes|offres|communaute|contact|dashboard|blog|about|legal|domains|checkout)(?:\/[a-zA-Z0-9_-]+)?(?:\?[a-zA-Z0-9_=&-]+)?)/g
     );
     return (
       <div
@@ -77,23 +149,65 @@ function renderSafeMessageWithLinks(text: string): React.ReactNode {
 
 const QUICK_PROMPTS = [
   'Quels sont vos produits et services ?',
+  'Quelles sont les dernières nouveautés ?',
   'Comment fonctionne SANDRINO DOCS ?',
-  'Comment devenir affilié SANDRINO ?',
   'Où trouver les outils gratuits ?',
 ];
 
 export const SandrinoAssistantWidget = () => {
   const [open, setOpen] = useState(false);
-  const [messages, setMessages] = useState<AssistantMessage[]>([
-    {
-      role: 'assistant',
-      text: 'Bonjour ! Je suis l’Assistant Intelligent SANDRINO. Je peux vous présenter nos produits, services, formations, SANDRINO DOCS, l’affiliation et vous guider sur le site.',
-    },
-  ]);
+  const [messages, setMessages] = useState<StoredAssistantMessage[]>(() => loadActiveSession());
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  const resetDiscussion = useCallback(() => {
+    try {
+      localStorage.removeItem(CHAT_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    setError('');
+    setMessages([createWelcomeMessage()]);
+  }, []);
+
+  const purgeIfExpired = useCallback((): StoredAssistantMessage[] => {
+    const now = Date.now();
+    try {
+      const raw = localStorage.getItem(CHAT_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as StoredAssistantSession;
+        if (!parsed || typeof parsed.expiresAt !== 'number' || parsed.expiresAt <= now) {
+          localStorage.removeItem(CHAT_STORAGE_KEY);
+          const fresh = [createWelcomeMessage()];
+          setMessages(fresh);
+          setError('');
+          return fresh;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    let nextResult: StoredAssistantMessage[] = messages;
+    const stillValid = messages.filter((m) => now - m.sentAt < CHAT_TTL_MS);
+    if (stillValid.length !== messages.length || stillValid.length === 0) {
+      nextResult = stillValid.length > 0 ? stillValid : [createWelcomeMessage()];
+      setMessages(nextResult);
+      persistSession(nextResult);
+    }
+    return nextResult;
+  }, [messages]);
+
+  // Auto-purge expired discussion on mount, when opened, and every 30s
+  useEffect(() => {
+    purgeIfExpired();
+    const timer = window.setInterval(() => {
+      purgeIfExpired();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   useEffect(() => {
     if (open) {
@@ -104,14 +218,28 @@ export const SandrinoAssistantWidget = () => {
   const sendMessage = async (textRaw: string) => {
     const text = textRaw.trim();
     if (!text || loading) return;
+    const activeMessages = purgeIfExpired();
     setError('');
     setInput('');
-    const nextHistory: AssistantMessage[] = [...messages, { role: 'user', text }];
+    const nextHistory: StoredAssistantMessage[] = [
+      ...activeMessages,
+      { role: 'user', text, sentAt: Date.now() },
+    ];
     setMessages(nextHistory);
+    persistSession(nextHistory);
     setLoading(true);
     try {
-      const res = await platformModulesService.sendAssistantMessage(nextHistory);
-      setMessages((prev) => [...prev, { role: 'assistant', text: res.reply }]);
+      const apiPayload: AssistantMessage[] = nextHistory.map((m) => ({
+        role: m.role,
+        text: m.text,
+      }));
+      const res = await platformModulesService.sendAssistantMessage(apiPayload);
+      const updated: StoredAssistantMessage[] = [
+        ...nextHistory,
+        { role: 'assistant', text: res.reply, sentAt: Date.now() },
+      ];
+      setMessages(updated);
+      persistSession(updated);
     } catch (err: any) {
       setError(
         err?.message || 'L’assistant est temporairement indisponible. Réessayez dans un instant.'
@@ -126,7 +254,10 @@ export const SandrinoAssistantWidget = () => {
       {!open ? (
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            purgeIfExpired();
+            setOpen(true);
+          }}
           aria-label="Ouvrir l’assistant intelligent SANDRINO"
           className="h-13 px-4 rounded-2xl bg-brand-navy hover:bg-brand-green text-white shadow-xl border border-white/15 inline-flex items-center gap-2.5 text-xs font-extrabold transition-colors cursor-pointer"
         >
@@ -143,25 +274,38 @@ export const SandrinoAssistantWidget = () => {
               </div>
               <div className="min-w-0">
                 <div className="text-xs font-black truncate">Assistant SANDRINO</div>
-                <div className="text-[10px] text-white/65 truncate">
-                  Guide officiel — réponses basées sur nos données réelles
+                <div className="text-[10px] text-white/75 truncate">
+                  Données en direct · effacé après 1 h
                 </div>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              aria-label="Fermer l’assistant"
-              className="relative z-10 p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-            >
-              <X size={16} />
-            </button>
+            <div className="relative z-10 flex items-center gap-1.5 shrink-0">
+              {messages.length > 1 && (
+                <button
+                  type="button"
+                  onClick={resetDiscussion}
+                  aria-label="Effacer la discussion"
+                  title="Effacer la discussion"
+                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                >
+                  <Trash2 size={14} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="Fermer l’assistant"
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
           </div>
 
           <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-brand-grey/35">
             {messages.map((m, idx) => (
               <div
-                key={idx}
+                key={`${m.sentAt}-${idx}`}
                 className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
               >
                 <div
@@ -194,7 +338,7 @@ export const SandrinoAssistantWidget = () => {
             {loading && (
               <div className="flex items-center gap-2 text-xs text-brand-navy/60 font-semibold">
                 <Loader2 size={14} className="animate-spin text-brand-green" />
-                Réponse en cours...
+                Vérification du site en direct...
               </div>
             )}
 
