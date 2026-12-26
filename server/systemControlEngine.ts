@@ -352,10 +352,10 @@ export async function runLiveSystemHealthAudit(params: {
       status: params.aiConfigured ? 'operational' : 'needs_config',
       summary: params.aiConfigured
         ? `Actif (${params.aiConfig.activeModel})`
-        : 'Clés serveur GEMINI_API_KEY / GROQ_API_KEY à configurer',
+        : 'Clés serveur GEMINI_API_KEY_1 / GEMINI_API_KEY_2 / GROQ_API_KEY à configurer',
       details: params.aiConfigured
-        ? `Fournisseur IA configuré côté serveur · Niveau de réflexion : ${params.aiConfig.thinkingLevel} · ${recentAiErrorsCount} erreur(s) récente(s) enregistrée(s).`
-        : 'Définissez GEMINI_API_KEY ou GROQ_API_KEY dans les secrets serveur (Settings > Secrets). Aucune génération IA fictive n’est activée.',
+        ? `Fournisseurs IA configurés côté serveur (pool partagé Gemini/Groq) · Niveau de réflexion : ${params.aiConfig.thinkingLevel} · ${recentAiErrorsCount} erreur(s) récente(s) enregistrée(s).`
+        : 'Définissez GEMINI_API_KEY_1, GEMINI_API_KEY_2, GEMINI_API_KEY ou GROQ_API_KEY dans les variables serveur (Production). Aucune génération IA fictive n’est activée.',
     },
     {
       id: 'pdf',

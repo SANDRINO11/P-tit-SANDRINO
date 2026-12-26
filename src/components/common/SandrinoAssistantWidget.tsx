@@ -5,6 +5,7 @@ import {
   platformModulesService,
   type AssistantMessage,
 } from '../../lib/platformModulesService';
+import { NavyPhotoBackdrop } from '../ui/NavyPhotoBackdrop';
 
 const ALLOWED_INTERNAL_PATHS = new Set([
   '/shop',
@@ -134,8 +135,9 @@ export const SandrinoAssistantWidget = () => {
         </button>
       ) : (
         <div className="w-[calc(100vw-2rem)] sm:w-[370px] max-h-[75vh] h-[520px] bg-white rounded-3xl shadow-2xl border border-brand-grey flex flex-col overflow-hidden">
-          <div className="bg-brand-navy text-white px-4 py-3.5 flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-2.5 min-w-0">
+          <div className="relative overflow-hidden bg-brand-navy text-white px-4 py-3.5 flex items-center justify-between gap-2 shrink-0">
+            <NavyPhotoBackdrop imageKey="hero_studio" opacityClassName="opacity-25" />
+            <div className="relative z-10 flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-brand-green/20 border border-brand-green/40 flex items-center justify-center shrink-0">
                 <Bot size={18} className="text-emerald-400" />
               </div>
@@ -150,7 +152,7 @@ export const SandrinoAssistantWidget = () => {
               type="button"
               onClick={() => setOpen(false)}
               aria-label="Fermer l’assistant"
-              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              className="relative z-10 p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
             >
               <X size={16} />
             </button>

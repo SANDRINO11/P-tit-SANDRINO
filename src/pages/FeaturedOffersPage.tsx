@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, CheckCircle2, ShoppingBag, Star } from 'lucide-react';
 import { platformModulesService, type FeaturedOfferItem } from '../lib/platformModulesService';
 import { Button } from '../components/ui/Button';
+import { NavyPhotoBackdrop } from '../components/ui/NavyPhotoBackdrop';
 
 export const FeaturedOffersPage = () => {
   const navigate = useNavigate();
@@ -40,8 +41,9 @@ export const FeaturedOffersPage = () => {
 
   return (
     <div className="min-h-screen bg-brand-grey pb-20">
-      <section className="bg-brand-navy text-white pt-10 pb-12 px-4 sm:px-6 border-b border-white/10">
-        <div className="mx-auto max-w-6xl">
+      <section className="relative overflow-hidden bg-brand-navy text-white pt-10 pb-12 px-4 sm:px-6 border-b border-white/10">
+        <NavyPhotoBackdrop imageKey="hero_studio" />
+        <div className="relative z-10 mx-auto max-w-6xl">
           <button
             type="button"
             onClick={handleBack}
@@ -111,8 +113,9 @@ export const FeaturedOffersPage = () => {
                     loading="lazy"
                   />
                 ) : (
-                  <div className="w-full h-36 bg-brand-navy flex items-center justify-center text-emerald-400">
-                    <ShoppingBag size={36} />
+                  <div className="relative overflow-hidden w-full h-36 bg-brand-navy flex items-center justify-center text-emerald-400">
+                    <NavyPhotoBackdrop imageKey="shop_banner" opacityClassName="opacity-35" />
+                    <ShoppingBag size={36} className="relative z-10" />
                   </div>
                 )}
                 <div className="p-6 flex-1 flex flex-col gap-4">

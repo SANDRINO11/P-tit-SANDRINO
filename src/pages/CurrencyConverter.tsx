@@ -14,6 +14,7 @@ import {
   type CurrencyOption,
 } from '../lib/platformModulesService';
 import { Button } from '../components/ui/Button';
+import { NavyPhotoBackdrop } from '../components/ui/NavyPhotoBackdrop';
 
 const FALLBACK_LABELS: CurrencyOption[] = [
   { code: 'XOF', label: 'Franc CFA BCEAO', symbol: 'FCFA' },
@@ -99,8 +100,9 @@ export const CurrencyConverter = () => {
 
   return (
     <div className="min-h-screen bg-brand-grey pb-20">
-      <section className="bg-brand-navy text-white pt-10 pb-12 px-4 sm:px-6 border-b border-white/10">
-        <div className="mx-auto max-w-4xl">
+      <section className="relative overflow-hidden bg-brand-navy text-white pt-10 pb-12 px-4 sm:px-6 border-b border-white/10">
+        <NavyPhotoBackdrop imageKey="service_web_consulting" />
+        <div className="relative z-10 mx-auto max-w-4xl">
           <button
             type="button"
             onClick={handleBack}
@@ -234,11 +236,12 @@ export const CurrencyConverter = () => {
         )}
 
         {result && (
-          <div className="bg-brand-navy text-white rounded-3xl p-6 sm:p-8 shadow-sm space-y-4">
-            <div className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+          <div className="relative overflow-hidden bg-brand-navy text-white rounded-3xl p-6 sm:p-8 shadow-sm space-y-4">
+            <NavyPhotoBackdrop imageKey="service_web_consulting" opacityClassName="opacity-25" />
+            <div className="relative z-10 text-xs font-bold uppercase tracking-wider text-emerald-400">
               Résultat en direct
             </div>
-            <div className="flex flex-wrap items-baseline gap-3">
+            <div className="relative z-10 flex flex-wrap items-baseline gap-3">
               <span className="text-lg sm:text-xl font-bold text-white/75 tabular-nums">
                 {result.amount.toLocaleString('fr-FR', { maximumFractionDigits: 4 })} {result.from} =
               </span>
@@ -250,7 +253,7 @@ export const CurrencyConverter = () => {
                 {result.to}
               </span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 text-xs">
+            <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 text-xs">
               <div className="p-3.5 rounded-2xl bg-white/10 border border-white/10">
                 <div className="text-white/60">Taux utilisé</div>
                 <div className="font-extrabold text-white mt-0.5 tabular-nums">
@@ -264,7 +267,7 @@ export const CurrencyConverter = () => {
                 <div className="font-extrabold text-white mt-0.5">{formattedUpdatedAt}</div>
               </div>
             </div>
-            <div className="text-[11px] text-white/55">Source réelle : {result.source}</div>
+            <div className="relative z-10 text-[11px] text-white/55">Source réelle : {result.source}</div>
           </div>
         )}
       </div>

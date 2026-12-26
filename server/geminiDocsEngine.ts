@@ -15,6 +15,12 @@ import {
   replaceSlotSectionImageBuffer,
   saveSectionImageBuffer,
 } from './docImagesEngine.js';
+import {
+  getGeminiApiKeys,
+  getGroqApiKeys,
+  getRotatedGeminiKeys,
+  getRotatedGroqKeys,
+} from './aiKeyPool.js';
 
 const SENSITIVE_CATEGORIES = new Set([
   'entrepreneuriat-business',
@@ -48,13 +54,11 @@ function cleanEnvSecret(raw: unknown): string {
 }
 
 export function isGeminiConfigured(): boolean {
-  const key = cleanEnvSecret(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
-  return Boolean(key && key !== 'MY_GEMINI_API_KEY');
+  return getGeminiApiKeys().length > 0;
 }
 
 export function isGroqConfigured(): boolean {
-  const key = cleanEnvSecret(process.env.GROQ_API_KEY);
-  return Boolean(key && key !== 'MY_GROQ_API_KEY');
+  return getGroqApiKeys().length > 0;
 }
 
 export function isAiProviderConfigured(): boolean {
@@ -104,9 +108,10 @@ function estimateTokenCostUsd(
   return Number(((inputTokens / 1_000_000) * r.inPer1M + (outputTokens / 1_000_000) * r.outPer1M).toFixed(6));
 }
 
-function buildAiClient(): GoogleGenAI {
+function buildAiClient(explicitKey?: string): GoogleGenAI {
+  const selectedKey = explicitKey || getRotatedGeminiKeys()[0]?.key || '';
   return new GoogleGenAI({
-    apiKey: cleanEnvSecret(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY),
+    apiKey: cleanEnvSecret(selectedKey),
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
@@ -283,8 +288,8 @@ async function callGroqChatCompletion(params: {
   totalTokens?: number;
   estimatedCostUsd: number | null;
 }> {
-  const groqKey = cleanEnvSecret(process.env.GROQ_API_KEY);
-  if (!groqKey || groqKey === 'MY_GROQ_API_KEY') {
+  const groqKey = getRotatedGroqKeys()[0]?.key || '';
+  if (!groqKey) {
     const err: any = new Error('Clé GROQ_API_KEY absente.');
     err.code = 'AI_NOT_CONFIGURED';
     throw err;

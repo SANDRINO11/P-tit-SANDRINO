@@ -16,6 +16,7 @@ import {
   type PublicEventItem,
 } from '../lib/platformModulesService';
 import { Button } from '../components/ui/Button';
+import { NavyPhotoBackdrop } from '../components/ui/NavyPhotoBackdrop';
 
 const formatDateTime = (iso: string) => {
   try {
@@ -209,8 +210,9 @@ export const EventsPage = () => {
 
   return (
     <div className="min-h-screen bg-brand-grey pb-20">
-      <section className="bg-brand-navy text-white pt-10 pb-12 px-4 sm:px-6 border-b border-white/10">
-        <div className="mx-auto max-w-6xl">
+      <section className="relative overflow-hidden bg-brand-navy text-white pt-10 pb-12 px-4 sm:px-6 border-b border-white/10">
+        <NavyPhotoBackdrop imageKey="hero_studio" />
+        <div className="relative z-10 mx-auto max-w-6xl">
           <button
             type="button"
             onClick={handleBack}

@@ -16,6 +16,7 @@ import {
   type QuizCorrectionItem,
 } from '../lib/platformModulesService';
 import { Button } from '../components/ui/Button';
+import { NavyPhotoBackdrop } from '../components/ui/NavyPhotoBackdrop';
 
 const QUIZ_CATEGORIES = [
   'Toutes',
@@ -142,8 +143,9 @@ export const QuizzesPage = () => {
 
   return (
     <div className="min-h-screen bg-brand-grey pb-20">
-      <section className="bg-brand-navy text-white pt-10 pb-12 px-4 sm:px-6 border-b border-white/10">
-        <div className="mx-auto max-w-6xl">
+      <section className="relative overflow-hidden bg-brand-navy text-white pt-10 pb-12 px-4 sm:px-6 border-b border-white/10">
+        <NavyPhotoBackdrop imageKey="domain_web_dev" />
+        <div className="relative z-10 mx-auto max-w-6xl">
           <button
             type="button"
             onClick={activeQuiz ? () => { setActiveQuiz(null); setResult(null); setRemainingSeconds(null); } : handleBack}
@@ -324,8 +326,9 @@ export const QuizzesPage = () => {
 
         {activeQuiz && result && (
           <div className="space-y-6">
-            <div className="bg-brand-navy text-white rounded-3xl p-6 sm:p-8 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-              <div className="space-y-2">
+            <div className="relative overflow-hidden bg-brand-navy text-white rounded-3xl p-6 sm:p-8 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+              <NavyPhotoBackdrop imageKey="domain_web_dev" opacityClassName="opacity-25" />
+              <div className="relative z-10 space-y-2">
                 <div className="inline-flex items-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-wider">
                   <Trophy size={15} />
                   Résultat calculé
@@ -340,7 +343,7 @@ export const QuizzesPage = () => {
                     : 'Connectez-vous pour sauvegarder automatiquement votre historique de tests.'}
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2.5">
+              <div className="relative z-10 flex flex-wrap gap-2.5">
                 <Button
                   type="button"
                   variant="secondary"

@@ -1,124 +1,43 @@
 import { GoogleGenAI } from '@google/genai';
 import type { BusinessIdeaStructured } from './platformModulesEngine.js';
-
-function cleanSecret(raw: unknown): string {
-  return String(raw ?? '')
-    .trim()
-    .replace(/^[\s"'`\u200B-\u200D\uFEFF]+|[\s"'`\u200B-\u200D\uFEFF]+$/g, '')
-    .replace(/^bearer\s+/i, '')
-    .replace(/[\r\n]+/g, '')
-    .trim();
-}
-
-function getGeminiApiKey(): string {
-  const key = cleanSecret(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
-  return key && key !== 'MY_GEMINI_API_KEY' ? key : '';
-}
-
-function getGroqApiKey(): string {
-  const key = cleanSecret(process.env.GROQ_API_KEY);
-  return key && key !== 'MY_GROQ_API_KEY' ? key : '';
-}
+import {
+  discoverGroqChatModels,
+  getAiPoolSummary,
+  getSharedAiPoolTargets,
+  hasAnyAiKey,
+} from './aiKeyPool.js';
 
 export function isGeminiKeyReady(): boolean {
-  return Boolean(getGeminiApiKey() || getGroqApiKey());
+  return hasAnyAiKey();
 }
 
-function getGeminiClient(): GoogleGenAI {
-  const key = getGeminiApiKey();
-  if (!key) {
-    throw new Error('Clé GEMINI_API_KEY non configurée côté serveur.');
-  }
+export function getPlatformAiPoolSummary() {
+  return getAiPoolSummary();
+}
+
+function buildGeminiClient(apiKey: string): GoogleGenAI {
   return new GoogleGenAI({
-    apiKey: key,
+    apiKey,
     httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
   });
 }
 
-async function callGroqTextCompletion(params: {
-  systemInstruction: string;
-  input: string;
-  jsonMode?: boolean;
-  temperature?: number;
-  maxTokens?: number;
-}): Promise<string> {
-  const groqKey = getGroqApiKey();
-  if (!groqKey) {
-    throw new Error('Clé GROQ_API_KEY non configurée côté serveur.');
-  }
-
-  const candidateModels = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
-  let lastError: any = null;
-
-  for (const model of candidateModels) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 30000);
-    try {
-      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${groqKey}`,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({
-          model,
-          temperature: typeof params.temperature === 'number' ? params.temperature : 0.4,
-          max_tokens: params.maxTokens || 2048,
-          ...(params.jsonMode ? { response_format: { type: 'json_object' } } : {}),
-          messages: [
-            { role: 'system', content: params.systemInstruction },
-            { role: 'user', content: params.input },
-          ],
-        }),
-        signal: controller.signal,
-      });
-      const rawBody = await response.text().catch(() => '');
-      if (!response.ok) {
-        if (response.status === 401 || response.status === 403) {
-          throw new Error('API_KEY_INVALID: Clé GROQ_API_KEY invalide ou refusée.');
-        }
-        lastError = new Error(`Groq HTTP ${response.status}: ${rawBody.slice(0, 180)}`);
-        continue;
-      }
-      const parsed = JSON.parse(rawBody);
-      const text = String(parsed?.choices?.[0]?.message?.content || '').trim();
-      if (text) return text;
-      lastError = new Error('Réponse vide reçue du service IA Groq.');
-    } catch (err: any) {
-      if (/API_KEY_INVALID/i.test(String(err?.message || ''))) throw err;
-      lastError = err;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  throw lastError || new Error('Le service Groq IA est momentanément indisponible.');
-}
-
-async function callPlatformTextAi(params: {
+async function callSingleGeminiKey(params: {
+  envName: string;
+  apiKey: string;
   systemInstruction: string;
   input: string;
   jsonSchema?: Record<string, any>;
   jsonMode?: boolean;
   temperature?: number;
-  maxTokens?: number;
 }): Promise<string> {
-  const hasGemini = Boolean(getGeminiApiKey());
-  const hasGroq = Boolean(getGroqApiKey());
+  const ai = buildGeminiClient(params.apiKey);
+  let lastError: any = null;
 
-  if (!hasGemini && !hasGroq) {
-    throw new Error(
-      'Aucune clé IA serveur (GEMINI_API_KEY ou GROQ_API_KEY) n’est détectée sur cet environnement. Vérifiez que la variable est activée pour Production puis relancez un Redeploy sur Vercel.'
-    );
-  }
-
-  let geminiError: any = null;
-
-  if (hasGemini) {
-    const ai = getGeminiClient();
-    try {
-      const interaction = await ai.interactions.create({
+  // 1) Preferred AI Studio alias (fast & works natively in AI Studio)
+  try {
+    const interaction = await Promise.race([
+      ai.interactions.create({
         model: 'gemini-helium',
         system_instruction: params.systemInstruction,
         input: params.input,
@@ -132,54 +51,193 @@ async function callPlatformTextAi(params: {
               },
             }
           : {}),
-      });
-      const text = String(interaction.output_text || '').trim();
-      if (text) return text;
-      geminiError = new Error('Réponse vide reçue du service IA Gemini.');
-    } catch (err: any) {
-      geminiError = err;
+      }),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('GEMINI_TIMEOUT')), 18000)
+      ),
+    ]);
+    const text = String(interaction.output_text || '').trim();
+    if (text) return text;
+    lastError = new Error('Réponse vide (gemini-helium).');
+  } catch (err: any) {
+    lastError = err;
+    const msg = String(err?.message || '');
+    console.warn(`[PlatformAI][${params.envName}][gemini-helium] ${msg.slice(0, 140)}`);
+    if (/API_KEY_INVALID|PERMISSION_DENIED|\b401\b/i.test(msg)) {
+      throw err;
     }
+  }
 
-    // Fallback to standard public Gemini model (e.g. external GEMINI_API_KEY on Vercel)
+  // 2) Standard public Gemini models (for Vercel external keys like GEMINI_API_KEY_1 / _2)
+  const publicModels = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+  for (const model of publicModels) {
     try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: params.input,
-        config: {
-          systemInstruction: params.systemInstruction,
-          ...(params.jsonMode || params.jsonSchema
-            ? { responseMimeType: 'application/json' }
-            : {}),
-          temperature: typeof params.temperature === 'number' ? params.temperature : 0.4,
-        },
-      });
+      const response = await Promise.race([
+        ai.models.generateContent({
+          model,
+          contents: params.input,
+          config: {
+            systemInstruction: params.systemInstruction,
+            ...(params.jsonMode || params.jsonSchema
+              ? { responseMimeType: 'application/json' }
+              : {}),
+            temperature: typeof params.temperature === 'number' ? params.temperature : 0.4,
+          },
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('GEMINI_TIMEOUT')), 18000)
+        ),
+      ]);
       const text = String(response.text || '').trim();
       if (text) return text;
+      lastError = new Error(`Réponse vide (${model}).`);
     } catch (fallbackErr: any) {
-      geminiError = geminiError || fallbackErr;
+      lastError = fallbackErr;
+      const msg = String(fallbackErr?.message || '');
+      console.warn(`[PlatformAI][${params.envName}][${model}] ${msg.slice(0, 140)}`);
+      if (/API_KEY_INVALID|PERMISSION_DENIED|\b401\b/i.test(msg)) {
+        throw fallbackErr;
+      }
     }
   }
 
-  if (hasGroq) {
-    return await callGroqTextCompletion({
-      systemInstruction: params.systemInstruction,
-      input: params.input,
-      jsonMode: params.jsonMode || Boolean(params.jsonSchema),
-      temperature: params.temperature,
-      maxTokens: params.maxTokens,
-    });
+  throw lastError || new Error(`Échec sur ${params.envName}.`);
+}
+
+async function callSingleGroqKey(params: {
+  envName: string;
+  groqKey: string;
+  systemInstruction: string;
+  input: string;
+  jsonMode?: boolean;
+  temperature?: number;
+  maxTokens?: number;
+}): Promise<string> {
+  const discovered = await discoverGroqChatModels(params.groqKey);
+  const candidateModels = [
+    ...new Set([
+      ...discovered,
+      'llama-3.3-70b-versatile',
+      'llama-3.1-8b-instant',
+    ]),
+  ].slice(0, 5);
+
+  let lastError: any = null;
+
+  for (const model of candidateModels) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 22000);
+    try {
+      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${params.groqKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          temperature: typeof params.temperature === 'number' ? params.temperature : 0.4,
+          max_tokens: params.maxTokens || 2048,
+          ...(params.jsonMode && !model.toLowerCase().includes('qwen')
+            ? { response_format: { type: 'json_object' } }
+            : {}),
+          messages: [
+            { role: 'system', content: params.systemInstruction },
+            { role: 'user', content: params.input },
+          ],
+        }),
+        signal: controller.signal,
+      });
+      const rawBody = await response.text().catch(() => '');
+      if (!response.ok) {
+        const safeDetail = rawBody
+          .slice(0, 140)
+          .replace(/gsk_[A-Za-z0-9_-]+/g, '[redacted]')
+          .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]');
+        console.warn(`[PlatformAI][${params.envName}][${model}] HTTP ${response.status}: ${safeDetail}`);
+        if (response.status === 401 || response.status === 403) {
+          throw new Error(`API_KEY_INVALID: ${params.envName} invalide ou refusée.`);
+        }
+        lastError = new Error(`Groq HTTP ${response.status}`);
+        continue;
+      }
+      const parsed = JSON.parse(rawBody);
+      const text = String(parsed?.choices?.[0]?.message?.content || '').trim();
+      if (text) return text;
+      lastError = new Error(`Réponse vide (${model}).`);
+    } catch (err: any) {
+      if (/API_KEY_INVALID/i.test(String(err?.message || ''))) throw err;
+      lastError = err;
+      console.warn(`[PlatformAI][${params.envName}][${model}] ${String(err?.message || '').slice(0, 140)}`);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
-  throw geminiError || new Error('Le service IA est momentanément indisponible.');
+  throw lastError || new Error(`Échec Groq sur ${params.envName}.`);
+}
+
+async function callPlatformTextAi(params: {
+  systemInstruction: string;
+  input: string;
+  jsonSchema?: Record<string, any>;
+  jsonMode?: boolean;
+  temperature?: number;
+  maxTokens?: number;
+}): Promise<string> {
+  const targets = getSharedAiPoolTargets();
+  if (targets.length === 0) {
+    throw new Error(
+      'Aucune clé IA serveur (GEMINI_API_KEY_1, GEMINI_API_KEY_2, GEMINI_API_KEY ou GROQ_API_KEY) n’est détectée sur cet environnement. Vérifiez qu’elles sont activées pour Production puis relancez un Redeploy sur Vercel.'
+    );
+  }
+
+  const errors: string[] = [];
+  for (const target of targets) {
+    try {
+      if (target.provider === 'gemini') {
+        return await callSingleGeminiKey({
+          envName: target.envName,
+          apiKey: target.key,
+          systemInstruction: params.systemInstruction,
+          input: params.input,
+          jsonSchema: params.jsonSchema,
+          jsonMode: params.jsonMode,
+          temperature: params.temperature,
+        });
+      }
+      return await callSingleGroqKey({
+        envName: target.envName,
+        groqKey: target.key,
+        systemInstruction: params.systemInstruction,
+        input: params.input,
+        jsonMode: params.jsonMode || Boolean(params.jsonSchema),
+        temperature: params.temperature,
+        maxTokens: params.maxTokens,
+      });
+    } catch (err: any) {
+      errors.push(`${target.envName}: ${String(err?.message || 'erreur').slice(0, 120)}`);
+    }
+  }
+
+  const joined = errors.join(' | ');
+  if (/429|RESOURCE_EXHAUSTED|quota/i.test(joined)) {
+    throw new Error('Quota temporairement atteint sur les services IA configurés. Réessayez dans quelques instants.');
+  }
+  if (/API_KEY_INVALID|PERMISSION_DENIED|\b401\b|\b403\b/i.test(joined) && targets.every((t) => joined.includes(t.envName))) {
+    throw new Error('Les clés IA configurées (GEMINI_API_KEY_1 / GEMINI_API_KEY_2 / GROQ_API_KEY) sont invalides ou non autorisées. Vérifiez leurs valeurs dans Vercel.');
+  }
+  throw new Error('Le service d’intelligence artificielle est momentanément indisponible. Réessayez dans un instant.');
 }
 
 function formatGeminiError(err: any): string {
   const msg = String(err?.message || err || '');
-  if (/aucune clé ia|n’est détectée|non configurée/i.test(msg)) {
+  if (/aucune clé ia|n’est détectée|non configurée|les clés ia configurées/i.test(msg)) {
     return msg;
   }
   if (/403|401|PERMISSION_DENIED|API_KEY_INVALID/i.test(msg)) {
-    return 'La clé API IA configurée sur le serveur est invalide ou non autorisée. Vérifiez GEMINI_API_KEY ou GROQ_API_KEY dans les variables d’environnement Production sur Vercel.';
+    return 'La clé API IA configurée sur le serveur est invalide ou non autorisée. Vérifiez GEMINI_API_KEY_1, GEMINI_API_KEY_2 ou GROQ_API_KEY dans les variables Production sur Vercel.';
   }
   if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
     return 'Quota temporairement atteint sur le service IA. Réessayez dans quelques instants.';

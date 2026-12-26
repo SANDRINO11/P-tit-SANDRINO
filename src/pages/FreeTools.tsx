@@ -23,6 +23,7 @@ import {
   platformModulesService,
   type FreeCreationToolId,
 } from '../lib/platformModulesService';
+import { NavyPhotoBackdrop } from '../components/ui/NavyPhotoBackdrop';
 import { Button } from '../components/ui/Button';
 
 type ToolTab = 'margin' | 'signature' | 'bio' | 'invoice' | 'ai_create';
@@ -431,8 +432,9 @@ export const FreeTools = () => {
 
   return (
     <div className="min-h-screen bg-brand-grey pb-20">
-      <section className="bg-brand-navy text-white pt-10 pb-12 px-4 sm:px-6 border-b border-white/10 print:hidden">
-        <div className="mx-auto max-w-6xl">
+      <section className="relative overflow-hidden bg-brand-navy text-white pt-10 pb-12 px-4 sm:px-6 border-b border-white/10 print:hidden">
+        <NavyPhotoBackdrop imageKey="sandrino_docs" />
+        <div className="relative z-10 mx-auto max-w-6xl">
           <button
             type="button"
             onClick={handleBack}
@@ -720,8 +722,9 @@ export const FreeTools = () => {
               </div>
             </div>
 
-            <div className="lg:col-span-2 bg-brand-navy text-white rounded-3xl p-6 sm:p-8 shadow-sm flex flex-col justify-between gap-6">
-              <div className="space-y-4">
+            <div className="relative overflow-hidden lg:col-span-2 bg-brand-navy text-white rounded-3xl p-6 sm:p-8 shadow-sm flex flex-col justify-between gap-6">
+              <NavyPhotoBackdrop imageKey="sandrino_docs" opacityClassName="opacity-25" />
+              <div className="relative z-10 space-y-4">
                 <div className="text-xs font-bold uppercase tracking-wider text-emerald-400">
                   Résultat recommandé
                 </div>
@@ -769,7 +772,7 @@ export const FreeTools = () => {
                   </div>
                 </div>
               </div>
-              <Link to="/docs/catalogue" className="block">
+              <Link to="/docs/catalogue" className="relative z-10 block">
                 <Button variant="secondary" size="md" className="w-full rounded-xl text-xs font-extrabold">
                   Aller plus loin avec SANDRINO DOCS
                   <ArrowRight size={14} className="ml-1.5" />
